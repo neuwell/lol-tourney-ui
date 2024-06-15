@@ -1,0 +1,27 @@
+{
+    "dockerComposeFile": ["docker-compose.yml"],
+    "service": "rust-devcontainer",
+    "workspaceFolder": "/work/desktop-app",
+    "forwardPorts": [6080],
+    "features": {
+        "ghcr.io/devcontainers/features/desktop-lite:1": {
+            "version": "latest",
+            "noVncVersion": "1.2.0",
+            "password": "pass",
+            "webPort": "6080",
+            "vncPort": "5901"
+        }
+    },
+    "customizations": {
+        "vscode": {
+            "settings": {},
+            "extensions": [
+                "1YiB.rust-bundle",
+                "ms-azuretools.vscode-docker",
+                "dustypomerleau.rust-syntax",
+                "tauri-apps.tauri-vscode",
+                "rust-lang.rust-analyzer"
+            ]
+        }
+    }
+}
