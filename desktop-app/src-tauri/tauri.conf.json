@@ -22,6 +22,11 @@
         "title": "desktop-app",
         "width": 800,
         "height": 600
+      },
+      {
+        "label": "viewer",
+        "title": "Viewer",
+        "url": "src/viewer.html"
       }
     ],
     "security": {
