@@ -1,6 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { resolve } from "@tauri-apps/api/path";
+import { resolve } from "path";
 
 // https://vitejs.dev/config/
 export default defineConfig(async () => ({
@@ -22,8 +22,8 @@ export default defineConfig(async () => ({
   build: {
      rollupOptions: {
        input: {
-        index: 'index.html',
-        viewer: 'viewer.html'
+        // index: resolve(__dirname, "src/index.html"),
+        viewer: resolve(__dirname, "src/viewer.html"),
        },
      }
   },
