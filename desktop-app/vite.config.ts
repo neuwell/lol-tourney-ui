@@ -22,7 +22,7 @@ export default defineConfig(async () => ({
   build: {
      rollupOptions: {
        input: {
-        // index: resolve(__dirname, "src/index.html"),
+        index: resolve(__dirname, "index.html"),
         viewer: resolve(__dirname, "src/viewer.html"),
        },
      }
