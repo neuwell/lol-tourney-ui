@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api';
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 
 const StatusView: React.FC = () => {
     const [rows, setRows] = useState<JSX.Element[]>();
