@@ -1,0 +1,7 @@
+FROM node:latest
+
+RUN npm install -g json-server
+
+WORKDIR /mock
+
+CMD npx json-server db.json --port 33000 --watch

@@ -2,7 +2,7 @@
     "dockerComposeFile": ["docker-compose.yml"],
     "service": "rust-devcontainer",
     "workspaceFolder": "/work/desktop-app",
-    "forwardPorts": [6080],
+    "forwardPorts": [6080, 2999],
     "features": {
         "ghcr.io/devcontainers/features/desktop-lite:1": {
             "version": "latest",

@@ -1,9 +1,29 @@
 services:
- rust-devcontainer:
-   build:
+  rust-devcontainer:
+    build:
       context: .
       dockerfile: Dockerfile
-   restart: always
-   tty: true
-   volumes:
-     - ../:/work
+    restart: always
+    tty: true
+    volumes:
+      - ../:/work
+    environment:
+      - DEVELOPMODE=1
+  mock:
+    build:
+      context: .
+      dockerfile: MockDockerfile
+    restart: always
+    tty: true
+    volumes:
+      - ../desktop-app/mock/:/mock
+    ports:
+      - "33000:33000"
+  https-proxy:
+    image: steveltn/https-portal:1
+    ports:
+      - '2999:443'
+    environment:
+      STAGE: local
+      DOMAINS: 'localhost -> http://host.docker.internal:33000'
+
