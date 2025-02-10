@@ -1,6 +1,7 @@
 import { useState } from "react";
+// import StatusView from "./pages/StatusView";
 import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/tauri";
+import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 
 function App() {
@@ -8,13 +9,13 @@ function App() {
   const [name, setName] = useState("");
 
   async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/v1/guides/features/command
+    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
     setGreetMsg(await invoke("greet", { name }));
   }
 
   return (
-    <div className="container">
-      <h1>Welcome to Tauri!</h1>
+    <main className="container">
+      <h1>Welcome to Tauri + React</h1>
 
       <div className="row">
         <a href="https://vitejs.dev" target="_blank">
@@ -27,7 +28,6 @@ function App() {
           <img src={reactLogo} className="logo react" alt="React logo" />
         </a>
       </div>
-
       <p>Click on the Tauri, Vite, and React logos to learn more.</p>
 
       <form
@@ -44,9 +44,8 @@ function App() {
         />
         <button type="submit">Greet</button>
       </form>
-
       <p>{greetMsg}</p>
-    </div>
+    </main>
   );
 }
 

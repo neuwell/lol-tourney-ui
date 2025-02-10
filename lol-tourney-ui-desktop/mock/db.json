@@ -7,7 +7,7 @@
     "mapNumber": 11,
     "mapTerrain": "Default"
   },
-  "events": {
+  "eventdata": {
     "Events": [
       {
         "EventID": 0,

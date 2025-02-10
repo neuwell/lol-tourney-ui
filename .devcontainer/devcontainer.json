@@ -1,7 +1,7 @@
 {
     "dockerComposeFile": ["docker-compose.yml"],
     "service": "rust-devcontainer",
-    "workspaceFolder": "/work/desktop-app",
+    "workspaceFolder": "/work/lol-tourney-ui-desktop",
     "forwardPorts": [6080, 2999],
     "features": {
         "ghcr.io/devcontainers/features/desktop-lite:1": {
@@ -22,7 +22,8 @@
                 "tauri-apps.tauri-vscode",
                 "rust-lang.rust-analyzer",
                 "github.vscode-github-actions",
-                "ms-vscode.vscode-typescript-next"
+                "ms-vscode.vscode-typescript-next",
+                "saoudrizwan.claude-dev"
             ]
         }
     }
