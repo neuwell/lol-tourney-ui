@@ -20,6 +20,7 @@ impl BaronUsecase {
         Ok(match game_stats.game_time {
             v if (0.0..360.00).contains(&v) => NextBaronStatus{ name: "Grab".to_string(), respawn_time: 330.0 },
             v if (360.00..900.00).contains(&v) => NextBaronStatus{ name: "Herald".to_string(), respawn_time: 900.0 },
+            v if (900.00..1200.00).contains(&v) => NextBaronStatus{ name: "Atakhan".to_string(), respawn_time: 1200.0 },
             _ => get_next_baron_spawn_time(&game_events.game_events),
         })
     }
