@@ -10,14 +10,18 @@ pub struct Stats {
     #[serde(rename(serialize = "gameMode", deserialize = "gameMode"))]
     game_mode: String,
     #[serde(rename(serialize = "gameTime", deserialize = "gameTime"))]
-    game_time: f64,
+    pub game_time: f64,
     #[serde(rename(serialize = "mapTerrain", deserialize = "mapTerrain"))]
     map_terrain: String,
 }
 
 impl Stats {
     pub fn new() -> Self {
-        Self::new()
+        Self {
+            game_mode: "default".to_string(), 
+            game_time: 0.0, 
+            map_terrain: "Default".to_string(),
+        }
     }
 }
 

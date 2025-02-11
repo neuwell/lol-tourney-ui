@@ -2,7 +2,7 @@
 {
   "gamestats": {
     "gameMode": "CLASSIC",
-    "gameTime": 300.000000000,
+    "gameTime": 1600.000000000,
     "mapName": "Map11",
     "mapNumber": 11,
     "mapTerrain": "Default"
@@ -17,18 +17,18 @@
       {
         "EventID": 0,
         "EventName": "MinionsSpawning",
-        "EventTime": 0.00000000000000000
+        "EventTime": 10.00000000000000000
       },
       {
         "EventID": 0,
         "EventName": "FirstBrick",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 60.00000000000000000,
         "KillerName": "Riot Tuxedo"
       },
       {
         "EventID": 0,
         "EventName": "TurretKilled",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 80.00000000000000000,
         "TurretKilled": "Turret_T2_L_03_A",
         "KillerName": "Riot Tuxedo",
         "Assisters": [
@@ -38,7 +38,7 @@
       {
         "EventID": 0,
         "EventName": "InhibKilled",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 100.00000000000000000,
         "InhibKilled": "Barracks_T2_R1",
         "KillerName": "Riot Tuxedo",
         "Assisters": [
@@ -48,7 +48,7 @@
       {
         "EventID": 0,
         "EventName": "DragonKill",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 350.00000000000000000,
         "DragonType": "Earth",
         "Stolen": "False",
         "KillerName": "Riot Tuxedo",
@@ -59,7 +59,7 @@
       {
         "EventID": 0,
         "EventName": "DragonKill",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 1500.00000000000000000,
         "DragonType": "Elder",
         "Stolen": "False",
         "KillerName": "Riot Tuxedo",
@@ -80,7 +80,7 @@
       {
         "EventID": 0,
         "EventName": "BaronKill",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 1530.00000000000000000,
         "Stolen": "False",
         "KillerName": "Riot Tuxedo",
         "Assisters": [

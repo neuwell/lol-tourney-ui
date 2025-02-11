@@ -7,28 +7,28 @@ use log::error;
 use std::env;
 
 #[derive(Debug, Serialize, Deserialize)]
-struct Event {
+pub struct GameEvent {
     #[serde(rename(serialize = "eventID", deserialize = "EventID"))]
-    event_id: u32,
+    pub event_id: u32,
     #[serde(rename(serialize = "eventName", deserialize = "EventName"))]
-    event_name: String,
+    pub event_name: String,
     #[serde(rename(serialize = "eventTime", deserialize = "EventTime"))]
-    event_time: f64,
+    pub event_time: f64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct Events {
+pub struct GameEvents {
     #[serde(rename(serialize = "events", deserialize = "Events"))]
-    events: Vec<Event>,
+    pub game_events: Vec<GameEvent>,
 }
 
-impl Events {
+impl GameEvents {
     pub fn new() -> Self {
-        Events {events: Vec::new()}
+        GameEvents {game_events: Vec::new()}
     }
 }
 
-pub fn get_all() -> Result<Events, String> {
+pub fn get_all() -> Result<GameEvents, String> {
     let url = env::var("DEV_LOL_API_URL");
     let url = match url {
         Ok(o) => format!("{}/eventdata", o),

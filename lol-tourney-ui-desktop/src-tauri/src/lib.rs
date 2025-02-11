@@ -1,7 +1,10 @@
 mod view;
 mod usecase;
 mod repository;
+use usecase::drake;
+use usecase::baron;
 use log::error;
+use serde::Serialize;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -10,51 +13,51 @@ fn greet(name: &str) -> String {
 }
 
 #[tauri::command]
-fn events() -> repository::events::Events {
-    let res = repository::events::get_all();
+fn events() -> repository::game_events::GameEvents {
+    let res = repository::game_events::get_all();
     match res {
         Ok(o) =>  {
             return o;
         },
         Err(e) => {
             error!("event not found: {}", e);
-            return repository::events::Events::new()
+            return repository::game_events::GameEvents::new()
         }
     };
 }
 
-#[tauri::command]
-fn stats() -> repository::stats::Stats {
-    let res = repository::stats::get();
-    match res {
-        Ok(o) =>  {
-            return o;
-        },
-        Err(e) => {
-            error!("stats not found: {}", e);
-            return repository::stats::Stats::new()
-        }
-    };
+#[derive(Serialize)]
+pub struct GameStatus {
+    game_stats: Option<repository::stats::Stats>,
+    next_drake_status: Option<drake::NextDrakeStatus>,
+    next_baron_status: Option<baron::NextBaronStatus>,
 }
 
 #[tauri::command]
-fn monsters() -> usecase::monster::Monsters {
-    let res = usecase::monster::get();
-    match res {
-        Ok(o) =>  {
-            return o;
-        },
-        Err(e) => {
-            error!("stats not found: {}", e);
-            return usecase::monster::Monsters::new()
-        }
-    };
+fn game_status() -> Result<GameStatus, String> {
+    let game_stats = repository::stats::get()?;
+    let next_drake_status = drake::DrakeUsecase::get_next_status()?;
+    let next_baron_status = baron::BaronUsecase::get_next_status()?;
+    Ok(GameStatus{
+        game_stats: Some(game_stats),
+        next_drake_status: Some(next_drake_status),
+        next_baron_status: Some(next_baron_status),
+    })
 }
+
+#[tauri::command]
+fn is_game_started() -> bool {
+    match usecase::start::is_game_started() {
+        Ok(o) => o,
+        Err(_) => false
+    }
+}
+
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![greet, events, stats, monsters])
+        .invoke_handler(tauri::generate_handler![greet, events, game_status, is_game_started])
         .plugin(tauri_plugin_opener::init())
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
