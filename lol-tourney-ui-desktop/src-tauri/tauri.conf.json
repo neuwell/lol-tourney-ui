@@ -12,13 +12,14 @@
   "app": {
     "windows": [
       {
-        "title": "lol-tourney-ui-desktop",
+        "label": "main",
+        "title": "LoL-tourney-UI: Control Panel",
         "width": 800,
         "height": 600
       },
       {
         "label": "viewer",
-        "title": "Viewer",
+        "title": "LoL-tourney-UI: Viewer",
         "url": "src/viewer.html"
       }
     ],

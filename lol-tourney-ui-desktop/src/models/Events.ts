@@ -1,9 +1,9 @@
-interface Event {
+interface GameEvent {
     eventID: number;
     eventName: string;
     eventTime: number;
 }
 
-interface Events {
-    events: Event[];
+interface GameEvents {
+    events: GameEvent[];
 }

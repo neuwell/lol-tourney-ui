@@ -16,6 +16,7 @@ impl DrakeUsecase {
             Ok(events) => events,
             Err(e) => GameEvents::new(),
         };
+        
         let next_dragon_time = get_next_dragon_spawn_time(&game_events.game_events);
 
         Ok(NextDrakeStatus {

@@ -1,9 +1,10 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import StatusView from "./pages/StatusView";
+import Viewer from "../components/Viewer";
+import "../css/Viewer.css";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <StatusView></StatusView>
+    <Viewer></Viewer>
   </React.StrictMode>
 );
