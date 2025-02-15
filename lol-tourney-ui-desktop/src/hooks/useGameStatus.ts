@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useRef, useState } from "react";
+// import baronBackgroundImage from "../assets/background/baron.jpg";
 
 export const useGameStatus = () => {
   const [rows, setRows] = useState<GameEvent[]>();
@@ -17,14 +18,14 @@ export const useGameStatus = () => {
     setRows(events.events);
   }
 
-  const  getGameStatus = async () => {
+  const getGameStatus = async () => {
     const res: GameStatus = await invoke("game_status", {});
     setGameTime(res.game_stats.gameTime)
     setDrakeTime(res.next_drake_status.respawn_time - res.game_stats.gameTime)
     setBaronName(res.next_baron_status.name)
     setBaronTime(res.next_baron_status.respawn_time - res.game_stats.gameTime)
   }
-  
+
   const autoSwitchOn = () => {
     intervalRef.current = setInterval(() => {
       try {
@@ -54,15 +55,15 @@ export const useGameStatus = () => {
     return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
   }
 
-    return {
-      autoUpdate,
-      autoSwitchOn,
-      autoSwitchOff,
-      rows,
-      formatTime,
-      gametime,
-      drakeTime,
-      baronName,
-      baronTime,
-    }
+  return {
+    autoUpdate,
+    autoSwitchOn,
+    autoSwitchOff,
+    rows,
+    formatTime,
+    gametime,
+    drakeTime,
+    baronName,
+    baronTime,
+  }
 }

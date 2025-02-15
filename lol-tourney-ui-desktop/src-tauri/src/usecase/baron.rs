@@ -13,14 +13,22 @@ pub struct NextBaronStatus {
 
 impl BaronUsecase {
     pub fn get_next_status() -> Result<NextBaronStatus, String> {
-        
         let game_stats = stats::get()?;
         let game_events = game_events::get_all()?;
 
         Ok(match game_stats.game_time {
-            v if (0.0..360.00).contains(&v) => NextBaronStatus{ name: "Grab".to_string(), respawn_time: 330.0 },
-            v if (360.00..900.00).contains(&v) => NextBaronStatus{ name: "Herald".to_string(), respawn_time: 900.0 },
-            v if (900.00..1200.00).contains(&v) => NextBaronStatus{ name: "Atakhan".to_string(), respawn_time: 1200.0 },
+            v if (0.0..360.00).contains(&v) => NextBaronStatus {
+                name: "Grub".to_string(),
+                respawn_time: 330.0,
+            },
+            v if (360.00..900.00).contains(&v) => NextBaronStatus {
+                name: "Herald".to_string(),
+                respawn_time: 900.0,
+            },
+            v if (900.00..1200.00).contains(&v) => NextBaronStatus {
+                name: "Atakhan".to_string(),
+                respawn_time: 1200.0,
+            },
             _ => get_next_baron_spawn_time(&game_events.game_events),
         })
     }
@@ -42,5 +50,8 @@ fn get_next_baron_spawn_time(events: &Vec<GameEvent>) -> NextBaronStatus {
     };
     println!("Next Baron Spawn Time: {}", respawn_time);
 
-    NextBaronStatus { name: "Baron".to_string(), respawn_time: respawn_time }
+    NextBaronStatus {
+        name: "Baron".to_string(),
+        respawn_time: respawn_time,
+    }
 }

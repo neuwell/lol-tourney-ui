@@ -7,8 +7,6 @@ pub struct OldGameStatus {
 
 impl OldGameStatus {
     pub fn new(timer: i64) -> Self {
-        OldGameStatus {
-            timer: timer
-        }
+        OldGameStatus { timer: timer }
     }
 }
