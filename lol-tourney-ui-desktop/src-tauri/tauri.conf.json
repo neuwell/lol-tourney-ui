@@ -20,7 +20,7 @@
       {
         "label": "viewer",
         "title": "LoL-tourney-UI: Viewer",
-        "url": "src/viewer.html"
+        "url": "viewer.html"
       }
     ],
     "security": {

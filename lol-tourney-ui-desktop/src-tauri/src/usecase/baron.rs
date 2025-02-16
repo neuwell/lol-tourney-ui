@@ -48,7 +48,6 @@ fn get_next_baron_spawn_time(events: &Vec<GameEvent>) -> NextBaronStatus {
         Some(event) => event.event_time + BARON_RESPAWN_TIME,
         None => FIRST_BARON_SPAWN_TIME, // まだ倒されていない場合は最初のドラゴン出現時間
     };
-    println!("Next Baron Spawn Time: {}", respawn_time);
 
     NextBaronStatus {
         name: "Baron".to_string(),

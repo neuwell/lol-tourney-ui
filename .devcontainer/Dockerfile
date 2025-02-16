@@ -17,8 +17,6 @@ RUN apt-get -y install --no-install-recommends nodejs npm \
     libjavascriptcoregtk-4.1-dev \
     libsoup-3.0-dev \
     pkg-config \
-    clang \
-    libobjc2 \
     && apt-get clean -y && rm -rf /var/lib/apt/lists/* 
 
 RUN cargo install tauri-cli

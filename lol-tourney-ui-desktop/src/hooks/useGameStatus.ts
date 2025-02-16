@@ -6,7 +6,7 @@ export const useGameStatus = () => {
   const [rows, setRows] = useState<GameEvent[]>();
   const [gametime, setGameTime] = useState<number>(0);
   const [drakeTime, setDrakeTime] = useState<number>(300);
-  const [baronName, setBaronName] = useState<string>("Grab");
+  const [baronName, setBaronName] = useState<string>("Grub");
   const [baronTime, setBaronTime] = useState<number>(330);
   const [autoUpdate, setAutoUpdate] = useState<boolean>(false);
   const delay = 5000;

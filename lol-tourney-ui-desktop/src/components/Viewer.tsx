@@ -38,21 +38,25 @@ const Viewer: React.FC = () => {
         </div>
 
         <div
-          className="fixed top left-0 px-4 py-2 text-white text-lg bg-black bg-opacity-50 bg-[url(../assets/background/baron.jpg)]"
-          style={{
-            backgroundImage: `url(../assets/backgroung/${baronName}.jpg)`,
-            backgroundSize: "cover",
-            backgroundPosition: "center",
-            backgroundBlendMode: "overlay",
-          }}
+          className="fixed top left-0 px-4 py-2 text-white text-lg bg-black bg-opacity-50 bg-[url(/Grub.jpg)]"
+        // style={{
+        //   backgroundImage: `url(/${baronName}.jpg)`,
+        //   backgroundSize: "cover",
+        //   backgroundPosition: "center",
+        //   backgroundBlendMode: "overlay",
+        // }}
         >
           <p className="backdrop-blur-sm">{baronName} / {formatTime(baronTime)}</p>
-        </div>;
+        </div>
 
         <div className="fixed top right-0 bg-black bg-opacity-50 px-4 py-2">
           <p className="text-lg text-white">Drake / {formatTime(drakeTime)}</p>
         </div>
       </div>
+
+      {/* <div>
+        <img src="/Grub.jpg" className="logo vite" alt="Vite logo" />
+      </div> */}
     </div>
   );
 };
