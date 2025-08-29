@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useRef, useState } from "react";
-// import baronBackgroundImage from "../assets/background/baron.jpg";
 
 export const useGameStatus = () => {
   const [rows, setRows] = useState<GameEvent[]>();
@@ -49,9 +48,14 @@ export const useGameStatus = () => {
     setAutoUpdate(false)
   }
 
-  const formatTime = (seconds: number): string => {
+  const formatTime = (seconds: number, is_live: boolean = false): string => {
     const minutes = Math.floor(seconds / 60);  // 分の部分
     const remainingSeconds = seconds % 60;    // 秒の部分
+
+    if (is_live && minutes <= 0 && remainingSeconds <= 0) {
+      return 'LIVE'
+    }
+
     return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
   }
 

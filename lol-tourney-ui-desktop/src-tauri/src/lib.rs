@@ -1,16 +1,9 @@
 mod repository;
 mod usecase;
-mod view;
 use log::error;
 use serde::Serialize;
 use usecase::baron;
 use usecase::drake;
-
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
 
 #[tauri::command]
 fn events() -> repository::game_events::GameEvents {
@@ -57,7 +50,6 @@ fn is_game_started() -> bool {
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            greet,
             events,
             game_status,
             is_game_started

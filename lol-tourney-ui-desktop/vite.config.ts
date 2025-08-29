@@ -38,7 +38,7 @@ export default defineConfig(async () => ({
     rollupOptions: {
       input: {
         main: 'index.html',
-        viewer: 'viewer.html'
+        viewer: 'viewer.html',
       }
     }
   }
