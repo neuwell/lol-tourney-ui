@@ -88,6 +88,7 @@
   - Baron: 初回 25:00、以降は討伐から 5 分後に湧く
   - Dragon: 初回 5:00、以降は討伐から 5 分後に湧く
   - パッチで変わるので、パッチノートで確認すること
+  - **TODO: 現行パッチではアタカンが削除されている。** `baron.rs` のアタカンの分岐と `public/Atakhan.jpg` は旧仕様のまま残っている（後で対応予定）
 - パッチノート: https://www.leagueoflegends.com/ja-jp/news/tags/patch-notes/
 
 ## コミュニティ資料
