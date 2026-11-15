@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 // The game client sends PascalCase keys (`EventID`); the frontend receives camelCase (`eventID`).
+// Fields after `eventTime` only exist on some event types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GameEvent {
@@ -10,6 +11,14 @@ pub struct GameEvent {
     pub event_name: String,
     #[serde(rename = "eventTime", alias = "EventTime")]
     pub event_time: f64,
+    #[serde(rename = "killerName", alias = "KillerName", default)]
+    pub killer_name: Option<String>,
+    /// e.g. `Turret_T2_L_03_A`: `T1` is a blue (ORDER) turret, `T2` a red (CHAOS) one.
+    #[serde(rename = "turretKilled", alias = "TurretKilled", default)]
+    pub turret_killed: Option<String>,
+    /// `Fire`, `Water`, `Earth`, `Air`, `Hextech`, `Chemtech` or `Elder`.
+    #[serde(rename = "dragonType", alias = "DragonType", default)]
+    pub dragon_type: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

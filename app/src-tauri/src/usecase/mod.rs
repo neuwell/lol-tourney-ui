@@ -1,5 +1,6 @@
 pub mod baron;
 pub mod drake;
+pub mod scoreboard;
 
 use crate::repository::game_events::GameEvent;
 
@@ -20,6 +21,9 @@ pub(crate) mod test_util {
             event_id: 0,
             event_name: name.to_string(),
             event_time: time,
+            killer_name: None,
+            turret_killed: None,
+            dragon_type: None,
         }
     }
 }

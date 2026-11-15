@@ -9,19 +9,24 @@ const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => {
   const baronName = game?.next_baron.name ?? "Grub";
   const baronTime = (game?.next_baron.respawn_time ?? 330) - gametime;
 
-  // TODO: derive these from the game data (still placeholders).
-  const blueKills = 9
+  const blue = game?.scoreboard.blue;
+  const red = game?.scoreboard.red;
+
+  // TODO: the Game Client API has no team gold or voidgrub count; placeholders
+  // until they can be read from the spectator screen (OCR).
   const blueGold = 15.2
-  const blueTowers = 2
-  const blueBarons = 2
   const blueGrubs = 4
+  const redGold = 14.8
+  const redGrubs = 2
+
+  const blueKills = blue?.kills ?? 0
+  const blueTowers = blue?.towers ?? 0
+  const blueBarons = blue?.barons ?? 0
   const blueTeamName = state?.teams.blue ?? "Blue"
 
-  const redKills = 10
-  const redGold = 14.8
-  const redTowers = 2
-  const redBarons = 2
-  const redGrubs = 2
+  const redKills = red?.kills ?? 0
+  const redTowers = red?.towers ?? 0
+  const redBarons = red?.barons ?? 0
   const redTeamName = state?.teams.red ?? "Red"
 
   return (

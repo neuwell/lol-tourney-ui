@@ -27,7 +27,7 @@
 |---|---|
 | `allgamedata` | 以下をすべてまとめたデータ |
 | `activeplayer` / `activeplayername` / `activeplayerabilities` / `activeplayerrunes` | 自分（クライアントの操作者）の情報 |
-| `playerlist` | 全プレイヤーの一覧 |
+| `playerlist` | 全プレイヤーの一覧。`team`（`ORDER`=青 / `CHAOS`=赤）と `scores.kills` を使用中（`repository/players.rs`） |
 | `playerscores?riotId=` / `playersummonerspells?riotId=` / `playermainrunes?riotId=` / `playeritems?riotId=` | 指定したプレイヤーの情報 |
 | `eventdata` | 試合中のイベント履歴 ← **使用中**（`repository/game_events.rs`） |
 | `gamestats` | `gameMode`, `gameTime`, `mapName`, `mapNumber`, `mapTerrain` ← **使用中**（`repository/stats.rs`） |
@@ -50,7 +50,16 @@
 | Ace | Acer, AcingTeam |
 
 - `Stolen` は文字列の `"True"` / `"False"` で、bool ではない
-- ヴォイドグラブ（Grub）のイベント名は公式サンプルに載っていない。実際の試合で取得して確認すること
+- ヴォイドグラブ（Grub）のイベント名は公式サンプルに載っていない（コミュニティでは `HordeKill` と言われているが未確認）。`playerlist` のスコアにも含まれないので、グラブ数はオーバーレイで仮の値のまま。実際の試合を `yarn mock:record` で記録して確認すること
+- チームのゴールド合計も API からは取れない（`activeplayer` は操作者本人の分だけ）。オーバーレイでは仮の値のまま。観戦画面からの OCR で取る予定
+
+### チームごとの集計（`usecase/scoreboard.rs`）
+
+API にはチーム単位の数字がないので、自前で集計している。
+
+- キル: `playerlist` の `scores.kills` をチームごとに合計
+- タワー: `TurretKilled` のタワー名で判定。`_T1_` は青チームのタワー（＝赤の得点）、`_T2_` は赤チームのタワー（＝青の得点）。ミニオンが壊しても数える
+- バロン・ドラゴン: イベントの `KillerName` を `playerlist` の `riotIdGameName` / `riotId` / `summonerName` / `championName` と照らし合わせてチームを判定（`#タグ` の有無は無視）。一致しない名前は数えない
 
 ### Replay API
 

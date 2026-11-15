@@ -1,4 +1,5 @@
 pub mod game_events;
+pub mod players;
 pub mod stats;
 
 use std::{env, time::Duration};
@@ -6,6 +7,7 @@ use std::{env, time::Duration};
 use serde::de::DeserializeOwned;
 
 use game_events::GameEvents;
+use players::Player;
 use stats::Stats;
 
 const DEFAULT_BASE_URL: &str = "https://127.0.0.1:2999/liveclientdata";
@@ -61,6 +63,10 @@ impl LiveClient {
     pub async fn event_data(&self) -> Result<GameEvents, LiveClientError> {
         self.get("eventdata").await
     }
+
+    pub async fn player_list(&self) -> Result<Vec<Player>, LiveClientError> {
+        self.get("playerlist").await
+    }
 }
 
 #[cfg(test)]
@@ -71,6 +77,7 @@ mod tests {
     struct MockDb {
         gamestats: Stats,
         eventdata: GameEvents,
+        playerlist: Vec<Player>,
     }
 
     /// The mock data mirrors the real API shape, so it must parse with our types.
@@ -80,6 +87,15 @@ mod tests {
         assert_eq!(db.gamestats.game_mode, "CLASSIC");
         assert!(!db.eventdata.game_events.is_empty());
         assert_eq!(db.eventdata.game_events[0].event_name, "GameStart");
+        assert_eq!(db.playerlist.len(), 10);
+        let dragon = db
+            .eventdata
+            .game_events
+            .iter()
+            .find(|e| e.event_name == "DragonKill")
+            .unwrap();
+        assert!(dragon.dragon_type.is_some());
+        assert!(dragon.killer_name.is_some());
     }
 
     #[test]
@@ -101,6 +117,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             assert!(client.game_stats().await.unwrap().game_time >= 0.0);
             assert!(!client.event_data().await.unwrap().game_events.is_empty());
+            assert_eq!(client.player_list().await.unwrap().len(), 10);
         });
     }
 }

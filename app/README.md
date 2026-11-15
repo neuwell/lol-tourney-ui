@@ -41,7 +41,7 @@ yarn tauri dev        # ゲームを起動中の PC で、本物のゲームに�
 
 ### モックで開発（ゲームなし）
 
-`mock/server.mjs` はシナリオ再生型のモックです。ゲーム時間が進み、時刻に達したイベントだけが `eventdata` に現れます。
+`mock/server.mjs` はシナリオ再生型のモックです。ゲーム時間が進み、時刻に達したイベントだけが `eventdata` に現れます。`playerlist` の各プレイヤーのキル数も、それまでに再生された `ChampionKill` に合わせて増えます。
 
 ```sh
 yarn mock                                  # 0:00 から等倍で再生
