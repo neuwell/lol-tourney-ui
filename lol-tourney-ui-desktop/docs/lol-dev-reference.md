@@ -50,7 +50,7 @@
 | Ace | Acer, AcingTeam |
 
 - `Stolen` は文字列の `"True"` / `"False"` で、bool ではない
-- ヴォイドグラブ（Grub）とアタカン（Atakhan）のイベント名は公式サンプルに載っていない。実際の試合で取得して確認すること
+- ヴォイドグラブ（Grub）のイベント名は公式サンプルに載っていない。実際の試合で取得して確認すること
 
 ### Replay API
 
@@ -84,11 +84,10 @@
 - オブジェクトのタイミングはハードコードしている（`usecase/baron.rs`, `usecase/drake.rs`）
   - Grub: 〜6:00
   - Herald: 〜15:00
-  - Atakhan: 〜20:00
-  - Baron: 初回 25:00、以降は討伐から 5 分後に湧く
+  - Baron: 初回 20:00、以降は討伐から 5 分後に湧く
   - Dragon: 初回 5:00、以降は討伐から 5 分後に湧く
   - パッチで変わるので、パッチノートで確認すること
-  - **TODO: 現行パッチではアタカンが削除されている。** `baron.rs` のアタカンの分岐と `public/Atakhan.jpg` は旧仕様のまま残っている（後で対応予定）
+  - パッチ 26.1（2026 年 1 月）でアタカンが削除され、バロンの初回出現が 25:00 から 20:00 に戻った。同じパッチで Feats of Strength と Blood Roses も削除されている（https://www.leagueoflegends.com/en-us/news/game-updates/patch-26-1-notes/）
 - パッチノート: https://www.leagueoflegends.com/ja-jp/news/tags/patch-notes/
 
 ## コミュニティ資料
