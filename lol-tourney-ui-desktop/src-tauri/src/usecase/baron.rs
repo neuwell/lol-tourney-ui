@@ -6,7 +6,7 @@ use crate::repository::game_events::GameEvent;
 const FIRST_BARON_SPAWN_TIME: f64 = 1500.0;
 const BARON_RESPAWN_TIME: f64 = 300.0;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct NextBaronStatus {
     pub name: String,

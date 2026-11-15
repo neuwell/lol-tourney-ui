@@ -1,1 +1,7 @@
 @import "tailwindcss";
+
+/* Transparent background so the overlay composites over the game in OBS. */
+html,
+body {
+  background: transparent;
+}

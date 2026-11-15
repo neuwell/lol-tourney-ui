@@ -1,48 +1,53 @@
 mod repository;
+mod server;
+mod state;
 mod usecase;
 
+use std::sync::Arc;
+
 use serde::Serialize;
-use tauri::{Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
-use repository::{game_events::GameEvents, stats::Stats, LiveClient, LiveClientError};
-use usecase::{baron, drake};
+use repository::LiveClient;
+use state::{Teams, Tracker, ViewState};
 
-#[derive(Serialize)]
+/// Where OBS should load the viewer from, or why the server couldn't start.
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
-pub struct GameStatus {
-    game_stats: Stats,
-    next_drake_status: drake::NextDrakeStatus,
-    next_baron_status: baron::NextBaronStatus,
-}
-
-// Commands are async so the HTTP requests to the game client don't block the main thread.
-
-#[tauri::command]
-async fn events(client: State<'_, LiveClient>) -> Result<GameEvents, LiveClientError> {
-    client
-        .event_data()
-        .await
-        .inspect_err(|e| log::warn!("events: {e}"))
+pub struct ViewerInfo {
+    url: Option<String>,
+    error: Option<String>,
 }
 
 #[tauri::command]
-async fn game_status(client: State<'_, LiveClient>) -> Result<GameStatus, LiveClientError> {
-    let result = async {
-        let game_stats = client.game_stats().await?;
-        let events = client.event_data().await?;
-        Ok(GameStatus {
-            next_drake_status: drake::next_status(&events.game_events),
-            next_baron_status: baron::next_status(game_stats.game_time, &events.game_events),
-            game_stats,
-        })
+fn get_state(tracker: State<'_, Arc<Tracker>>) -> ViewState {
+    tracker.snapshot()
+}
+
+#[tauri::command]
+fn set_tracking(tracker: State<'_, Arc<Tracker>>, tracking: bool) {
+    tracker.set_tracking(tracking);
+}
+
+#[tauri::command]
+fn set_teams(tracker: State<'_, Arc<Tracker>>, teams: Teams) {
+    tracker.set_teams(teams);
+}
+
+#[tauri::command]
+fn viewer_info(info: State<'_, ViewerInfo>) -> ViewerInfo {
+    info.inner().clone()
+}
+
+/// Forward every state change to the app's windows as a `state` event.
+async fn emit_state_changes(app: AppHandle, tracker: Arc<Tracker>) {
+    let mut rx = tracker.subscribe();
+    while rx.changed().await.is_ok() {
+        let state = rx.borrow_and_update().clone();
+        if let Err(e) = app.emit("state", state) {
+            log::warn!("failed to emit state: {e}");
+        }
     }
-    .await;
-    result.inspect_err(|e| log::warn!("game_status: {e}"))
-}
-
-#[tauri::command]
-async fn is_game_started(client: State<'_, LiveClient>) -> Result<bool, ()> {
-    Ok(client.game_stats().await.is_ok())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -56,13 +61,41 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            app.manage(LiveClient::from_env()?);
+            let handle = app.handle().clone();
+            let tracker = Arc::new(Tracker::new(LiveClient::from_env()?));
+
+            let poller = tracker.clone();
+            tauri::async_runtime::spawn(async move { poller.run().await });
+            tauri::async_runtime::spawn(emit_state_changes(handle.clone(), tracker.clone()));
+
+            let info = match tauri::async_runtime::block_on(server::bind(&handle)) {
+                Ok(viewer) => {
+                    log::info!("viewer: {}", viewer.url);
+                    let url = viewer.url.clone();
+                    tauri::async_runtime::spawn(server::serve(viewer, handle, tracker.clone()));
+                    ViewerInfo {
+                        url: Some(url),
+                        error: None,
+                    }
+                }
+                Err(e) => {
+                    log::error!("failed to start viewer server: {e}");
+                    ViewerInfo {
+                        url: None,
+                        error: Some(e.to_string()),
+                    }
+                }
+            };
+
+            app.manage(tracker);
+            app.manage(info);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            events,
-            game_status,
-            is_game_started
+            get_state,
+            set_tracking,
+            set_teams,
+            viewer_info
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

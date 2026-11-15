@@ -3,7 +3,7 @@ pub mod stats;
 
 use std::{env, time::Duration};
 
-use serde::{de::DeserializeOwned, Serialize, Serializer};
+use serde::de::DeserializeOwned;
 
 use game_events::GameEvents;
 use stats::Stats;
@@ -19,13 +19,6 @@ pub enum LiveClientError {
     Status(reqwest::StatusCode),
 }
 
-// Tauri commands send errors to the frontend as strings.
-impl Serialize for LiveClientError {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.to_string())
-    }
-}
-
 /// Client for the Game Client API (Live Client Data) served by the running game.
 ///
 /// The base URL defaults to `https://127.0.0.1:2999/liveclientdata` and can be
@@ -38,6 +31,10 @@ pub struct LiveClient {
 impl LiveClient {
     pub fn from_env() -> Result<Self, reqwest::Error> {
         let base_url = env::var("DEV_LOL_API_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
+        Self::new(base_url)
+    }
+
+    pub fn new(base_url: String) -> Result<Self, reqwest::Error> {
         // The game serves HTTPS with a Riot self-signed certificate.
         let http = reqwest::Client::builder()
             .danger_accept_invalid_certs(true)
@@ -100,10 +97,7 @@ mod tests {
     #[test]
     #[ignore]
     fn fetches_from_mock_server() {
-        let client = LiveClient {
-            base_url: "http://localhost:3999/liveclientdata".to_string(),
-            ..LiveClient::from_env().unwrap()
-        };
+        let client = LiveClient::new("http://localhost:3999/liveclientdata".to_string()).unwrap();
         tauri::async_runtime::block_on(async {
             assert!(client.game_stats().await.unwrap().game_time >= 0.0);
             assert!(!client.event_data().await.unwrap().game_events.is_empty());

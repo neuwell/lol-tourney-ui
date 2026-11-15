@@ -13,7 +13,6 @@ pub struct GameEvent {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GameEvents {
     #[serde(rename = "events", alias = "Events")]
     pub game_events: Vec<GameEvent>,

@@ -26,6 +26,8 @@ reqwest = { version = "0.12", features = ["json"] }
 log = "0.4"
 thiserror = "2"
 tauri-plugin-log = "~2.2"
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["net", "sync", "time"] }
 
 [dev-dependencies]
 ts-rs = { version = "11", features = ["no-serde-warnings"] }
