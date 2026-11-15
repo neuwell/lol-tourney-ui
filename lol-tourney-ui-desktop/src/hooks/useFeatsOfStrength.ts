@@ -1,6 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
-import { useRef, useState } from "react";
-
 export const useFeatsOfStrength = () => {
   const BlueProgressFoSKill = 3
   const BlueProgressFoSTower = 0

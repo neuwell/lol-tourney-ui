@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export const useGameStatus = () => {
   const [rows, setRows] = useState<GameEvent[]>();
@@ -12,52 +12,57 @@ export const useGameStatus = () => {
   const intervalRef = useRef<number>();
   const timerRef = useRef<number>();
 
-  const getEvents = async () => {
-    const events: GameEvents = await invoke("events", {});
-    setRows(events.events);
-  }
-
-  const getGameStatus = async () => {
-    const res: GameStatus = await invoke("game_status", {});
-    setGameTime(res.game_stats.gameTime)
-    setDrakeTime(res.next_drake_status.respawn_time - res.game_stats.gameTime)
-    setBaronName(res.next_baron_status.name)
-    setBaronTime(res.next_baron_status.respawn_time - res.game_stats.gameTime)
-  }
+  const refresh = async () => {
+    try {
+      const [events, res] = await Promise.all([
+        invoke<GameEvents>("events"),
+        invoke<GameStatus>("game_status"),
+      ]);
+      setRows(events.events);
+      setGameTime(res.game_stats.gameTime);
+      setDrakeTime(res.next_drake_status.respawn_time - res.game_stats.gameTime);
+      setBaronName(res.next_baron_status.name);
+      setBaronTime(res.next_baron_status.respawn_time - res.game_stats.gameTime);
+    } catch (error) {
+      console.warn("failed to fetch game status:", error);
+    }
+  };
 
   const autoSwitchOn = () => {
-    intervalRef.current = setInterval(() => {
-      try {
-        getEvents()
-        getGameStatus()
-      } catch (error) {
-        console.log(error)
-      }
-    }, delay);
+    // Already running: don't stack a second set of timers.
+    if (intervalRef.current !== undefined) return;
+    refresh();
+    intervalRef.current = setInterval(refresh, delay);
     timerRef.current = setInterval(() => {
-      setGameTime(prev => prev + 1)
-      setDrakeTime(prev => prev - 1)
-      setBaronTime(prev => prev - 1)
+      setGameTime(prev => prev + 1);
+      setDrakeTime(prev => prev - 1);
+      setBaronTime(prev => prev - 1);
     }, 1000);
-    setAutoUpdate(true)
-  }
+    setAutoUpdate(true);
+  };
 
   const autoSwitchOff = () => {
     clearInterval(intervalRef.current);
     clearInterval(timerRef.current);
-    setAutoUpdate(false)
-  }
+    intervalRef.current = undefined;
+    timerRef.current = undefined;
+    setAutoUpdate(false);
+  };
+
+  // Stop the timers when the component unmounts.
+  useEffect(() => autoSwitchOff, []);
 
   const formatTime = (seconds: number, is_live: boolean = false): string => {
-    const minutes = Math.floor(seconds / 60);  // 分の部分
-    const remainingSeconds = seconds % 60;    // 秒の部分
+    const whole = Math.floor(seconds);
+    const minutes = Math.floor(whole / 60);
+    const remainingSeconds = whole % 60;
 
-    if (is_live && minutes <= 0 && remainingSeconds <= 0) {
-      return 'LIVE'
+    if (is_live && whole <= 0) {
+      return 'LIVE';
     }
 
     return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
-  }
+  };
 
   return {
     autoUpdate,
@@ -69,5 +74,5 @@ export const useGameStatus = () => {
     drakeTime,
     baronName,
     baronTime,
-  }
-}
+  };
+};

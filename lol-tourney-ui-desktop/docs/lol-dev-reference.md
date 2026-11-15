@@ -1,0 +1,97 @@
+# League of Legends 開発リファレンス
+
+このアプリ（Tauri + React）が試合ステータスを表示するために使う、LoL関連の開発情報をまとめたものです。
+最終確認日: 2026-11-15
+
+## 公式ドキュメント
+
+| 内容 | URL |
+|---|---|
+| Riot Developer Portal（LoL ドキュメント） | https://developer.riotgames.com/docs/lol |
+| League Client APIs（LCU）の方針 | https://developer.riotgames.com/league-client-apis.html |
+| API リファレンス（Riot Web API 全般） | https://developer.riotgames.com/apis |
+| ルート証明書（riotgames.pem） | https://static.developer.riotgames.com/docs/lol/riotgames.pem |
+| Live Client Data のサンプル（全データ） | https://static.developer.riotgames.com/docs/lol/liveclientdata_sample.json |
+| Live Client Data のサンプル（イベント） | https://static.developer.riotgames.com/docs/lol/liveclientdata_events.json |
+
+## Game Client API（このアプリが使っている API）
+
+- ベース URL: `https://127.0.0.1:2999`。試合中のみ、ローカル PC 上で HTTPS 配信される
+- 証明書は Riot の自己署名証明書。`riotgames.pem` を信頼するか、検証を無効にする（現在のコードは `danger_accept_invalid_certs(true)`）
+- スキーマ: `/swagger/v3/openapi.json`、`/swagger/v2/swagger.json`（試合中に `curl --insecure` で取得可能）
+- 注意: ポートが 2999 から変わったというコミュニティ報告がある（Overwolf フォーラム）。接続できないときは最初にポートを確認する
+
+### Live Client Data エンドポイント（`/liveclientdata/...`）
+
+| パス | 内容 |
+|---|---|
+| `allgamedata` | 以下をすべてまとめたデータ |
+| `activeplayer` / `activeplayername` / `activeplayerabilities` / `activeplayerrunes` | 自分（クライアントの操作者）の情報 |
+| `playerlist` | 全プレイヤーの一覧 |
+| `playerscores?riotId=` / `playersummonerspells?riotId=` / `playermainrunes?riotId=` / `playeritems?riotId=` | 指定したプレイヤーの情報 |
+| `eventdata` | 試合中のイベント履歴 ← **使用中**（`repository/game_events.rs`） |
+| `gamestats` | `gameMode`, `gameTime`, `mapName`, `mapNumber`, `mapTerrain` ← **使用中**（`repository/stats.rs`） |
+
+### eventdata のイベント一覧（公式サンプルより）
+
+すべてのイベントに `EventID` と `EventTime`（秒）がある。
+
+| EventName | 追加フィールド |
+|---|---|
+| GameStart, MinionsSpawning | なし |
+| FirstBrick | KillerName |
+| TurretKilled | TurretKilled, KillerName, Assisters |
+| InhibKilled | InhibKilled, KillerName, Assisters |
+| DragonKill | DragonType, Stolen, KillerName, Assisters |
+| HeraldKill | Stolen, KillerName, Assisters |
+| BaronKill | Stolen, KillerName, Assisters |
+| ChampionKill | VictimName, KillerName, Assisters |
+| Multikill | KillerName, KillStreak |
+| Ace | Acer, AcingTeam |
+
+- `Stolen` は文字列の `"True"` / `"False"` で、bool ではない
+- ヴォイドグラブ（Grub）とアタカン（Atakhan）のイベント名は公式サンプルに載っていない。実際の試合で取得して確認すること
+
+### Replay API
+
+- `game.cfg` の `[General]` に `EnableReplayApi=1` を設定すると使える
+- `/replay/game`, `/replay/playback`, `/replay/render`, `/replay/recording`, `/replay/sequence`（GET/POST）
+- 観戦画面やリプレイのカメラ操作に使える。配信用 UI に応用できる
+
+## Data Dragon（静的アセット: 画像・チャンピオンデータ）
+
+- バージョン一覧: https://ddragon.leagueoflegends.com/api/versions.json （先頭が最新）
+- データ: `https://ddragon.leagueoflegends.com/cdn/{ver}/data/{lang}/champion.json`（`item.json`, `summoner.json`, `profileicon.json` も同じ形式）。`lang` は日本語なら `ja_JP`
+- 画像:
+  - `cdn/{ver}/img/champion/{Name}.png`
+  - `cdn/img/champion/splash/{Name}_0.jpg`
+  - `cdn/{ver}/img/item/{id}.png`
+  - `cdn/{ver}/img/spell/{key}.png`
+- 全データの一括ダウンロード: `cdn/dragontail-{ver}.tgz`
+- 言語一覧: https://ddragon.leagueoflegends.com/cdn/languages.json
+- ドラゴンやオブジェクトのアイコンは Data Dragon に含まれていない。このリポジトリでは `public/` に置いている
+
+## その他の API
+
+- **LCU（League Client API）**: ロビーやチャンピオンセレクトなど、クライアント側の情報を扱う。**非公式サポート**のため、仕様変更の通知も保証もない。接続情報はクライアントの `lockfile`（ポートとパスワード）から取得する
+- **Tournament API v5**: `/lol/tournament/v5/providers` → tournament を作成 → トーナメントコードを発行（1回の呼び出しで最大1000件）。結果はコールバック URL に POST で届く。コードは1試合につき1つ使う
+- **Riot Web API**（match-v5, summoner-v4 など）: API キーが必要。レート制限がある
+
+## このリポジトリ固有のメモ
+
+- 環境変数 `DEV_LOL_API_URL` を設定すると、API の接続先をモックに切り替えられる（例: `{DEV_LOL_API_URL}/gamestats`）
+- `mock/db.json` と `mock/routes.json` は json-server 形式のモック。`/liveclientdata/*` を `/*` にマップしている
+- オブジェクトのタイミングはハードコードしている（`usecase/baron.rs`, `usecase/drake.rs`）
+  - Grub: 〜6:00
+  - Herald: 〜15:00
+  - Atakhan: 〜20:00
+  - Baron: 初回 25:00、以降は討伐から 5 分後に湧く
+  - Dragon: 初回 5:00、以降は討伐から 5 分後に湧く
+  - パッチで変わるので、パッチノートで確認すること
+  - **TODO: 現行パッチではアタカンが削除されている。** `baron.rs` のアタカンの分岐と `public/Atakhan.jpg` は旧仕様のまま残っている（後で対応予定）
+- パッチノート: https://www.leagueoflegends.com/ja-jp/news/tags/patch-notes/
+
+## コミュニティ資料
+
+- Overwolf の LoL ゲームイベント: https://dev.overwolf.com/ow-native/live-game-data-gep/supported-games/league-of-legends
+- Rust クレート `lol-game-client-api`: https://docs.rs/lol-game-client-api
