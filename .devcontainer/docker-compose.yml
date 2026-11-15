@@ -8,17 +8,20 @@ services:
     volumes:
       - ../:/work
     environment:
-      - DEV_LOL_API_URL=http://mock:33000
+      - DEV_LOL_API_URL=http://mock:33000/liveclientdata
     networks:
       - tennis-court
+  # Scenario-replay mock of the game client (app/mock/server.mjs).
+  # MOCK_START / MOCK_SPEED / MOCK_SCENARIO work as described in the app README.
   mock:
-    build:
-      context: .
-      dockerfile: MockDockerfile
+    image: node:20-slim
     restart: always
-    tty: true
+    working_dir: /mock
+    command: node server.mjs
+    environment:
+      - MOCK_PORT=33000
     volumes:
-      - ../lol-tourney-ui-desktop/mock/:/mock
+      - ../app/mock/:/mock
     ports:
       - '33000:33000'
     networks:

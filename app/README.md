@@ -64,11 +64,21 @@ yarn mock:record    # -> mock/scenarios/<timestamp>.json
 
 ### devcontainer から使う場合
 
-LoL はホスト PC で動くため、コンテナ内の `127.0.0.1:2999` からはゲームに届きません。接続先をホストに向けてください。
+`.devcontainer/` の docker-compose で、次の 3 つが起動します。
 
-```sh
-DEV_LOL_API_URL=https://host.docker.internal:2999/liveclientdata yarn tauri dev
-```
+| サービス | 役割 |
+|---|---|
+| `rust-devcontainer` | 開発用コンテナ。リポジトリ全体を `/work` にマウントし、ルートをワークスペースとして開く |
+| `mock` | `mock/server.mjs` を `:33000` で起動する。コンテナ内の `DEV_LOL_API_URL` は最初からここを向いている |
+| `https-proxy` | ホストの `https://localhost:2999` を mock に中継する（ゲームの代わりにホスト側から試すため） |
+
+- 初回だけ、ホストで `docker network create tennis-court` を実行しておく必要があります。
+- アプリの画面は、noVNC（`http://localhost:6080`、パスワード `pass`）で見られます。
+- 本物のゲームはホスト PC で動くので、コンテナ内の `127.0.0.1:2999` からは届きません。接続先をホストに向けてください。このとき、ホストの 2999 番ポートはゲームが使うため、`https-proxy` は止めておいてください。
+
+  ```sh
+  DEV_LOL_API_URL=https://host.docker.internal:2999/liveclientdata yarn tauri dev
+  ```
 
 ## テスト・チェック
 

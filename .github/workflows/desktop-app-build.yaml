@@ -16,7 +16,7 @@ concurrency:
 
 defaults:
   run:
-    working-directory: lol-tourney-ui-desktop
+    working-directory: app
 
 jobs:
   publish-tauri:
@@ -62,7 +62,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          projectPath: lol-tourney-ui-desktop
+          projectPath: app
           tagName: app-v__VERSION__ # the action automatically replaces __VERSION__ with the app version.
           releaseName: 'App v__VERSION__'
           releaseBody: 'See the assets to download this version and install.'
