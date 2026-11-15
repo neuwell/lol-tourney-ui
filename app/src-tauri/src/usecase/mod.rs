@@ -23,7 +23,6 @@ pub(crate) mod test_util {
             event_time: time,
             killer_name: None,
             turret_killed: None,
-            dragon_type: None,
         }
     }
 }

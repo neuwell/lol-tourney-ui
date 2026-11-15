@@ -4,8 +4,4 @@ export type TeamScore = { kills: number,
 /**
  * Enemy turrets destroyed.
  */
-towers: number, barons: number, 
-/**
- * `DragonType` of each dragon taken, oldest first.
- */
-dragons: Array<string>, };
+towers: number, };

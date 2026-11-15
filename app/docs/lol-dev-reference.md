@@ -42,9 +42,9 @@
 | FirstBrick | KillerName |
 | TurretKilled | TurretKilled, KillerName, Assisters |
 | InhibKilled | InhibKilled, KillerName, Assisters |
-| DragonKill | DragonType, Stolen, KillerName, Assisters |
+| DragonKill | DragonType, Stolen, KillerName, Assisters（※実際の試合では届かなかった） |
 | HeraldKill | Stolen, KillerName, Assisters |
-| BaronKill | Stolen, KillerName, Assisters |
+| BaronKill | Stolen, KillerName, Assisters（※実際の試合では届かなかった） |
 | ChampionKill | VictimName, KillerName, Assisters |
 | Multikill | KillerName, KillStreak |
 | Ace | Acer, AcingTeam |
@@ -59,7 +59,8 @@ API にはチーム単位の数字がないので、自前で集計している�
 
 - キル: `playerlist` の `scores.kills` をチームごとに合計
 - タワー: `TurretKilled` のタワー名で判定。`_T1_` は青チームのタワー（＝赤の得点）、`_T2_` は赤チームのタワー（＝青の得点）。ミニオンが壊しても数える
-- バロン・ドラゴン: イベントの `KillerName` を `playerlist` の `riotIdGameName` / `riotId` / `summonerName` / `championName` と照らし合わせてチームを判定（`#タグ` の有無は無視）。一致しない名前は数えない
+  - タワー名で判定できないときは、イベントの `KillerName` を `playerlist` の `riotIdGameName` / `riotId` / `summonerName` / `championName` と照らし合わせてチームを判定（`#タグ` の有無は無視）。一致しない名前は数えない
+- バロン・ドラゴン: 実際の試合では `BaronKill` / `DragonKill` が届かない（2026-11 に確認）ため、オーバーレイでは仮の値のまま。観戦画面からの OCR で取る予定
 
 ### Replay API
 

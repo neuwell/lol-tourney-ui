@@ -88,14 +88,14 @@ mod tests {
         assert!(!db.eventdata.game_events.is_empty());
         assert_eq!(db.eventdata.game_events[0].event_name, "GameStart");
         assert_eq!(db.playerlist.len(), 10);
-        let dragon = db
+        let turret = db
             .eventdata
             .game_events
             .iter()
-            .find(|e| e.event_name == "DragonKill")
+            .find(|e| e.event_name == "TurretKilled")
             .unwrap();
-        assert!(dragon.dragon_type.is_some());
-        assert!(dragon.killer_name.is_some());
+        assert!(turret.turret_killed.is_some());
+        assert!(turret.killer_name.is_some());
     }
 
     #[test]

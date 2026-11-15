@@ -1,8 +1,11 @@
 //! Per-team numbers for the overlay, derived from `playerlist` and `eventdata`.
 //!
 //! The game client has no team totals, so kills are summed from each player's
-//! score and objectives are attributed to a team by matching the event's
-//! `KillerName` against the player list.
+//! score and turrets are attributed from the turret's name (falling back to
+//! matching the event's `KillerName` against the player list).
+//!
+//! `BaronKill` / `DragonKill` don't arrive from the real game client, so baron
+//! and dragon counts are not computed here (placeholders on the overlay).
 
 use serde::Serialize;
 
@@ -14,9 +17,6 @@ pub struct TeamScore {
     pub kills: u32,
     /// Enemy turrets destroyed.
     pub towers: u32,
-    pub barons: u32,
-    /// `DragonType` of each dragon taken, oldest first.
-    pub dragons: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -93,28 +93,9 @@ pub fn compute(players: &[Player], events: &[GameEvent]) -> Scoreboard {
         }
     }
 
-    let mut events: Vec<&GameEvent> = events.iter().collect();
-    events.sort_by(|a, b| a.event_time.total_cmp(&b.event_time));
-
-    for e in events {
-        let by_killer = || killer_side(players, e.killer_name.as_deref()?);
-        match e.event_name.as_str() {
-            "TurretKilled" => {
-                if let Some(side) = turret_side(e, players) {
-                    board.team_mut(side).towers += 1;
-                }
-            }
-            "BaronKill" => {
-                if let Some(side) = by_killer() {
-                    board.team_mut(side).barons += 1;
-                }
-            }
-            "DragonKill" => {
-                if let (Some(side), Some(kind)) = (by_killer(), &e.dragon_type) {
-                    board.team_mut(side).dragons.push(kind.clone());
-                }
-            }
-            _ => {}
+    for e in events.iter().filter(|e| e.event_name == "TurretKilled") {
+        if let Some(side) = turret_side(e, players) {
+            board.team_mut(side).towers += 1;
         }
     }
 
@@ -178,31 +159,19 @@ mod tests {
     }
 
     #[test]
-    fn attributes_objectives_by_killer_name_in_any_form() {
-        let dragon = |time: f64, killer: &str, kind: &str| GameEvent {
-            dragon_type: Some(kind.to_string()),
-            ..by("DragonKill", time, killer)
+    fn falls_back_to_killer_name_in_any_form() {
+        // An unrecognised turret name: the killer decides, with or without #tag.
+        let turret = |killer: &str| GameEvent {
+            turret_killed: Some("Turret_Unknown".to_string()),
+            ..by("TurretKilled", 600.0, killer)
         };
         let events = [
-            dragon(900.0, "Carol#JP1", "Water"),
-            dragon(300.0, "Alice", "Fire"),
-            dragon(1500.0, "BobChamp", "Hextech"),
-            by("BaronKill", 1300.0, "Carol"),
+            turret("Carol#JP1"),
+            turret("BobChamp"),
+            turret("SRU_Baron"),
+            turret(""),
         ];
         let board = compute(&players(), &events);
-        assert_eq!(board.blue.dragons, ["Fire", "Hextech"]);
-        assert_eq!(board.red.dragons, ["Water"]);
-        assert_eq!(board.red.barons, 1);
-        assert_eq!(board.blue.barons, 0);
-    }
-
-    #[test]
-    fn ignores_kills_by_unknown_names() {
-        let events = [
-            by("BaronKill", 1300.0, "SRU_Baron"),
-            by("BaronKill", 1600.0, ""),
-        ];
-        let board = compute(&players(), &events);
-        assert_eq!((board.blue.barons, board.red.barons), (0, 0));
+        assert_eq!((board.blue.towers, board.red.towers), (1, 1));
     }
 }
