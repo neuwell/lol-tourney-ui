@@ -7,6 +7,7 @@ const FIRST_DRAGON_SPAWN_TIME: f64 = 300.0;
 const DRAGON_RESPAWN_TIME: f64 = 300.0;
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct NextDrakeStatus {
     pub name: String,
     pub respawn_time: f64,
@@ -21,5 +22,32 @@ pub fn next_status(events: &[GameEvent]) -> NextDrakeStatus {
     NextDrakeStatus {
         name: "UNKNOWN".to_string(),
         respawn_time,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::usecase::test_util::event;
+
+    #[test]
+    fn first_dragon_spawns_at_5_minutes() {
+        assert_eq!(next_status(&[]).respawn_time, 300.0);
+    }
+
+    #[test]
+    fn respawns_5_minutes_after_last_kill() {
+        let events = [event("DragonKill", 350.0)];
+        assert_eq!(next_status(&events).respawn_time, 650.0);
+    }
+
+    #[test]
+    fn uses_latest_kill_regardless_of_order() {
+        let events = [
+            event("DragonKill", 900.0),
+            event("DragonKill", 350.0),
+            event("BaronKill", 1600.0),
+        ];
+        assert_eq!(next_status(&events).respawn_time, 1200.0);
     }
 }

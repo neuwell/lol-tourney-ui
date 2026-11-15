@@ -1,5 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import type { GameEvent } from "../bindings/GameEvent";
+import type { GameEvents } from "../bindings/GameEvents";
+import type { GameStatus } from "../bindings/GameStatus";
 
 export const useGameStatus = () => {
   const [rows, setRows] = useState<GameEvent[]>();

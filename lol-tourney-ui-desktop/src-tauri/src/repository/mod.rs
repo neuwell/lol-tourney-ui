@@ -65,3 +65,48 @@ impl LiveClient {
         self.get("eventdata").await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(serde::Deserialize)]
+    struct MockDb {
+        gamestats: Stats,
+        eventdata: GameEvents,
+    }
+
+    /// The mock data mirrors the real API shape, so it must parse with our types.
+    #[test]
+    fn parses_mock_api_responses() {
+        let db: MockDb = serde_json::from_str(include_str!("../../../mock/db.json")).unwrap();
+        assert_eq!(db.gamestats.game_mode, "CLASSIC");
+        assert!(!db.eventdata.game_events.is_empty());
+        assert_eq!(db.eventdata.game_events[0].event_name, "GameStart");
+    }
+
+    #[test]
+    fn serializes_events_in_camel_case_for_frontend() {
+        let events: GameEvents = serde_json::from_str(
+            r#"{"Events":[{"EventID":1,"EventName":"GameStart","EventTime":0.0}]}"#,
+        )
+        .unwrap();
+        let json = serde_json::to_value(&events).unwrap();
+        assert_eq!(json["events"][0]["eventID"], 1);
+        assert_eq!(json["events"][0]["eventName"], "GameStart");
+    }
+
+    /// Needs `yarn mock` running; run with `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn fetches_from_mock_server() {
+        let client = LiveClient {
+            base_url: "http://localhost:3999/liveclientdata".to_string(),
+            ..LiveClient::from_env().unwrap()
+        };
+        tauri::async_runtime::block_on(async {
+            assert!(client.game_stats().await.unwrap().game_time >= 0.0);
+            assert!(!client.event_data().await.unwrap().game_events.is_empty());
+        });
+    }
+}

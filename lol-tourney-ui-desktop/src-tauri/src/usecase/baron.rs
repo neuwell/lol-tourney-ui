@@ -7,6 +7,7 @@ const FIRST_BARON_SPAWN_TIME: f64 = 1500.0;
 const BARON_RESPAWN_TIME: f64 = 300.0;
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct NextBaronStatus {
     pub name: String,
     pub respawn_time: f64,
@@ -34,5 +35,35 @@ pub fn next_status(game_time: f64, events: &[GameEvent]) -> NextBaronStatus {
             };
             NextBaronStatus::new("Baron", respawn_time)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::usecase::test_util::event;
+
+    fn status(game_time: f64, events: &[GameEvent]) -> (String, f64) {
+        let s = next_status(game_time, events);
+        (s.name, s.respawn_time)
+    }
+
+    #[test]
+    fn early_game_objectives_by_time() {
+        assert_eq!(status(0.0, &[]), ("Grub".into(), 330.0));
+        assert_eq!(status(359.9, &[]), ("Grub".into(), 330.0));
+        assert_eq!(status(360.0, &[]), ("Herald".into(), 900.0));
+        assert_eq!(status(900.0, &[]), ("Atakhan".into(), 1200.0));
+    }
+
+    #[test]
+    fn first_baron_spawns_at_25_minutes() {
+        assert_eq!(status(1200.0, &[]), ("Baron".into(), 1500.0));
+    }
+
+    #[test]
+    fn baron_respawns_5_minutes_after_last_kill() {
+        let events = [event("BaronKill", 1550.0), event("DragonKill", 1700.0)];
+        assert_eq!(status(1800.0, &events), ("Baron".into(), 1850.0));
     }
 }

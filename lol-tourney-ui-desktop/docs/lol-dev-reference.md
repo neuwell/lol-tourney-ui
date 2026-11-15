@@ -79,8 +79,8 @@
 
 ## このリポジトリ固有のメモ
 
-- 環境変数 `DEV_LOL_API_URL` を設定すると、API の接続先をモックに切り替えられる（例: `{DEV_LOL_API_URL}/gamestats`）
-- `mock/db.json` と `mock/routes.json` は json-server 形式のモック。`/liveclientdata/*` を `/*` にマップしている
+- 環境変数 `DEV_LOL_API_URL` を設定すると、API の接続先（`https://127.0.0.1:2999/liveclientdata` の部分）を差し替えられる
+- `yarn mock`（`mock/server.mjs`）で、`mock/db.json` などのシナリオを時間経過つきで再生するモックが起動する。`yarn mock:record` で本物の試合をシナリオとして記録できる。使い方は README を参照
 - オブジェクトのタイミングはハードコードしている（`usecase/baron.rs`, `usecase/drake.rs`）
   - Grub: 〜6:00
   - Herald: 〜15:00
