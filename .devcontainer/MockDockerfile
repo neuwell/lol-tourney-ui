@@ -1,7 +1,0 @@
-FROM node:latest
-
-RUN npm install -g json-server@v0.17.4
-
-WORKDIR /mock
-
-CMD json-server --watch db.json -p 33000 --host 0.0.0.0 --routes routes.json

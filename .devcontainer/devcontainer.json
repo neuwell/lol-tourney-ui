@@ -1,9 +1,16 @@
 {
-    "dockerComposeFile": ["docker-compose.yml"],
+    "dockerComposeFile": [
+        "docker-compose.yml"
+    ],
     "service": "rust-devcontainer",
-    "workspaceFolder": "/work/lol-tourney-ui-desktop",
-    "forwardPorts": [6080, 2999],
+    // Open the repository root so .github/ and .devcontainer/ are visible too.
+    "workspaceFolder": "/work",
+    "forwardPorts": [
+        6080,
+        2999
+    ],
     "features": {
+        "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {},
         "ghcr.io/devcontainers/features/desktop-lite:1": {
             "version": "latest",
             "noVncVersion": "1.2.0",
@@ -26,5 +33,16 @@
                 "saoudrizwan.claude-dev"
             ]
         }
-    }
+    },
+    "mounts": [
+        // ログイン情報・設定をリビルド後も残す
+        "source=claude-code-config-${devcontainerId},target=/home/vscode/.claude,type=volume",
+        // gh auth login の認証情報をリビルド後も残す
+        "source=gh-config-${devcontainerId},target=/root/.config/gh,type=volume"
+    ],
+    "containerEnv": {
+        // ~/.claude.json(初回設定やフォルダ信頼の状態)もボリュームに入れる
+        "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
+    },
+    "postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.claude && claude --version"
 }
