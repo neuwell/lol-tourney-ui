@@ -4,4 +4,21 @@ export type TeamScore = { kills: number,
 /**
  * Enemy turrets destroyed.
  */
-towers: number, };
+towers: number, 
+/**
+ * Team gold total. Not available yet (OCR).
+ */
+gold: number | null, 
+/**
+ * Voidgrubs taken. Not available yet (OCR).
+ */
+grubs: number | null, 
+/**
+ * Barons taken. Not available yet (OCR).
+ */
+barons: number | null, 
+/**
+ * Element of each dragon taken, oldest first (`Infernal`, `Ocean`,
+ * `Mountain`, `Cloud`, `Hextech`, `Chemtech`, `Elder`). Not available yet (OCR).
+ */
+dragons: Array<string> | null, };

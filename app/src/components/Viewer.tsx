@@ -14,15 +14,14 @@ const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => {
   const blue = game?.scoreboard.blue;
   const red = game?.scoreboard.red;
 
-  // TODO: the Game Client API has no team gold or voidgrub count, and
-  // BaronKill doesn't arrive from the real game; placeholders until they can be
-  // read from the spectator screen (OCR).
-  const blueGold = 15.2
-  const blueGrubs = 4
-  const blueBarons = 2
-  const redGold = 14.8
-  const redGrubs = 2
-  const redBarons = 2
+  // gold / grubs / barons are null until the spectator-screen OCR provides them;
+  // show placeholders meanwhile.
+  const blueGold = (blue?.gold ?? 15200) / 1000
+  const blueGrubs = blue?.grubs ?? 4
+  const blueBarons = blue?.barons ?? 2
+  const redGold = (red?.gold ?? 14800) / 1000
+  const redGrubs = red?.grubs ?? 2
+  const redBarons = red?.barons ?? 2
 
   const blueKills = blue?.kills ?? 0
   const blueTowers = blue?.towers ?? 0

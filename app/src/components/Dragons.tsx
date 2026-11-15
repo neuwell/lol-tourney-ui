@@ -1,19 +1,20 @@
 import React from 'react'
+import type { Scoreboard } from "../bindings/Scoreboard";
 
 // Dragon type -> icon in public/.
+// Same element names as gamestats.mapTerrain (and NextDrakeStatus.soul).
 const ICONS: Record<string, string> = {
-  Fire: "DragonInfernal.png",
-  Water: "DragonOcean.png",
-  Earth: "DragonMountain.png",
-  Air: "DragonCloud.png",
+  Infernal: "DragonInfernal.png",
+  Ocean: "DragonOcean.png",
+  Mountain: "DragonMountain.png",
+  Cloud: "DragonCloud.png",
   Hextech: "DragonHextech.png",
   Chemtech: "DragonChemtech.png",
   Elder: "DragonElder.png",
 };
 
-// TODO: DragonKill doesn't arrive from the real game client; placeholders until
-// the dragons taken can be read from the spectator screen (OCR).
-const PLACEHOLDER = { blue: ["Chemtech"], red: ["Hextech", "Fire"] };
+// Shown while TeamScore.dragons is null, i.e. until the spectator-screen OCR provides it.
+const PLACEHOLDER = { blue: ["Chemtech"], red: ["Hextech", "Infernal"] };
 
 const DragonIcons: React.FC<{ dragons: string[] }> = ({ dragons }) => (
   <>
@@ -24,20 +25,21 @@ const DragonIcons: React.FC<{ dragons: string[] }> = ({ dragons }) => (
 );
 
 /** Dragons each team has taken: blue on the left, red on the right, oldest nearest the centre. */
-const Dragons: React.FC<{ blue?: string[]; red?: string[] }> = ({
-  blue = PLACEHOLDER.blue,
-  red = PLACEHOLDER.red,
-}) => (
-  <div className="relative h-14">
-    <div className="absolute top-0 h-6 w-92 left-1/2 transform -translate-x-1/2 bg-black/50 px-4 py-1 flex justify-center items-center">
-      <div className="w-1/2 h-full px-2 flex flex-row-reverse items-center">
-        <DragonIcons dragons={blue} />
-      </div>
-      <div className="w-1/2 h-full px-2 flex items-center">
-        <DragonIcons dragons={red} />
+const Dragons: React.FC<{ scoreboard?: Scoreboard }> = ({ scoreboard }) => {
+  const blue = scoreboard?.blue.dragons ?? PLACEHOLDER.blue;
+  const red = scoreboard?.red.dragons ?? PLACEHOLDER.red;
+  return (
+    <div className="relative h-14">
+      <div className="absolute top-0 h-6 w-92 left-1/2 transform -translate-x-1/2 bg-black/50 px-4 py-1 flex justify-center items-center">
+        <div className="w-1/2 h-full px-2 flex flex-row-reverse items-center">
+          <DragonIcons dragons={blue} />
+        </div>
+        <div className="w-1/2 h-full px-2 flex items-center">
+          <DragonIcons dragons={red} />
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 export default Dragons;

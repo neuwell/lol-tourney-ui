@@ -12,7 +12,7 @@ const ViewerPage: React.FC = () => {
   return (
     <div className="max-w-4xl mx-auto min-h-screen">
       <Viewer state={state}></Viewer>
-      <Dragons></Dragons>
+      <Dragons scoreboard={state?.game?.scoreboard}></Dragons>
     </div>
   );
 };

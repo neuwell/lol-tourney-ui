@@ -4,8 +4,10 @@
 //! score and turrets are attributed from the turret's name (falling back to
 //! matching the event's `KillerName` against the player list).
 //!
-//! `BaronKill` / `DragonKill` don't arrive from the real game client, so baron
-//! and dragon counts are not computed here (placeholders on the overlay).
+//! Gold, voidgrubs, barons and dragons can't be derived from the Game Client
+//! API (`BaronKill` / `DragonKill` don't arrive from the real game). They are
+//! part of the model so the spectator-screen OCR can fill them in later, and
+//! stay `None` until then (the overlay shows placeholders).
 
 use serde::Serialize;
 
@@ -17,6 +19,15 @@ pub struct TeamScore {
     pub kills: u32,
     /// Enemy turrets destroyed.
     pub towers: u32,
+    /// Team gold total. Not available yet (OCR).
+    pub gold: Option<u32>,
+    /// Voidgrubs taken. Not available yet (OCR).
+    pub grubs: Option<u32>,
+    /// Barons taken. Not available yet (OCR).
+    pub barons: Option<u32>,
+    /// Element of each dragon taken, oldest first (`Infernal`, `Ocean`,
+    /// `Mountain`, `Cloud`, `Hextech`, `Chemtech`, `Elder`). Not available yet (OCR).
+    pub dragons: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
