@@ -49,7 +49,7 @@ jobs:
 
       - name: install frontend dependencies
         run: yarn install # change this to npm, pnpm or bun depending on which one you use.
-        working-directory: lol-tourney-ui-desktop
+        working-directory: app
 
       - uses: tauri-apps/tauri-action@v0
         env:
@@ -60,4 +60,5 @@ jobs:
           releaseBody: 'See the assets to download this version and install.'
           releaseDraft: true
           prerelease: false
+          projectPath: app
           args: ${{ matrix.args }}

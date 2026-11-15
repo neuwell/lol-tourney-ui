@@ -7,7 +7,7 @@ on:
 
 defaults:
   run:
-    working-directory: lol-tourney-ui-desktop
+    working-directory: app
 
 jobs:
   check:
@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: 20
           cache: yarn
-          cache-dependency-path: lol-tourney-ui-desktop/yarn.lock
+          cache-dependency-path: app/yarn.lock
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -27,7 +27,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: lol-tourney-ui-desktop/src-tauri
+          workspaces: app/src-tauri
 
       - name: install system dependencies
         run: |
@@ -41,15 +41,15 @@ jobs:
 
       - name: cargo fmt
         run: cargo fmt --check
-        working-directory: lol-tourney-ui-desktop/src-tauri
+        working-directory: app/src-tauri
 
       - name: cargo clippy
         run: cargo clippy --all-targets -- -D warnings
-        working-directory: lol-tourney-ui-desktop/src-tauri
+        working-directory: app/src-tauri
 
       - name: cargo test
         run: cargo test
-        working-directory: lol-tourney-ui-desktop/src-tauri
+        working-directory: app/src-tauri
 
       - name: TypeScript bindings are up to date
         run: git diff --exit-code -- src/bindings

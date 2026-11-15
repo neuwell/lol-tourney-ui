@@ -1,5 +1,5 @@
 {
     "rust-analyzer.linkedProjects": [
-      "/work/lol-tourney-ui-desktop/src-tauri/Cargo.toml"
+      "/work/app/src-tauri/Cargo.toml"
     ]
 }
