@@ -88,8 +88,23 @@ cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo fmt --check
 ## ビルド
 
 ```sh
-yarn app                  # macOS (Apple Silicon) 向け
-yarn tauri build          # 実行中の OS 向け
+yarn app                  # macOS (Apple Silicon) 向けにローカルでビルド
+yarn tauri build          # 実行中の OS 向けにローカルでビルド
 ```
 
-リリース用のビルドは、`main` への push 時に `.github/workflows/desktop-app-build.yaml` が全 OS 向けに作成します。
+## リリース
+
+配布するのは macOS (Apple Silicon) 版と Windows 版です。バージョンのタグを push すると、`.github/workflows/desktop-app-build.yaml` が両方をビルドし、GitHub の下書きリリースに添付します。
+
+1. バージョンを上げる PR を作ってマージする。`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` の 3 か所を同じ値にする
+2. `main` で、そのバージョンのタグを切って push する
+
+   ```sh
+   git tag app-v0.4.0 && git push origin app-v0.4.0
+   ```
+
+3. Actions の `publish` が終わったら、Releases にある下書き「App v0.4.0」の中身を確認し、Publish release を押す
+
+- タグと `tauri.conf.json` のバージョンが一致しないと、ビルドは失敗します。
+- Actions タブから手動で実行することもできます（workflow_dispatch）。
+- コード署名をしていないので、初めて起動するときに OS の警告が出ます。macOS は右クリック →「開く」、Windows は「詳細情報」→「実行」で起動できます。

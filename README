@@ -1,6 +1,0 @@
-# Build to target app silicon
-
-yarn tauri build  --target aarch64-apple-darwin
-
-# test
-yarn tauri dev
