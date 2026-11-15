@@ -8,7 +8,10 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "app": "tauri build --target aarch64-apple-darwin"
+    "app": "tauri build --target aarch64-apple-darwin",
+    "mock": "node mock/server.mjs",
+    "mock:record": "node mock/record.mjs",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

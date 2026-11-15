@@ -8,6 +8,7 @@ use repository::{game_events::GameEvents, stats::Stats, LiveClient, LiveClientEr
 use usecase::{baron, drake};
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GameStatus {
     game_stats: Stats,
     next_drake_status: drake::NextDrakeStatus,

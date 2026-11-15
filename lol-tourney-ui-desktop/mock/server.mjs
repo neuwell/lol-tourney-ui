@@ -1,0 +1,53 @@
+// Scenario-replay mock of the Game Client API (Live Client Data).
+//
+// The game clock advances in real time (times MOCK_SPEED), and `eventdata`
+// only returns events whose EventTime has already been reached, so spawn
+// timers can be checked end to end without running the game.
+//
+// Usage:
+//   yarn mock                                   # mock/db.json from 0:00 at 1x
+//   MOCK_START=1450 MOCK_SPEED=10 yarn mock     # start at 24:10, 10x speed
+//   MOCK_SCENARIO=mock/scenarios/foo.json yarn mock
+//
+// Then run the app against it:
+//   DEV_LOL_API_URL=http://localhost:3999/liveclientdata yarn tauri dev
+//
+// A scenario file is { "gamestats": {...}, "eventdata": { "Events": [...] } },
+// e.g. the output of `yarn mock:record`.
+
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+
+const port = Number(process.env.MOCK_PORT ?? 3999);
+const speed = Number(process.env.MOCK_SPEED ?? 1);
+const start = Number(process.env.MOCK_START ?? 0);
+const scenarioPath = process.env.MOCK_SCENARIO ?? new URL("./db.json", import.meta.url);
+
+const scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
+const allEvents = scenario.eventdata?.Events ?? [];
+const startedAt = Date.now();
+
+const gameTime = () => start + ((Date.now() - startedAt) / 1000) * speed;
+
+const routes = {
+  "/liveclientdata/gamestats": () => ({ ...scenario.gamestats, gameTime: gameTime() }),
+  "/liveclientdata/eventdata": () => {
+    const now = gameTime();
+    return { Events: allEvents.filter((e) => e.EventTime <= now) };
+  },
+};
+
+createServer((req, res) => {
+  const path = new URL(req.url, "http://localhost").pathname;
+  const route = routes[path];
+  if (!route) {
+    res.writeHead(404, { "content-type": "application/json" });
+    res.end(JSON.stringify({ errorCode: "RESOURCE_NOT_FOUND", httpStatus: 404 }));
+    return;
+  }
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify(route()));
+}).listen(port, () => {
+  console.log(`mock game client: http://localhost:${port}/liveclientdata`);
+  console.log(`scenario: ${scenarioPath}  start: ${start}s  speed: ${speed}x  events: ${allEvents.length}`);
+});
