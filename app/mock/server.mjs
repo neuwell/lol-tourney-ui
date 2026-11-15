@@ -36,7 +36,15 @@ const eventsSoFar = () => {
 };
 
 const routes = {
-  "/liveclientdata/gamestats": () => ({ ...scenario.gamestats, gameTime: gameTime() }),
+  // The rift transforms after the 2nd dragon: until then the terrain is Default.
+  "/liveclientdata/gamestats": () => ({
+    ...scenario.gamestats,
+    gameTime: gameTime(),
+    mapTerrain:
+      eventsSoFar().filter((e) => e.EventName === "DragonKill").length >= 2
+        ? scenario.gamestats.mapTerrain
+        : "Default",
+  }),
   "/liveclientdata/eventdata": () => ({ Events: eventsSoFar() }),
   "/liveclientdata/playerlist": () => {
     const kills = eventsSoFar().filter((e) => e.EventName === "ChampionKill");

@@ -126,7 +126,7 @@ impl Tracker {
         let players = self.client.player_list().await.map_err(|e| e.to_string())?;
         Ok(GameView {
             game_time: stats.game_time,
-            next_drake: drake::next_status(&events.game_events),
+            next_drake: drake::next_status(&events.game_events, &stats.map_terrain),
             next_baron: baron::next_status(stats.game_time, &events.game_events),
             scoreboard: scoreboard::compute(&players, &events.game_events),
             events: events.game_events,
