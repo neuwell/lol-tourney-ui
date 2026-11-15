@@ -16,11 +16,6 @@
         "title": "LoL-tourney-UI: Control Panel",
         "width": 800,
         "height": 600
-      },
-      {
-        "label": "viewer",
-        "title": "LoL-tourney-UI: Viewer",
-        "url": "viewer.html"
       }
     ],
     "security": {

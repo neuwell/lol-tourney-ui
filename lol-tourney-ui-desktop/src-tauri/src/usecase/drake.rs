@@ -6,7 +6,7 @@ use crate::repository::game_events::GameEvent;
 const FIRST_DRAGON_SPAWN_TIME: f64 = 300.0;
 const DRAGON_RESPAWN_TIME: f64 = 300.0;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct NextDrakeStatus {
     pub name: String,

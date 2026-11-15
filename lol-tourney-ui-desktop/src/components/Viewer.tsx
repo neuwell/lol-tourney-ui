@@ -1,44 +1,28 @@
-import React, { useEffect } from 'react'
-import { useGameStatus } from "../hooks/useGameStatus";
-import { listen } from "@tauri-apps/api/event";
+import React from 'react'
+import type { ViewState } from "../bindings/ViewState";
+import { formatTime } from "../lib/time";
 
-const Viewer: React.FC = () => {
-  const {
-    autoSwitchOn,
-    autoSwitchOff,
-    formatTime,
-    gametime,
-    drakeTime,
-    baronName,
-    baronTime,
-  } = useGameStatus();
+const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => {
+  const game = state?.game;
+  const gametime = game?.game_time ?? 0;
+  const drakeTime = (game?.next_drake.respawn_time ?? 300) - gametime;
+  const baronName = game?.next_baron.name ?? "Grub";
+  const baronTime = (game?.next_baron.respawn_time ?? 330) - gametime;
 
-  useEffect(() => {
-    const unlistenOn = listen("auto_switch_on", () => {
-      autoSwitchOn()
-    });
-    const unlistenOff = listen("auto_switch_off", () => {
-      autoSwitchOff()
-    });
-    return () => {
-      unlistenOn.then((f) => f());
-      unlistenOff.then((f) => f());
-    };
-  }, []);
-
+  // TODO: derive these from the game data (still placeholders).
   const blueKills = 9
   const blueGold = 15.2
   const blueTowers = 2
   const blueBarons = 2
   const blueGrubs = 4
-  const blueTeamName = "Knights"
+  const blueTeamName = state?.teams.blue ?? "Blue"
 
   const redKills = 10
   const redGold = 14.8
   const redTowers = 2
   const redBarons = 2
   const redGrubs = 2
-  const redTeamName = "Fighters"
+  const redTeamName = state?.teams.red ?? "Red"
 
   return (
     <div className="relative h-14">

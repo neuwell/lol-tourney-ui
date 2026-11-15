@@ -1,68 +1,126 @@
-import React from 'react'
-import { emit } from '@tauri-apps/api/event';
-import { useGameStatus } from "../hooks/useGameStatus";
+import React, { useEffect, useState } from 'react'
+import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import type { ViewerInfo } from "../bindings/ViewerInfo";
+import { useViewState } from "../hooks/useViewState";
+import { formatTime } from "../lib/time";
+
+const card = "bg-white shadow-md rounded-lg p-4";
 
 const GameStatus: React.FC = () => {
-    const {
-      autoUpdate,
-      autoSwitchOn,
-      autoSwitchOff,
-      rows,
-      formatTime,
-      gametime,
-      drakeTime,
-      baronName,
-      baronTime,
-     } = useGameStatus();
+  const state = useViewState();
+  const [viewer, setViewer] = useState<ViewerInfo>();
+  const [blue, setBlue] = useState("");
+  const [red, setRed] = useState("");
+  const [copied, setCopied] = useState(false);
 
-    const handleClick = async () => {
-      let eventName = "auto_switch_off"
-      if (autoUpdate) {
-        autoSwitchOff()
-      } else {
-        autoSwitchOn();
-        eventName = "auto_switch_on"
-      }
-      emit(eventName, ).catch(
-        (e) => {console.log(e)}
-      );
-    };
+  useEffect(() => {
+    invoke<ViewerInfo>("viewer_info").then(setViewer).catch(console.error);
+  }, []);
 
-    return (
-      <div className="p-6 max-w-4xl mx-auto bg-gray-100 min-h-screen">
-      {/* スイッチボタン */}
-      <div className="flex justify-between items-center bg-white shadow-md rounded-lg p-4">
+  // Fill the inputs from the stored team names once the first state arrives.
+  const teamsLoaded = state !== undefined;
+  useEffect(() => {
+    if (state) {
+      setBlue(state.teams.blue);
+      setRed(state.teams.red);
+    }
+  }, [teamsLoaded]);
+
+  const tracking = state?.tracking ?? false;
+  const game = state?.game;
+  const gameTime = game?.game_time ?? 0;
+
+  const toggleTracking = () =>
+    invoke("set_tracking", { tracking: !tracking }).catch(console.error);
+
+  const applyTeams = (e: React.FormEvent) => {
+    e.preventDefault();
+    invoke("set_teams", { teams: { blue, red } }).catch(console.error);
+  };
+
+  const copyUrl = async () => {
+    if (!viewer?.url) return;
+    await navigator.clipboard.writeText(viewer.url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <div className="p-6 max-w-4xl mx-auto bg-gray-100 min-h-screen space-y-4">
+      {/* 取得の開始・停止と接続状態 */}
+      <div className={`${card} flex justify-between items-center`}>
         <button
-          onClick={handleClick}
+          onClick={toggleTracking}
           className={`px-4 py-2 font-semibold rounded transition ${
-            autoUpdate ? "bg-green-500 text-white hover:bg-green-600" : "bg-gray-300 text-gray-700 hover:bg-gray-400"
+            tracking ? "bg-green-500 text-white hover:bg-green-600" : "bg-gray-300 text-gray-700 hover:bg-gray-400"
           }`}
         >
           Auto Switch
         </button>
-        <span className="text-lg font-semibold">{autoUpdate ? "ON" : "OFF"}</span>
+        <div className="text-right">
+          <span className="text-lg font-semibold">{tracking ? "ON" : "OFF"}</span>
+          {tracking && (
+            <p className={`text-sm ${state?.connected ? "text-green-600" : "text-red-600"}`}>
+              {state?.connected ? "ゲームに接続中" : `ゲームに未接続: ${state?.last_error ?? "待機中"}`}
+            </p>
+          )}
+        </div>
       </div>
 
+      {/* OBS 用 Viewer の URL */}
+      <div className={card}>
+        <p className="text-gray-500 text-sm mb-1">Viewer URL（OBS のブラウザソースに設定）</p>
+        {viewer?.url ? (
+          <div className="flex items-center gap-2">
+            <code className="flex-1 bg-gray-100 rounded px-2 py-1 text-sm">{viewer.url}</code>
+            <button onClick={copyUrl} className="px-3 py-1 text-sm rounded bg-gray-200 hover:bg-gray-300">
+              {copied ? "コピーしました" : "コピー"}
+            </button>
+            <button onClick={() => openUrl(viewer.url!)} className="px-3 py-1 text-sm rounded bg-gray-200 hover:bg-gray-300">
+              ブラウザで開く
+            </button>
+          </div>
+        ) : (
+          <p className="text-red-600 text-sm">Viewer サーバーを起動できませんでした: {viewer?.error ?? "不明なエラー"}</p>
+        )}
+      </div>
+
+      {/* チーム名 */}
+      <form onSubmit={applyTeams} className={`${card} flex items-end gap-2`}>
+        <label className="flex-1 text-sm text-gray-500">
+          Blue
+          <input value={blue} onChange={(e) => setBlue(e.target.value)} className="block w-full border rounded px-2 py-1 text-gray-900" />
+        </label>
+        <label className="flex-1 text-sm text-gray-500">
+          Red
+          <input value={red} onChange={(e) => setRed(e.target.value)} className="block w-full border rounded px-2 py-1 text-gray-900" />
+        </label>
+        <button type="submit" className="px-4 py-1 rounded bg-blue-500 text-white hover:bg-blue-600">反映</button>
+      </form>
+
       {/* ゲームタイマー */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
-        <div className="bg-white shadow-md rounded-lg p-4 text-center">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className={`${card} text-center`}>
           <p className="text-gray-500 text-sm">Game Time</p>
-          <p className="text-xl font-bold">{formatTime(gametime)}</p>
+          <p className="text-xl font-bold">{formatTime(gameTime)}</p>
         </div>
 
-        <div className="bg-white shadow-md rounded-lg p-4 text-center">
+        <div className={`${card} text-center`}>
           <p className="text-gray-500 text-sm">Next Drake Status</p>
-          <p className="text-xl font-bold">{formatTime(drakeTime)}</p>
+          <p className="text-xl font-bold">{formatTime((game?.next_drake.respawn_time ?? 300) - gameTime)}</p>
         </div>
 
-        <div className="bg-white shadow-md rounded-lg p-4 text-center">
+        <div className={`${card} text-center`}>
           <p className="text-gray-500 text-sm">Next Baron Status</p>
-          <p className="text-xl font-bold">{baronName} / {formatTime(baronTime)}</p>
+          <p className="text-xl font-bold">
+            {game?.next_baron.name ?? "Grub"} / {formatTime((game?.next_baron.respawn_time ?? 330) - gameTime)}
+          </p>
         </div>
       </div>
 
       {/* イベントログテーブル */}
-      <div className="bg-white shadow-md rounded-lg p-4 mt-6">
+      <div className={card}>
         <h2 className="text-lg font-bold mb-2">Event Log</h2>
         <div className="max-h-64 overflow-y-auto">
           <table className="w-full border-collapse border border-gray-300">
@@ -74,11 +132,11 @@ const GameStatus: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {rows?.map((e, index) => (
+              {game?.events.map((e, index) => (
                 <tr key={e.eventID} className={index % 2 === 0 ? "bg-gray-50" : "bg-white"}>
                   <td className="border border-gray-300 px-4 py-2">{e.eventID}</td>
                   <td className="border border-gray-300 px-4 py-2">{e.eventName}</td>
-                  <td className="border border-gray-300 px-4 py-2">{e.eventTime}</td>
+                  <td className="border border-gray-300 px-4 py-2">{formatTime(e.eventTime)}</td>
                 </tr>
               ))}
             </tbody>
@@ -86,7 +144,7 @@ const GameStatus: React.FC = () => {
         </div>
       </div>
     </div>
-    );
+  );
 };
 
 export default GameStatus;

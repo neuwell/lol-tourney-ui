@@ -5,6 +5,28 @@ League of Legends の試合ステータス（ゲーム時間、ドラゴンや�
 - データの取得元: ゲームクライアントの Live Client Data API（`https://127.0.0.1:2999/liveclientdata`）
 - LoL の API・データに関するリファレンス: [docs/lol-dev-reference.md](docs/lol-dev-reference.md)
 
+## 構成
+
+```
+[LoL ゲームクライアント :2999]
+        ↑ 1 秒ごとに取得（Rust の常駐タスク 1 つ）
+[Rust: Tracker] ── 状態（ViewState）を保持
+   ├─ Tauri イベント "state" ──→ Control Panel（Tauri window。取得の開始・停止、チーム名の入力）
+   └─ ローカルサーバー :3939 ──→ Viewer（OBS のブラウザソース。表示専用）
+        GET /           Viewer ページ
+        GET /api/state  現在の状態（JSON）
+        GET /ws         状態を WebSocket で配信（接続時と変化時）
+```
+
+- 状態を持っているのは Rust 側だけです。Viewer をリロードしたり、OBS を開き直したりしても、同じ状態が表示されます。
+- サーバーは `127.0.0.1` だけで待ち受けます（同じ PC の OBS から読み込む前提）。ポートは環境変数 `VIEWER_PORT` で変更できます。
+
+### OBS の設定
+
+1. アプリを起動し、Control Panel に表示される Viewer URL をコピーします（本番ビルドでは `http://localhost:3939/`）。
+2. OBS で「ソース → ブラウザ」を追加し、URL に貼り付けます。背景は透過されます。
+3. Control Panel の Auto Switch を ON にすると、取得が始まります。
+
 ## セットアップ
 
 ```sh
@@ -30,6 +52,8 @@ MOCK_SCENARIO=mock/scenarios/xxx.json yarn mock
 DEV_LOL_API_URL=http://localhost:3999/liveclientdata yarn tauri dev
 ```
 
+開発モード（`yarn tauri dev`）の Viewer URL は `http://localhost:1420/viewer.html` です。Vite が `/ws` と `/api` をアプリのサーバーに中継し、`http://localhost:3939/` にアクセスした場合も Vite にリダイレクトします。
+
 ### 本物の試合を記録してシナリオにする
 
 試合中（観戦・リプレイ中でも可）に実行します。1 秒ごとにファイルを上書き保存するので、Ctrl+C でいつ止めても記録は残ります。
@@ -50,6 +74,7 @@ DEV_LOL_API_URL=https://host.docker.internal:2999/liveclientdata yarn tauri dev
 
 ```sh
 yarn test                     # Rust の単体テスト（TS 型の再生成も行う）
+yarn test -- -- --ignored     # yarn mock を起動した状態で、モックへの接続テストを実行
 yarn build                    # tsc + vite build
 cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo fmt --check
 ```

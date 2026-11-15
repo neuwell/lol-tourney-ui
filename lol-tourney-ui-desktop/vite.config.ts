@@ -4,6 +4,8 @@ import tailwindcss from '@tailwindcss/vite';
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
+// @ts-expect-error process is a nodejs global
+const viewerPort = process.env.VIEWER_PORT ?? "3939";
 
 
 // https://vitejs.dev/config/
@@ -29,6 +31,12 @@ export default defineConfig(async () => ({
         port: 1421,
       }
       : undefined,
+    // The viewer page (OBS browser source) talks to the app's local server.
+    // In dev it is loaded from Vite, so forward its API/WebSocket requests.
+    proxy: {
+      "/api": `http://127.0.0.1:${viewerPort}`,
+      "/ws": { target: `ws://127.0.0.1:${viewerPort}`, ws: true },
+    },
     watch: {
       // 3. tell vite to ignore watching `src-tauri`
       ignored: ["**/src-tauri/**"],
