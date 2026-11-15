@@ -1,6 +1,5 @@
-import React, { useEffect } from 'react'
+import React from 'react'
 import { useFeatsOfStrength } from "../hooks/useFeatsOfStrength";
-import { listen } from "@tauri-apps/api/event";
 
 const FeatsOfStrength: React.FC = () => {
   const {

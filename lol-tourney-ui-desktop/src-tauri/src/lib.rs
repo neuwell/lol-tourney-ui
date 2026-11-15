@@ -1,60 +1,68 @@
 mod repository;
 mod usecase;
-use log::error;
-use serde::Serialize;
-use usecase::baron;
-use usecase::drake;
 
-#[tauri::command]
-fn events() -> repository::game_events::GameEvents {
-    let res = repository::game_events::get_all();
-    match res {
-        Ok(o) => {
-            return o;
-        }
-        Err(e) => {
-            error!("event not found: {}", e);
-            return repository::game_events::GameEvents::new();
-        }
-    };
-}
+use serde::Serialize;
+use tauri::{Manager, State};
+
+use repository::{game_events::GameEvents, stats::Stats, LiveClient, LiveClientError};
+use usecase::{baron, drake};
 
 #[derive(Serialize)]
 pub struct GameStatus {
-    game_stats: Option<repository::stats::Stats>,
-    next_drake_status: Option<drake::NextDrakeStatus>,
-    next_baron_status: Option<baron::NextBaronStatus>,
+    game_stats: Stats,
+    next_drake_status: drake::NextDrakeStatus,
+    next_baron_status: baron::NextBaronStatus,
+}
+
+// Commands are async so the HTTP requests to the game client don't block the main thread.
+
+#[tauri::command]
+async fn events(client: State<'_, LiveClient>) -> Result<GameEvents, LiveClientError> {
+    client
+        .event_data()
+        .await
+        .inspect_err(|e| log::warn!("events: {e}"))
 }
 
 #[tauri::command]
-fn game_status() -> Result<GameStatus, String> {
-    let game_stats = repository::stats::get()?;
-    let next_drake_status = drake::DrakeUsecase::get_next_status()?;
-    let next_baron_status = baron::BaronUsecase::get_next_status()?;
-    Ok(GameStatus {
-        game_stats: Some(game_stats),
-        next_drake_status: Some(next_drake_status),
-        next_baron_status: Some(next_baron_status),
-    })
-}
-
-#[tauri::command]
-fn is_game_started() -> bool {
-    match usecase::start::is_game_started() {
-        Ok(o) => o,
-        Err(_) => false,
+async fn game_status(client: State<'_, LiveClient>) -> Result<GameStatus, LiveClientError> {
+    let result = async {
+        let game_stats = client.game_stats().await?;
+        let events = client.event_data().await?;
+        Ok(GameStatus {
+            next_drake_status: drake::next_status(&events.game_events),
+            next_baron_status: baron::next_status(game_stats.game_time, &events.game_events),
+            game_stats,
+        })
     }
+    .await;
+    result.inspect_err(|e| log::warn!("game_status: {e}"))
+}
+
+#[tauri::command]
+async fn is_game_started(client: State<'_, LiveClient>) -> Result<bool, ()> {
+    Ok(client.game_stats().await.is_ok())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Logs go to stdout and the OS log directory.
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(log::LevelFilter::Info)
+                .build(),
+        )
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            app.manage(LiveClient::from_env()?);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             events,
             game_status,
             is_game_started
         ])
-        .plugin(tauri_plugin_opener::init())
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
