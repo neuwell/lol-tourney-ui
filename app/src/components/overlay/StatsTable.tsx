@@ -1,0 +1,115 @@
+import React from "react";
+import type { PlayerView } from "../../bindings/PlayerView";
+import { championImage } from "../../hooks/useDataDragonVersion";
+import { Items, SpellsAndKeystone } from "./Loadout";
+import { SIDE, type Side } from "./theme";
+
+type Assets = { version: string; runeIcons: Record<number, string> };
+
+/** One player's half of a row; the red half is mirrored so both read from the centre outward. */
+const PlayerCells: React.FC<{ player?: PlayerView; side: Side } & Assets> = ({ player, side, version, runeIcons }) => {
+  const red = side === "red";
+  if (!player) return <div className="flex-1" />;
+  const dead = player.is_dead;
+  return (
+    <div className={`flex-1 flex items-center gap-2.5 ${red ? "" : "flex-row-reverse"}`}>
+      <div className={`relative w-[42px] h-[42px] shrink-0 border ${SIDE[side].border} rounded-sm`}>
+        <img
+          src={championImage(version, player.champion_key)}
+          alt={player.champion}
+          className={`w-full h-full object-cover ${dead ? "grayscale brightness-50" : ""}`}
+        />
+        {dead && (
+          <span className="absolute inset-0 flex items-center justify-center text-base font-black text-white tabular-nums">
+            {Math.ceil(player.respawn_timer)}
+          </span>
+        )}
+        <span
+          className={`absolute -bottom-0.5 ${red ? "-left-0.5" : "-right-0.5"} min-w-4 px-0.5 text-center text-[10px] leading-4 font-bold text-white ${SIDE[side].accent}`}
+        >
+          {player.level}
+        </span>
+      </div>
+      <SpellsAndKeystone player={player} version={version} runeIcons={runeIcons} />
+      <div className={`w-28 flex flex-col ${red ? "items-start" : "items-end"}`}>
+        <span className={`w-full truncate text-xs font-semibold ${red ? "text-left" : "text-right"} ${dead ? "text-white/40" : "text-white"}`}>
+          {player.name}
+        </span>
+        <div className={`flex items-baseline gap-2 ${red ? "" : "flex-row-reverse"}`}>
+          <span className="arcane-num text-[15px] font-bold text-white">
+            {player.kills}/{player.deaths}/{player.assists}
+          </span>
+          <span className="arcane-num text-xs text-white/60">{player.creep_score}</span>
+        </div>
+      </div>
+      <Items player={player} side={side} version={version} />
+    </div>
+  );
+};
+
+/** Small triangle in the text colour (the ◀ ▶ characters render as coloured emoji in some browsers). */
+const Arrow: React.FC<{ pointing: "left" | "right"; className: string }> = ({ pointing, className }) => (
+  <svg viewBox="0 0 8 10" className={`w-2 h-2.5 shrink-0 fill-current ${className}`} aria-hidden>
+    <path d={pointing === "left" ? "M8 0 L0 5 L8 10 Z" : "M0 0 L8 5 L0 10 Z"} />
+  </svg>
+);
+
+/**
+ * Item gold difference between the two players of a lane, in thousands
+ * without the unit (1.2 = 1,200). The number stays centred; each side has a
+ * fixed slot for the arrow, shown only on the side ahead.
+ */
+const LaneDiff: React.FC<{ blue?: PlayerView; red?: PlayerView }> = ({ blue, red }) => {
+  if (!blue || !red) return <div className="w-16" />;
+  const diff = blue.item_gold - red.item_gold;
+  const ahead: Side | null = diff > 0 ? "blue" : diff < 0 ? "red" : null;
+  return (
+    <div className="w-16 flex items-center px-0.5">
+      <Arrow pointing="left" className={`${SIDE.blue.text} ${ahead === "blue" ? "" : "invisible"}`} />
+      <span className={`flex-1 text-center arcane-num text-sm font-bold ${ahead ? SIDE[ahead].text : "text-white/50"}`}>
+        {ahead ? (Math.abs(diff) / 1000).toFixed(1) : "±0"}
+      </span>
+      <Arrow pointing="right" className={`${SIDE.red.text} ${ahead === "red" ? "" : "invisible"}`} />
+    </div>
+  );
+};
+
+/** Both teams paired by lane, with the lane-by-lane item gold difference in the middle. */
+const StatsTable: React.FC<{ blue: PlayerView[]; red: PlayerView[]; highlight: number } & Assets> = ({
+  blue,
+  red,
+  highlight,
+  version,
+  runeIcons,
+}) => {
+  const rows = Math.max(blue.length, red.length);
+  return (
+    <div className="h-full flex flex-col justify-center px-3 py-1.5">
+      <div className="arcane-title flex items-center text-[10px] font-bold uppercase text-[#d9bd82]/70 mb-0.5">
+        <span className="flex-1" />
+        <span className="w-16 text-center whitespace-nowrap" title="Difference in the value of items held">Item Gold</span>
+        <span className="flex-1" />
+      </div>
+      <div className="flex flex-col gap-0.5">
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="relative flex items-center gap-2 px-2 py-px">
+            {/* The lane shown in the banners: a thin gold bar at each end of the row. */}
+            {["left-0", "right-0"].map((edge) => (
+              <span
+                key={edge}
+                className={`absolute ${edge} top-1/2 -translate-y-1/2 w-[3px] h-3/5 rounded-full bg-[#d9bd82] transition-opacity duration-[1200ms] ease-in-out ${
+                  i === highlight ? "opacity-80" : "opacity-0"
+                }`}
+              />
+            ))}
+            <PlayerCells player={blue[i]} side="blue" version={version} runeIcons={runeIcons} />
+            <LaneDiff blue={blue[i]} red={red[i]} />
+            <PlayerCells player={red[i]} side="red" version={version} runeIcons={runeIcons} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export default StatsTable;

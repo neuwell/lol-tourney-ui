@@ -31,6 +31,16 @@ pub struct ViewState {
     pub teams: Teams,
     /// Whether the overlay shows the player stats panel (toggled from the Control Panel).
     pub show_player_stats: bool,
+    /// Base colour of the overlay's panels (`#rrggbb`), picked in the Control Panel.
+    pub overlay_background: String,
+}
+
+/// Deep dark grey.
+pub const DEFAULT_OVERLAY_BACKGROUND: &str = "#1c1d22";
+
+/// `#rrggbb` only, so the value can go straight into CSS.
+fn is_hex_colour(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -71,6 +81,7 @@ impl Tracker {
             client,
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
+                overlay_background: DEFAULT_OVERLAY_BACKGROUND.to_string(),
                 ..ViewState::default()
             }),
         }
@@ -98,6 +109,20 @@ impl Tracker {
             s.show_player_stats = show;
             changed
         });
+    }
+
+    /// Ignores anything that isn't `#rrggbb`.
+    pub fn set_overlay_background(&self, colour: &str) -> Result<(), String> {
+        if !is_hex_colour(colour) {
+            return Err(format!("not a #rrggbb colour: {colour}"));
+        }
+        let colour = colour.to_ascii_lowercase();
+        self.tx.send_if_modified(|s| {
+            let changed = s.overlay_background != colour;
+            s.overlay_background = colour;
+            changed
+        });
+        Ok(())
     }
 
     pub fn set_teams(&self, teams: Teams) {
@@ -155,6 +180,21 @@ mod tests {
 
     fn tracker(base_url: &str) -> Tracker {
         Tracker::new(LiveClient::new(base_url.to_string()).unwrap())
+    }
+
+    #[test]
+    fn overlay_background_accepts_only_hex_colours() {
+        let tracker = tracker("http://127.0.0.1:9/liveclientdata");
+        assert_eq!(
+            tracker.snapshot().overlay_background,
+            DEFAULT_OVERLAY_BACKGROUND
+        );
+        assert!(tracker.set_overlay_background("#2A2B30").is_ok());
+        assert_eq!(tracker.snapshot().overlay_background, "#2a2b30");
+        for bad in ["red", "#12345", "#12345g", "url(x)", ""] {
+            assert!(tracker.set_overlay_background(bad).is_err(), "{bad}");
+        }
+        assert_eq!(tracker.snapshot().overlay_background, "#2a2b30");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// One entry of `playerlist`. Only the fields the overlay needs are read.
 ///
@@ -35,6 +35,47 @@ pub struct Player {
     pub scores: Scores,
     #[serde(default)]
     pub items: Vec<Item>,
+    /// Skin number; matches Data Dragon's `<Champion>_<skin>.jpg` art.
+    #[serde(rename = "skinID", default)]
+    pub skin_id: u32,
+    #[serde(default)]
+    pub summoner_spells: SummonerSpells,
+    #[serde(default)]
+    pub runes: Runes,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SummonerSpells {
+    #[serde(default)]
+    pub summoner_spell_one: Named,
+    #[serde(default)]
+    pub summoner_spell_two: Named,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Runes {
+    #[serde(default)]
+    pub keystone: Named,
+    #[serde(default)]
+    pub secondary_rune_tree: Named,
+}
+
+/// The `{ displayName, id?, rawDisplayName, ... }` objects used for spells and runes.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Named {
+    #[serde(default)]
+    pub id: Option<u32>,
+    /// Not part of the game client API (it has no cooldowns); filled by the
+    /// mock, and later by reading the spectator screen.
+    #[serde(default)]
+    pub cooldown: Option<Cooldown>,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub raw_display_name: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -61,8 +102,22 @@ pub struct Item {
     /// Stack size (e.g. up to 2 Control Wards).
     #[serde(default = "one")]
     pub count: u32,
+    /// Item cost in gold (0 for trinkets).
+    #[serde(default)]
+    pub price: u32,
+    /// Active item cooldown. Not part of the game client API; see `Named::cooldown`.
+    #[serde(default)]
+    pub cooldown: Option<Cooldown>,
 }
 
 fn one() -> u32 {
     1
+}
+
+/// A running cooldown, in seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Cooldown {
+    pub remaining: f64,
+    pub total: f64,
 }

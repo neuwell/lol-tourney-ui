@@ -315,13 +315,18 @@
         "kills": 1,
         "wardScore": 0.0
       },
-      "skinID": 0,
+      "skinID": 1,
       "summonerName": "Riot Tuxedo#JP1",
       "summonerSpells": {
         "summonerSpellOne": {
           "displayName": "フラッシュ",
           "rawDescription": "GeneratedTip_SummonerSpell_SummonerFlash_Description",
-          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName",
+          "cooldownDemo": {
+            "total": 300,
+            "period": 420,
+            "offset": 0
+          }
         },
         "summonerSpellTwo": {
           "displayName": "テレポート",
@@ -329,7 +334,8 @@
           "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerTeleport_DisplayName"
         }
       },
-      "team": "ORDER"
+      "team": "ORDER",
+      "mockItemEverySec": 300
     },
     {
       "championName": "Vi",
@@ -448,7 +454,7 @@
         "kills": 0,
         "wardScore": 0.0
       },
-      "skinID": 0,
+      "skinID": 1,
       "summonerName": "Player 1#JP1",
       "summonerSpells": {
         "summonerSpellOne": {
@@ -462,7 +468,8 @@
           "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerSmite_DisplayName"
         }
       },
-      "team": "ORDER"
+      "team": "ORDER",
+      "mockItemEverySec": 280
     },
     {
       "championName": "Ahri",
@@ -581,7 +588,7 @@
         "kills": 0,
         "wardScore": 0.0
       },
-      "skinID": 0,
+      "skinID": 2,
       "summonerName": "Player 2#JP1",
       "summonerSpells": {
         "summonerSpellOne": {
@@ -595,7 +602,8 @@
           "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerDot_DisplayName"
         }
       },
-      "team": "ORDER"
+      "team": "ORDER",
+      "mockItemEverySec": 290
     },
     {
       "championName": "Jinx",
@@ -700,7 +708,7 @@
       "riotIdTagLine": "JP1",
       "runes": {
         "keystone": {
-          "displayName": "リーサル テンポ",
+          "displayName": "リーサルテンポ",
           "id": 8008,
           "rawDescription": "perk_tooltip_LethalTempo",
           "rawDisplayName": "perk_displayname_LethalTempo"
@@ -725,7 +733,7 @@
         "kills": 0,
         "wardScore": 0.0
       },
-      "skinID": 0,
+      "skinID": 1,
       "summonerName": "Player 3#JP1",
       "summonerSpells": {
         "summonerSpellOne": {
@@ -739,7 +747,8 @@
           "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerHeal_DisplayName"
         }
       },
-      "team": "ORDER"
+      "team": "ORDER",
+      "mockItemEverySec": 270
     },
     {
       "championName": "Lulu",
@@ -858,7 +867,7 @@
         "kills": 0,
         "wardScore": 0.0
       },
-      "skinID": 0,
+      "skinID": 3,
       "summonerName": "Player 4#JP1",
       "summonerSpells": {
         "summonerSpellOne": {
@@ -872,7 +881,8 @@
           "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerExhaust_DisplayName"
         }
       },
-      "team": "ORDER"
+      "team": "ORDER",
+      "mockItemEverySec": 330
     },
     {
       "championName": "Darius",
@@ -883,56 +893,34 @@
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "プレート スチールキャップ",
-          "itemID": 3047,
-          "price": 1200,
-          "rawDescription": "game_item_description_3047",
-          "rawDisplayName": "game_item_displayname_3047",
+          "displayName": "マーキュリー ブーツ",
+          "itemID": 3111,
+          "price": 1250,
+          "rawDescription": "game_item_description_3111",
+          "rawDisplayName": "game_item_displayname_3111",
           "slot": 0
         },
         {
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "サンファイア イージス",
-          "itemID": 3068,
-          "price": 2800,
-          "rawDescription": "game_item_description_3068",
-          "rawDisplayName": "game_item_displayname_3068",
+          "displayName": "ブラック クリーバー",
+          "itemID": 3071,
+          "price": 3000,
+          "rawDescription": "game_item_description_3071",
+          "rawDisplayName": "game_item_displayname_3071",
           "slot": 1
         },
         {
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "ソーンメイル",
-          "itemID": 3075,
-          "price": 2450,
-          "rawDescription": "game_item_description_3075",
-          "rawDisplayName": "game_item_displayname_3075",
+          "displayName": "ステラックの篭手",
+          "itemID": 3053,
+          "price": 3200,
+          "rawDescription": "game_item_description_3053",
+          "rawDisplayName": "game_item_displayname_3053",
           "slot": 2
-        },
-        {
-          "canUse": false,
-          "consumable": false,
-          "count": 1,
-          "displayName": "ランデュイン オーメン",
-          "itemID": 3143,
-          "price": 2700,
-          "rawDescription": "game_item_description_3143",
-          "rawDisplayName": "game_item_displayname_3143",
-          "slot": 3
-        },
-        {
-          "canUse": false,
-          "consumable": false,
-          "count": 1,
-          "displayName": "スピリット ビサージュ",
-          "itemID": 3065,
-          "price": 2700,
-          "rawDescription": "game_item_description_3065",
-          "rawDisplayName": "game_item_displayname_3065",
-          "slot": 4
         },
         {
           "canUse": false,
@@ -943,6 +931,28 @@
           "price": 2900,
           "rawDescription": "game_item_description_3742",
           "rawDisplayName": "game_item_displayname_3742",
+          "slot": 3
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "ランデュイン オーメン",
+          "itemID": 3143,
+          "price": 2700,
+          "rawDescription": "game_item_description_3143",
+          "rawDisplayName": "game_item_displayname_3143",
+          "slot": 4
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "ソーンメイル",
+          "itemID": 3075,
+          "price": 2450,
+          "rawDescription": "game_item_description_3075",
+          "rawDisplayName": "game_item_displayname_3075",
           "slot": 5
         },
         {
@@ -991,13 +1001,18 @@
         "kills": 0,
         "wardScore": 0.0
       },
-      "skinID": 0,
+      "skinID": 1,
       "summonerName": "Riot Gene#JP1",
       "summonerSpells": {
         "summonerSpellOne": {
           "displayName": "フラッシュ",
           "rawDescription": "GeneratedTip_SummonerSpell_SummonerFlash_Description",
-          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName",
+          "cooldownDemo": {
+            "total": 300,
+            "period": 420,
+            "offset": 200
+          }
         },
         "summonerSpellTwo": {
           "displayName": "テレポート",
@@ -1005,7 +1020,8 @@
           "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerTeleport_DisplayName"
         }
       },
-      "team": "CHAOS"
+      "team": "CHAOS",
+      "mockItemEverySec": 320
     },
     {
       "championName": "Lee Sin",
@@ -1016,23 +1032,45 @@
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "マーキュリー ブーツ",
-          "itemID": 3111,
-          "price": 1250,
-          "rawDescription": "game_item_description_3111",
-          "rawDisplayName": "game_item_displayname_3111",
+          "displayName": "プレート スチールキャップ",
+          "itemID": 3047,
+          "price": 1200,
+          "rawDescription": "game_item_description_3047",
+          "rawDisplayName": "game_item_displayname_3047",
           "slot": 0
         },
         {
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "ブラック クリーバー",
-          "itemID": 3071,
-          "price": 3000,
-          "rawDescription": "game_item_description_3071",
-          "rawDisplayName": "game_item_displayname_3071",
+          "displayName": "赤月の刃",
+          "itemID": 6692,
+          "price": 2900,
+          "rawDescription": "game_item_description_6692",
+          "rawDisplayName": "game_item_displayname_6692",
           "slot": 1
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "ショウジンの矛",
+          "itemID": 3161,
+          "price": 3100,
+          "rawDescription": "game_item_description_3161",
+          "rawDisplayName": "game_item_displayname_3161",
+          "slot": 2
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "サンダード スカイ",
+          "itemID": 6610,
+          "price": 3100,
+          "rawDescription": "game_item_description_6610",
+          "rawDisplayName": "game_item_displayname_6610",
+          "slot": 3
         },
         {
           "canUse": false,
@@ -1043,18 +1081,7 @@
           "price": 3200,
           "rawDescription": "game_item_description_3053",
           "rawDisplayName": "game_item_displayname_3053",
-          "slot": 2
-        },
-        {
-          "canUse": false,
-          "consumable": false,
-          "count": 1,
-          "displayName": "デス ダンス",
-          "itemID": 6333,
-          "price": 3300,
-          "rawDescription": "game_item_description_6333",
-          "rawDisplayName": "game_item_displayname_6333",
-          "slot": 3
+          "slot": 4
         },
         {
           "canUse": false,
@@ -1065,17 +1092,6 @@
           "price": 3200,
           "rawDescription": "game_item_description_3026",
           "rawDisplayName": "game_item_displayname_3026",
-          "slot": 4
-        },
-        {
-          "canUse": true,
-          "consumable": true,
-          "count": 2,
-          "displayName": "コントロール ワード",
-          "itemID": 2055,
-          "price": 75,
-          "rawDescription": "game_item_description_2055",
-          "rawDisplayName": "game_item_displayname_2055",
           "slot": 5
         },
         {
@@ -1124,7 +1140,7 @@
         "kills": 0,
         "wardScore": 0.0
       },
-      "skinID": 0,
+      "skinID": 3,
       "summonerName": "Player 6#JP1",
       "summonerSpells": {
         "summonerSpellOne": {
@@ -1138,7 +1154,8 @@
           "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerSmite_DisplayName"
         }
       },
-      "team": "CHAOS"
+      "team": "CHAOS",
+      "mockItemEverySec": 300
     },
     {
       "championName": "Zed",
@@ -1149,66 +1166,66 @@
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "ソーサラー シューズ",
-          "itemID": 3020,
-          "price": 1100,
-          "rawDescription": "game_item_description_3020",
-          "rawDisplayName": "game_item_displayname_3020",
+          "displayName": "アイオニア ブーツ",
+          "itemID": 3158,
+          "price": 900,
+          "rawDescription": "game_item_description_3158",
+          "rawDisplayName": "game_item_displayname_3158",
           "slot": 0
         },
         {
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "ラバドン デスキャップ",
-          "itemID": 3089,
-          "price": 3500,
-          "rawDescription": "game_item_description_3089",
-          "rawDisplayName": "game_item_displayname_3089",
+          "displayName": "妖夢の霊剣",
+          "itemID": 3142,
+          "price": 2800,
+          "rawDescription": "game_item_description_3142",
+          "rawDisplayName": "game_item_displayname_3142",
           "slot": 1
         },
         {
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "ゾーニャの砂時計",
-          "itemID": 3157,
-          "price": 3250,
-          "rawDescription": "game_item_description_3157",
-          "rawDisplayName": "game_item_displayname_3157",
+          "displayName": "セリルダの怨恨",
+          "itemID": 6694,
+          "price": 3000,
+          "rawDescription": "game_item_description_6694",
+          "rawDisplayName": "game_item_displayname_6694",
           "slot": 2
         },
         {
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "ヴォイド スタッフ",
-          "itemID": 3135,
+          "displayName": "ナイト エッジ",
+          "itemID": 3814,
           "price": 3000,
-          "rawDescription": "game_item_description_3135",
-          "rawDisplayName": "game_item_displayname_3135",
+          "rawDescription": "game_item_description_3814",
+          "rawDisplayName": "game_item_displayname_3814",
           "slot": 3
         },
         {
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "モレロノミコン",
-          "itemID": 3165,
-          "price": 2850,
-          "rawDescription": "game_item_description_3165",
-          "rawDisplayName": "game_item_displayname_3165",
+          "displayName": "コレクター",
+          "itemID": 6676,
+          "price": 3000,
+          "rawDescription": "game_item_description_6676",
+          "rawDisplayName": "game_item_displayname_6676",
           "slot": 4
         },
         {
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "シャドウフレイム",
-          "itemID": 4645,
+          "displayName": "ガーディアン エンジェル",
+          "itemID": 3026,
           "price": 3200,
-          "rawDescription": "game_item_description_4645",
-          "rawDisplayName": "game_item_displayname_4645",
+          "rawDescription": "game_item_description_3026",
+          "rawDisplayName": "game_item_displayname_3026",
           "slot": 5
         },
         {
@@ -1257,7 +1274,7 @@
         "kills": 0,
         "wardScore": 0.0
       },
-      "skinID": 0,
+      "skinID": 1,
       "summonerName": "Player 7#JP1",
       "summonerSpells": {
         "summonerSpellOne": {
@@ -1271,7 +1288,8 @@
           "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerDot_DisplayName"
         }
       },
-      "team": "CHAOS"
+      "team": "CHAOS",
+      "mockItemEverySec": 265
     },
     {
       "championName": "Caitlyn",
@@ -1282,22 +1300,22 @@
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "クラーケン スレイヤー",
-          "itemID": 6672,
-          "price": 3000,
-          "rawDescription": "game_item_description_6672",
-          "rawDisplayName": "game_item_displayname_6672",
+          "displayName": "インフィニティ エッジ",
+          "itemID": 3031,
+          "price": 3500,
+          "rawDescription": "game_item_description_3031",
+          "rawDisplayName": "game_item_displayname_3031",
           "slot": 0
         },
         {
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "インフィニティ エッジ",
-          "itemID": 3031,
-          "price": 3500,
-          "rawDescription": "game_item_description_3031",
-          "rawDisplayName": "game_item_displayname_3031",
+          "displayName": "ラピッド ファイアキャノン",
+          "itemID": 3094,
+          "price": 2650,
+          "rawDescription": "game_item_description_3094",
+          "rawDisplayName": "game_item_displayname_3094",
           "slot": 1
         },
         {
@@ -1315,23 +1333,12 @@
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "ラピッド ファイアキャノン",
-          "itemID": 3094,
-          "price": 2650,
-          "rawDescription": "game_item_description_3094",
-          "rawDisplayName": "game_item_displayname_3094",
-          "slot": 3
-        },
-        {
-          "canUse": false,
-          "consumable": false,
-          "count": 1,
           "displayName": "ブラッドサースター",
           "itemID": 3072,
           "price": 3400,
           "rawDescription": "game_item_description_3072",
           "rawDisplayName": "game_item_displayname_3072",
-          "slot": 4
+          "slot": 3
         },
         {
           "canUse": false,
@@ -1342,6 +1349,17 @@
           "price": 2650,
           "rawDescription": "game_item_description_3046",
           "rawDisplayName": "game_item_displayname_3046",
+          "slot": 4
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "ルナーン ハリケーン",
+          "itemID": 3085,
+          "price": 2650,
+          "rawDescription": "game_item_description_3085",
+          "rawDisplayName": "game_item_displayname_3085",
           "slot": 5
         },
         {
@@ -1376,7 +1394,7 @@
       "riotIdTagLine": "JP1",
       "runes": {
         "keystone": {
-          "displayName": "リーサル テンポ",
+          "displayName": "リーサルテンポ",
           "id": 8008,
           "rawDescription": "perk_tooltip_LethalTempo",
           "rawDisplayName": "perk_displayname_LethalTempo"
@@ -1401,7 +1419,7 @@
         "kills": 0,
         "wardScore": 0.0
       },
-      "skinID": 0,
+      "skinID": 1,
       "summonerName": "Player 8#JP1",
       "summonerSpells": {
         "summonerSpellOne": {
@@ -1415,7 +1433,8 @@
           "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerHeal_DisplayName"
         }
       },
-      "team": "CHAOS"
+      "team": "CHAOS",
+      "mockItemEverySec": 300
     },
     {
       "championName": "Thresh",
@@ -1426,23 +1445,12 @@
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "アイオニア ブーツ",
-          "itemID": 3158,
-          "price": 900,
-          "rawDescription": "game_item_description_3158",
-          "rawDisplayName": "game_item_displayname_3158",
+          "displayName": "プレート スチールキャップ",
+          "itemID": 3047,
+          "price": 1200,
+          "rawDescription": "game_item_description_3047",
+          "rawDisplayName": "game_item_displayname_3047",
           "slot": 0
-        },
-        {
-          "canUse": false,
-          "consumable": false,
-          "count": 1,
-          "displayName": "セレスティアル オポジション",
-          "itemID": 3869,
-          "price": 400,
-          "rawDescription": "game_item_description_3869",
-          "rawDisplayName": "game_item_displayname_3869",
-          "slot": 1
         },
         {
           "canUse": false,
@@ -1453,18 +1461,18 @@
           "price": 2200,
           "rawDescription": "game_item_description_3190",
           "rawDisplayName": "game_item_displayname_3190",
-          "slot": 2
+          "slot": 1
         },
         {
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "リデンプション",
-          "itemID": 3107,
-          "price": 2300,
-          "rawDescription": "game_item_description_3107",
-          "rawDisplayName": "game_item_displayname_3107",
-          "slot": 3
+          "displayName": "ジーク コンバージェンス",
+          "itemID": 3050,
+          "price": 2200,
+          "rawDescription": "game_item_description_3050",
+          "rawDisplayName": "game_item_displayname_3050",
+          "slot": 2
         },
         {
           "canUse": false,
@@ -1475,6 +1483,17 @@
           "price": 2300,
           "rawDescription": "game_item_description_3109",
           "rawDisplayName": "game_item_displayname_3109",
+          "slot": 3
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "リデンプション",
+          "itemID": 3107,
+          "price": 2300,
+          "rawDescription": "game_item_description_3107",
+          "rawDisplayName": "game_item_displayname_3107",
           "slot": 4
         },
         {
@@ -1534,7 +1553,7 @@
         "kills": 0,
         "wardScore": 0.0
       },
-      "skinID": 0,
+      "skinID": 1,
       "summonerName": "Player 9#JP1",
       "summonerSpells": {
         "summonerSpellOne": {
@@ -1548,7 +1567,8 @@
           "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerExhaust_DisplayName"
         }
       },
-      "team": "CHAOS"
+      "team": "CHAOS",
+      "mockItemEverySec": 300
     }
   ]
 }

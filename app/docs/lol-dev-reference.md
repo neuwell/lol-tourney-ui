@@ -62,6 +62,7 @@
   - Mid の報酬はブーツの無料アップグレード（Tier 2 → 3）で、専用スロットではない
 - Role Quest スロットが API で何番の `slot` になるかは公開されていない。**7 番と仮定している**（`QUEST_SLOT`）。実際の試合を `yarn mock:record` で記録して確認すること
 - 重ねて持てるアイテム（コントロールワードなど）は `count` に個数が入る
+- **クールダウンは API にない**。サモナースペル（`summonerSpells`）は名前と説明だけ、アイテムにもクールダウンの項目はない。スキル（`activeplayerabilities`）は操作者本人の分だけで、これもクールダウンは入らない。アプリ側には `cooldown: { remaining, total }` の入れ物だけ用意してあり（`Cooldown`）、今はモックのテストデータだけが値を入れる
 
 ### チームごとの集計（`usecase/scoreboard.rs`）
 

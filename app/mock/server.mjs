@@ -17,9 +17,14 @@
 // ChampionKill events replayed so far (kills, deaths, assists), levels and CS
 // grow with the game time, and a ChampionKill victim stays dead for a while.
 // Each player's `items` (official playeritems shape) is the final build: the
-// inventory items (slots 0-5) appear one by one, consumables and the trinket
+// inventory items (slots 0-5) appear one by one (every `mockItemEverySec`
+// seconds, default 300; a mock-only field that isn't served), consumables and the trinket
 // (slot 6) are there from the start, and the Role Quest slot (7: Bot's boots,
 // Support's Control Wards) fills once the role quest is done (~15:00 here).
+//
+// Cooldowns aren't in the real API. For testing the display, a spell (or
+// item) may carry `cooldownDemo: { total, period, offset }`: it is "used"
+// every `period` seconds and served as `cooldown: { remaining, total }`.
 
 import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
@@ -49,6 +54,14 @@ const load = () => {
 };
 load();
 const startedAt = Date.now();
+
+const withDemoCooldown = (obj, now) => {
+  if (!obj?.cooldownDemo) return obj;
+  const { cooldownDemo, ...rest } = obj;
+  const { total, period, offset = 0 } = cooldownDemo;
+  const sinceUse = (((now + offset) % period) + period) % period;
+  return sinceUse < total ? { ...rest, cooldown: { remaining: total - sinceUse, total } } : rest;
+};
 
 // Role Quest slot as the app assumes it (src-tauri/src/usecase/roster.rs), and
 // a rough time for the quest to be completed.
@@ -82,15 +95,20 @@ const routes = {
       const lastDeath = kills.filter((e) => e.VictimName === p.riotIdGameName).at(-1);
       const respawnTimer = lastDeath ? lastDeath.EventTime + deathLength - now : 0;
       const csPerMinute = { JUNGLE: 6, UTILITY: 1.2 }[p.position] ?? 8.5;
-      // One finished item about every 5 minutes after 3:00.
-      const finished = Math.max(0, Math.floor((now - 180) / 300) + 1);
-      const items = (p.items ?? []).filter((item) =>
+      // One finished item every `mockItemEverySec` (default 5 minutes) after 3:00.
+      const finished = Math.max(0, Math.floor((now - 180) / (p.mockItemEverySec ?? 300)) + 1);
+      const items = (p.items ?? []).map((item) => withDemoCooldown(item, now)).filter((item) =>
         item.slot === QUEST_SLOT
           ? now >= QUEST_DONE_AT
           : item.slot === 6 || item.consumable || item.slot < finished,
       );
+      const { mockItemEverySec, ...player } = p;
       return {
-        ...p,
+        ...player,
+        summonerSpells: p.summonerSpells && {
+          summonerSpellOne: withDemoCooldown(p.summonerSpells.summonerSpellOne, now),
+          summonerSpellTwo: withDemoCooldown(p.summonerSpells.summonerSpellTwo, now),
+        },
         level,
         isDead: respawnTimer > 0,
         respawnTimer: Math.max(0, respawnTimer),

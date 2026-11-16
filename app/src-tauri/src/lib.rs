@@ -35,6 +35,11 @@ fn set_show_player_stats(tracker: State<'_, Arc<Tracker>>, show: bool) {
 }
 
 #[tauri::command]
+fn set_overlay_background(tracker: State<'_, Arc<Tracker>>, colour: String) -> Result<(), String> {
+    tracker.set_overlay_background(&colour)
+}
+
+#[tauri::command]
 fn set_teams(tracker: State<'_, Arc<Tracker>>, teams: Teams) {
     tracker.set_teams(teams);
 }
@@ -100,6 +105,7 @@ pub fn run() {
             get_state,
             set_tracking,
             set_show_player_stats,
+            set_overlay_background,
             set_teams,
             viewer_info
         ])

@@ -7,6 +7,9 @@ import { formatTime } from "../lib/time";
 
 const card = "bg-white shadow-md rounded-lg p-4";
 
+// Same as DEFAULT_OVERLAY_BACKGROUND in src-tauri/src/state.rs (deep dark grey).
+const DEFAULT_OVERLAY_BACKGROUND = "#1c1d22";
+
 const GameStatus: React.FC = () => {
   const state = useViewState();
   const [viewer, setViewer] = useState<ViewerInfo>();
@@ -33,6 +36,10 @@ const GameStatus: React.FC = () => {
 
   const toggleTracking = () =>
     invoke("set_tracking", { tracking: !tracking }).catch(console.error);
+
+  const overlayBackground = state?.overlay_background ?? DEFAULT_OVERLAY_BACKGROUND;
+  const setOverlayBackground = (colour: string) =>
+    invoke("set_overlay_background", { colour }).catch(console.error);
 
   const showPlayerStats = state?.show_player_stats ?? true;
   const togglePlayerStats = () =>
@@ -104,6 +111,37 @@ const GameStatus: React.FC = () => {
         >
           {showPlayerStats ? "表示中" : "非表示"}
         </button>
+      </div>
+
+      {/* オーバーレイの背景色 */}
+      <div className={`${card} flex justify-between items-center gap-4`}>
+        <div>
+          <p className="font-semibold">オーバーレイの背景色</p>
+          <p className="text-gray-500 text-sm">パネルの基準の色です。半透明で重ねるので、実際は少し薄く見えます</p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {/* A swatch of the current colour; the (invisible) native picker on top opens on click. */}
+          <label
+            className="relative block w-12 h-9 rounded border border-gray-300 cursor-pointer"
+            style={{ backgroundColor: overlayBackground }}
+          >
+            <input
+              type="color"
+              value={overlayBackground}
+              onChange={(e) => setOverlayBackground(e.target.value)}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              aria-label="オーバーレイの背景色"
+            />
+          </label>
+          <code className="text-sm text-gray-600 w-16">{overlayBackground}</code>
+          <button
+            onClick={() => setOverlayBackground(DEFAULT_OVERLAY_BACKGROUND)}
+            disabled={overlayBackground === DEFAULT_OVERLAY_BACKGROUND}
+            className="px-3 py-1 text-sm rounded bg-gray-200 hover:bg-gray-300 disabled:opacity-50"
+          >
+            デフォルトに戻す
+          </button>
+        </div>
       </div>
 
       {/* チーム名 */}

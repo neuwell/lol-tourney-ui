@@ -1,7 +1,7 @@
 /** Side colours: sapphire for blue, ruby for red (see css/overlay.css for the theme). */
 export const SIDE = {
-  blue: { accent: "bg-[#6aaeff]", text: "text-[#a9d0ff] arcane-glow-blue", border: "border-[#6aaeff]" },
-  red: { accent: "bg-[#ff6b80]", text: "text-[#ffb0bb] arcane-glow-red", border: "border-[#ff6b80]" },
+  blue: { accent: "bg-[#6aaeff]", text: "text-[#a9d0ff]", border: "border-[#6aaeff]" },
+  red: { accent: "bg-[#ff6b80]", text: "text-[#ffb0bb]", border: "border-[#ff6b80]" },
 } as const;
 
 export type Side = keyof typeof SIDE;

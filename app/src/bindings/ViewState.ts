@@ -18,4 +18,8 @@ game: GameView | null, teams: Teams,
 /**
  * Whether the overlay shows the player stats panel (toggled from the Control Panel).
  */
-show_player_stats: boolean, };
+show_player_stats: boolean, 
+/**
+ * Base colour of the overlay's panels (`#rrggbb`), picked in the Control Panel.
+ */
+overlay_background: string, };

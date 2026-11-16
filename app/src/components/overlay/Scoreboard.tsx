@@ -60,8 +60,8 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
     <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[820px]">
       <div className={`relative flex items-stretch ${PANEL} rounded-b-lg overflow-hidden`}>
         {/* Side colour bars that fade out top and bottom. */}
-        <div className={`absolute left-0 inset-y-2 w-1 rounded-full ${SIDE.blue.accent} opacity-80 shadow-[0_0_10px_#6aaeff]`} />
-        <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent} opacity-80 shadow-[0_0_10px_#ff6b80]`} />
+        <div className={`absolute left-0 inset-y-2 w-1 rounded-full ${SIDE.blue.accent}`} />
+        <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent}`} />
 
         <div className="flex-1 pl-6 pr-4">
           <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} />
@@ -70,9 +70,9 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className="arcane-rule-v my-2" />
         <div className="w-44 flex flex-col items-center justify-center py-1">
           <div className="flex items-center gap-3">
-            <span className="arcane-num text-4xl font-black text-[#cfe4ff] arcane-glow-blue">{blue?.kills ?? 0}</span>
+            <span className="arcane-num text-4xl font-black text-[#cfe4ff]">{blue?.kills ?? 0}</span>
             <span className="arcane-star text-sm">✦</span>
-            <span className="arcane-num text-4xl font-black text-[#ffd3da] arcane-glow-red">{red?.kills ?? 0}</span>
+            <span className="arcane-num text-4xl font-black text-[#ffd3da]">{red?.kills ?? 0}</span>
           </div>
           <span className="arcane-num arcane-gold text-sm font-bold">{formatTime(game?.game_time ?? 0)}</span>
         </div>

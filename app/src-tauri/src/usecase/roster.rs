@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use crate::repository::players::Player;
+use crate::repository::players::{Cooldown, Player};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -28,6 +28,18 @@ pub struct PlayerView {
     pub trinket: Option<ItemView>,
     /// Role Quest slot (2026 role quests): Bot's boots, Support's Control Wards.
     pub quest_item: Option<ItemView>,
+    /// Total cost of the items held: a stand-in for gold, which the game
+    /// client doesn't expose (unspent gold isn't included).
+    pub item_gold: u32,
+    /// Skin number for Data Dragon art (`<champion_key>_<skin_id>.jpg`).
+    pub skin_id: u32,
+    pub spells: Vec<SpellView>,
+    /// Keystone rune ID (Data Dragon runesReforged), e.g. 8112.
+    pub keystone: Option<u32>,
+    /// Keystone name as the client shows it (localised).
+    pub keystone_name: String,
+    /// Secondary rune tree ID, e.g. 8200.
+    pub secondary_tree: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -35,6 +47,18 @@ pub struct PlayerView {
 pub struct ItemView {
     pub id: u32,
     pub count: u32,
+    /// Active item cooldown; `null` when ready or unknown (the game client
+    /// doesn't expose cooldowns).
+    pub cooldown: Option<Cooldown>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct SpellView {
+    /// Data Dragon summoner spell key, e.g. `SummonerFlash`.
+    pub key: String,
+    /// `null` when ready or unknown (the game client doesn't expose cooldowns).
+    pub cooldown: Option<Cooldown>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -81,6 +105,19 @@ fn position_rank(position: &str) -> usize {
         .unwrap_or(usize::MAX)
 }
 
+/// `GeneratedTip_SummonerSpell_SummonerFlash_DisplayName` -> `SummonerFlash`.
+fn spell_key(raw: &str) -> Option<String> {
+    let key = raw
+        .strip_prefix("GeneratedTip_SummonerSpell_")?
+        .strip_suffix("_DisplayName")?;
+    (!key.is_empty()).then(|| key.to_string())
+}
+
+/// A cooldown only while it is still running and well-formed.
+fn running(cooldown: Option<Cooldown>) -> Option<Cooldown> {
+    cooldown.filter(|c| c.total > 0.0 && c.remaining > 0.0)
+}
+
 const INVENTORY_SLOTS: usize = 6;
 const TRINKET_SLOT: u32 = 6;
 /// Where the game client reports the Role Quest slot. Not documented by Riot;
@@ -103,6 +140,7 @@ fn inventory(p: &Player) -> Inventory {
         let view = Some(ItemView {
             id: item.item_id,
             count: item.count,
+            cooldown: running(item.cooldown),
         });
         match item.slot {
             TRINKET_SLOT => inv.trinket = view,
@@ -138,6 +176,23 @@ fn view(p: &Player) -> PlayerView {
         items: inv.items,
         trinket: inv.trinket,
         quest_item: inv.quest_item,
+        item_gold: p.items.iter().map(|i| i.price * i.count).sum(),
+        skin_id: p.skin_id,
+        spells: [
+            &p.summoner_spells.summoner_spell_one,
+            &p.summoner_spells.summoner_spell_two,
+        ]
+        .into_iter()
+        .filter_map(|s| {
+            Some(SpellView {
+                key: spell_key(&s.raw_display_name)?,
+                cooldown: running(s.cooldown),
+            })
+        })
+        .collect(),
+        keystone: p.runes.keystone.id,
+        keystone_name: p.runes.keystone.display_name.clone(),
+        secondary_tree: p.runes.secondary_rune_tree.id,
     }
 }
 
@@ -214,6 +269,8 @@ mod tests {
             item_id,
             slot,
             count,
+            price: 0,
+            cooldown: None,
         };
         let mut p = player("A", "ORDER", "BOTTOM", "");
         p.items = vec![
@@ -224,10 +281,31 @@ mod tests {
         ];
         let v = view(&p);
         assert_eq!(v.items.len(), 6);
-        assert_eq!(v.items[0], Some(ItemView { id: 6672, count: 1 }));
+        assert_eq!(
+            v.items[0],
+            Some(ItemView {
+                id: 6672,
+                count: 1,
+                cooldown: None
+            })
+        );
         assert_eq!(v.items[1], None);
-        assert_eq!(v.trinket, Some(ItemView { id: 3340, count: 1 }));
-        assert_eq!(v.quest_item, Some(ItemView { id: 3006, count: 1 }));
+        assert_eq!(
+            v.trinket,
+            Some(ItemView {
+                id: 3340,
+                count: 1,
+                cooldown: None
+            })
+        );
+        assert_eq!(
+            v.quest_item,
+            Some(ItemView {
+                id: 3006,
+                count: 1,
+                cooldown: None
+            })
+        );
     }
 
     #[test]
@@ -235,5 +313,64 @@ mod tests {
         let item: crate::repository::players::Item =
             serde_json::from_str(r#"{"itemID":2055,"slot":5}"#).unwrap();
         assert_eq!(item.count, 1);
+    }
+
+    #[test]
+    fn item_gold_spells_and_runes_from_the_official_shape() {
+        let p: Player = serde_json::from_str(
+            r#"{
+                "team": "ORDER",
+                "skinID": 7,
+                "items": [
+                    {"itemID": 3089, "slot": 0, "count": 1, "price": 3500},
+                    {"itemID": 2055, "slot": 7, "count": 2, "price": 75},
+                    {"itemID": 3340, "slot": 6, "count": 1, "price": 0}
+                ],
+                "summonerSpells": {
+                    "summonerSpellOne": {"displayName": "Flash", "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"},
+                    "summonerSpellTwo": {"displayName": "Ignite", "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerDot_DisplayName"}
+                },
+                "runes": {
+                    "keystone": {"displayName": "Electrocute", "id": 8112},
+                    "primaryRuneTree": {"displayName": "Domination", "id": 8100},
+                    "secondaryRuneTree": {"displayName": "Sorcery", "id": 8200}
+                }
+            }"#,
+        )
+        .unwrap();
+        let v = view(&p);
+        assert_eq!(v.item_gold, 3500 + 150);
+        assert_eq!(v.skin_id, 7);
+        let keys: Vec<_> = v.spells.iter().map(|s| s.key.as_str()).collect();
+        assert_eq!(keys, ["SummonerFlash", "SummonerDot"]);
+        assert_eq!(v.spells[0].cooldown, None);
+        assert_eq!(v.keystone, Some(8112));
+        assert_eq!(v.keystone_name, "Electrocute");
+        assert_eq!(v.secondary_tree, Some(8200));
+    }
+
+    #[test]
+    fn cooldowns_pass_through_only_while_running() {
+        let p: Player = serde_json::from_str(
+            r#"{
+                "team": "ORDER",
+                "items": [{"itemID": 3157, "slot": 0, "cooldown": {"remaining": 0, "total": 120}}],
+                "summonerSpells": {
+                    "summonerSpellOne": {"rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName", "cooldown": {"remaining": 75.5, "total": 300}},
+                    "summonerSpellTwo": {"rawDisplayName": "GeneratedTip_SummonerSpell_SummonerTeleport_DisplayName"}
+                }
+            }"#,
+        )
+        .unwrap();
+        let v = view(&p);
+        assert_eq!(
+            v.spells[0].cooldown,
+            Some(Cooldown {
+                remaining: 75.5,
+                total: 300.0
+            })
+        );
+        assert_eq!(v.spells[1].cooldown, None);
+        assert_eq!(v.items[0].unwrap().cooldown, None);
     }
 }
