@@ -30,7 +30,7 @@
 | `playerlist` | 全プレイヤーの一覧。`team`（`ORDER`=青 / `CHAOS`=赤）と `scores.kills` を使用中（`repository/players.rs`） |
 | `playerscores?riotId=` / `playersummonerspells?riotId=` / `playermainrunes?riotId=` / `playeritems?riotId=` | 指定したプレイヤーの情報 |
 | `eventdata` | 試合中のイベント履歴 ← **使用中**（`repository/game_events.rs`） |
-| `gamestats` | `gameMode`, `gameTime`, `mapName`, `mapNumber`, `mapTerrain` ← **使用中**（`repository/stats.rs`）。`mapTerrain` は最初 `Default` で、2 体目のドラゴン討伐でマップが変化するとソウルの属性（`Infernal` / `Ocean` / `Mountain` / `Cloud` / `Hextech` / `Chemtech`）になる。ドラゴンタイマーの属性表示に使用中（`usecase/drake.rs`） |
+| `gamestats` | `gameMode`, `gameTime`, `mapName`, `mapNumber`, `mapTerrain` ← **使用中**（`repository/stats.rs`）。`mapTerrain` は最初 `Default` で、2 体目のドラゴン討伐でマップが変化するとソウルの属性（`Infernal` / `Ocean` / `Mountain` / `Cloud` / `Hextech` / `Chemtech`）になる、はず。**2026-11 のリプレイ観戦では、ヘクステックに変化した試合でも 40 分の時点で `Default` のままだった**。そのため属性は、`mapTerrain` が `Default` 以外ならそれ、`Default` なら OCR で読んだ 3 体目以降のドラゴンの属性から決める（`drake::rift_element`） |
 
 ### eventdata のイベント一覧（公式サンプルより）
 
@@ -62,12 +62,19 @@
   - Mid の報酬はブーツの無料アップグレード（Tier 2 → 3）で、専用スロットではない
 - Role Quest スロットが API で何番の `slot` になるかは公開されていない。**7 番と仮定している**（`QUEST_SLOT`）。実際の試合を `yarn mock:record` で記録して確認すること
 - 重ねて持てるアイテム（コントロールワードなど）は `count` に個数が入る
+- **アイテムの `price` は総額ではない**。素材から完成させる最後の合成費で、Data Dragon の `gold.base` と同じ（例: ブラッククリーバー 225、総額は 3000）。ITEM GOLD は、オーバーレイが Data Dragon の `item.json` の `gold.total` から計算する（`useItemCosts` / `itemGold`）。読み込むまでは「—」
 - **クールダウンは API にない**。サモナースペル（`summonerSpells`）は名前と説明だけ、アイテムにもクールダウンの項目はない。スキル（`activeplayerabilities`）は操作者本人の分だけで、これもクールダウンは入らない。アプリ側には `cooldown: { remaining, total }` の入れ物だけ用意してあり（`Cooldown`）、今はモックのテストデータだけが値を入れる
 
 ### インヒビターとネクサスタワー（`usecase/base.rs`）
 
-- `InhibKilled` の名前（例 `Barracks_T1_L1`）: `T1` が青（ORDER）、`T2` が赤（CHAOS）。`L1` トップ、`C1` ミッド、`R1` ボット
-- ネクサスタワーは `TurretKilled` の `Turret_T1_C_01_A` / `Turret_T1_C_02_A`
+- 建物の名前は、今のゲーム（2026-11 のリプレイで確認）では `Turret_TChaos_L2_P3_2521511112_0` / `Inhib_TOrder_L1_P1_2786523670_0` の形
+  - `TOrder` が青（ORDER）、`TChaos` が赤（CHAOS）
+  - レーンは `L2` トップ、`L1` ミッド、`L0` ボット（倒したプレイヤーのロールで確認）
+  - 位置は `P3` 外側、`P2` 内側、`P1` インヒビター前のタワー（インヒビター自体も `P1`）、ミッドの `P4` / `P5` がネクサスタワー
+  - 末尾の数字は建物ごとの ID
+- 古い資料の形（`Barracks_T1_L1`、`Turret_T1_C_01_A`。`T1` 青 / `T2` 赤、`L` トップ / `C` ミッド / `R` ボット、`C_01` / `C_02` がネクサスタワー）も読める
+- タワーを壊したのがミニオンでも（`KillerName` が `Minion_T100…` など）、タワーの名前から持ち主が分かるので、タワー数に数えられる
+- インヒビターが戻ると `InhibRespawned` が届く（リプレイでは破壊のちょうど 300 秒後）。今は使わず、時間で計算している
 - 復活: インヒビターは 5 分（公式 wiki）。ネクサスタワーは 3 分（公式 wiki の記載。パッチ 26.01 の履歴は「X 秒後に復活」と値が抜けているので、違っていたら `NEXUS_TURRET_RESPAWN_SECS` を直す）
 
 ### チームごとの集計（`usecase/scoreboard.rs`）
@@ -77,7 +84,8 @@ API にはチーム単位の数字がないので、自前で集計している�
 - キル: `playerlist` の `scores.kills` をチームごとに合計
 - タワー: `TurretKilled` のタワー名で判定。`_T1_` は青チームのタワー（＝赤の得点）、`_T2_` は赤チームのタワー（＝青の得点）。ミニオンが壊しても数える
   - タワー名で判定できないときは、イベントの `KillerName` を `playerlist` の `riotIdGameName` / `riotId` / `summonerName` / `championName` と照らし合わせてチームを判定（`#タグ` の有無は無視）。一致しない名前は数えない
-- ソウルの属性だけは `gamestats.mapTerrain` から分かる（上記）。どちらのチームが何体取ったかは分からない
+- ソウルの属性は `gamestats.mapTerrain` から分かるはずだが、当てにならない（上記）。どちらのチームが何体取ったかは分からない
+- 2026-11 のリプレイ観戦（40 分の試合）では、ドラゴン・バロン・ヘラルド・グラブのイベントが 1 件も届かなかった。これらはアナウンスの OCR で読む
 - バロン（`usecase/barons.rs`）: 実際の試合では `BaronKill` が届かない（2026-11 に確認）ため、ドラゴンと同じく、届けばイベント、届かなければ Control Panel の手動入力で獲得を記録する。バロンのタイマーもこれから計算する。バロンの数の表示は OCR 待ち
 - バフ（`usecase/buffs.rs`）: バロンバフ 180 秒、エルダーバフ 150 秒（エルダーは要確認）。最後の獲得から計算する。死んだ選手はバフを失うが、表示はチーム単位の残り時間
 - ドラゴン（`usecase/dragons.rs`）: `DragonKill` が届けばそれを使い（倒したプレイヤーからチームを判定、`DragonType` を mapTerrain と同じ属性名に変換）、届かなければ Control Panel の手動入力を使う。2 つは混ぜない。属性ドラゴン 4 体目でソウル確定。手動の場合、1・2 体目は属性不明、3 体目以降はマップの属性、ソウル確定後はエルダー。次の出現時刻も、この獲得記録から計算する
@@ -97,7 +105,7 @@ API で取れないオブジェクト（ドラゴン・バロン・ヘラルド�
 ### 試合終了と勝敗
 
 - ネクサス破壊のイベントはない（公式のイベントのサンプルにもない）
-- `GameEnd` イベント（`Result`: `"Win"` / `"Lose"`）はコミュニティの資料にあるが、公式サンプルにはない。`Result` は操作者本人から見た勝敗なので、観戦中はどちらのチームが勝ったか分からない（観戦中は届かない可能性もある）
+- `GameEnd` イベント（`Result`: `"Win"` / `"Lose"`）はコミュニティの資料にあるが、公式サンプルにはない。`Result` は操作者本人から見た勝敗なので、観戦中はどちらのチームが勝ったか分からない。2026-11 のリプレイ観戦では、赤が勝った試合で `"Win"` が届いた。勝者は、`GameEnd` の直前にネクサスタワーを壊されたチームの相手として判定できる
 - 勝敗を出すなら、配信では Control Panel から手動で入力するのが確実
 
 ### Replay API

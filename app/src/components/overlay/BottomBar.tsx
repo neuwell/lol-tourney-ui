@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import type { GameView } from "../../bindings/GameView";
-import { loadingArt, useDataDragonVersion, useRuneIcons } from "../../hooks/useDataDragonVersion";
+import { loadingArt, useDataDragonVersion, useItemCosts, useRuneIcons } from "../../hooks/useDataDragonVersion";
 import { useRotation } from "../../hooks/useRotation";
 import ChampionBanner from "./ChampionBanner";
 import ChampionDetail from "./ChampionDetail";
@@ -21,6 +21,7 @@ const ROTATE_MS = 8000;
 const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
   const version = useDataDragonVersion();
   const runeIcons = useRuneIcons(version);
+  const itemCosts = useItemCosts(version);
   const tick = useRotation(ROTATE_MS);
 
   // Load every player's art up front so a switch never fades onto an empty frame.
@@ -49,6 +50,7 @@ const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
             gameTime={game.game_time}
             version={version}
             runeIcons={runeIcons}
+            itemCosts={itemCosts}
           />
         </CrossFade>
       </div>
@@ -58,7 +60,7 @@ const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
         </CrossFade>
       </div>
       <div className={`${PANEL} relative flex-1 min-w-0`}>
-        <StatsTable blue={blue} red={red} highlight={lane} version={version} runeIcons={runeIcons} />
+        <StatsTable blue={blue} red={red} highlight={lane} version={version} runeIcons={runeIcons} itemCosts={itemCosts} />
       </div>
       <div className="w-[160px] shrink-0 overlay-bg-soft">
         <CrossFade id={id("red", red[lane])} className="h-full">

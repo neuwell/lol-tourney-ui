@@ -38,6 +38,36 @@ export const useRuneIcons = (version: string) => {
   return icons;
 };
 
+/**
+ * Item ID -> total gold cost (`gold.total` in item.json, recipe included).
+ * Empty until it loads. The game client's own `price` is only the last
+ * recipe step (Black Cleaver 225 rather than 3000), so it isn't used.
+ */
+export const useItemCosts = (version: string) => {
+  const [costs, setCosts] = useState<Record<number, number>>({});
+  useEffect(() => {
+    fetch(`${CDN}/${version}/data/en_US/item.json`)
+      .then((res) => res.json())
+      .then((json: { data: Record<string, { gold: { total: number } }> }) => {
+        const map: Record<number, number> = {};
+        for (const [id, item] of Object.entries(json.data)) map[Number(id)] = item.gold.total;
+        setCosts(map);
+      })
+      .catch(() => {});
+  }, [version]);
+  return costs;
+};
+
+/** Total value of the items a player holds (stacks counted), or null until the costs have loaded. */
+export const itemGold = (
+  player: { items: ({ id: number; count: number } | null)[]; trinket: { id: number; count: number } | null; quest_item: { id: number; count: number } | null },
+  costs: Record<number, number>,
+): number | null => {
+  if (Object.keys(costs).length === 0) return null;
+  const held = [...player.items, player.trinket, player.quest_item];
+  return held.reduce((sum, item) => sum + (item ? (costs[item.id] ?? 0) * item.count : 0), 0);
+};
+
 export const championImage = (version: string, key: string) => `${CDN}/${version}/img/champion/${key}.png`;
 export const itemImage = (version: string, id: number) => `${CDN}/${version}/img/item/${id}.png`;
 export const spellImage = (version: string, key: string) => `${CDN}/${version}/img/spell/${key}.png`;

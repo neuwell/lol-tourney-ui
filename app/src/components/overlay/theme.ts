@@ -1,17 +1,17 @@
 /** Side colours: sapphire for blue, ruby for red (see css/overlay.css for the theme). */
 export const SIDE = {
   blue: {
-    accent: "bg-[#6aaeff]",
-    text: "text-[#a9d0ff]",
-    border: "border-[#6aaeff]",
+    accent: "bg-[#4f97f0]",
+    text: "text-[#8fbcf5]",
+    border: "border-[#4f97f0]",
     // Buff panels: a team-coloured edge and a light flat tint over the base colour.
-    buff: "border-[#6aaeff]/80 shadow-[inset_0_0_0_999px_rgba(106,174,255,0.14)]",
+    buff: "border-[#4f97f0]/80 shadow-[inset_0_0_0_999px_rgba(79,151,240,0.14)]",
   },
   red: {
-    accent: "bg-[#ff6b80]",
-    text: "text-[#ffb0bb]",
-    border: "border-[#ff6b80]",
-    buff: "border-[#ff6b80]/80 shadow-[inset_0_0_0_999px_rgba(255,107,128,0.14)]",
+    accent: "bg-[#ec5068]",
+    text: "text-[#f5949f]",
+    border: "border-[#ec5068]",
+    buff: "border-[#ec5068]/80 shadow-[inset_0_0_0_999px_rgba(236,80,104,0.14)]",
   },
 } as const;
 

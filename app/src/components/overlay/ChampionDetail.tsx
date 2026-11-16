@@ -1,9 +1,10 @@
 import React from "react";
 import Clock from "./Clock";
 import type { PlayerView } from "../../bindings/PlayerView";
-import { championImage, spellImage } from "../../hooks/useDataDragonVersion";
+import { championImage, itemGold, spellImage } from "../../hooks/useDataDragonVersion";
 import { CooldownVeil, Items, formatGold } from "./Loadout";
 import { SIDE, type Side } from "./theme";
+import Marquee from "./Marquee";
 
 const ROLE_LABEL: Record<string, string> = {
   TOP: "Top",
@@ -32,13 +33,15 @@ const ChampionDetail: React.FC<{
   gameTime: number;
   version: string;
   runeIcons: Record<number, string>;
-}> = ({ player, side, teamKills, gameTime, version, runeIcons }) => {
+  itemCosts: Record<number, number>;
+}> = ({ player, side, teamKills, gameTime, version, runeIcons, itemCosts }) => {
   if (!player) return <div className="h-full" />;
   const minutes = gameTime / 60;
   const kda = player.deaths === 0 ? "Perfect" : ((player.kills + player.assists) / player.deaths).toFixed(1);
   const csPerMin = minutes > 0 ? (player.creep_score / minutes).toFixed(1) : "0.0";
   const kp = teamKills > 0 ? `${Math.round(((player.kills + player.assists) / teamKills) * 100)}%` : "—";
   const dead = player.is_dead;
+  const gold = itemGold(player, itemCosts);
 
   return (
     // The base colour, almost opaque: calm to look at, and it hides the
@@ -53,7 +56,7 @@ const ChampionDetail: React.FC<{
             className={`w-full h-full object-cover ${dead ? "grayscale brightness-50" : ""}`}
           />
           {dead && (
-            <span className="absolute inset-0 flex items-center justify-center text-lg font-black text-white tabular-nums">
+            <span className="absolute inset-0 flex items-center justify-center text-lg font-black text-white arcane-num">
               <Clock text={String(Math.ceil(player.respawn_timer))} />
             </span>
           )}
@@ -64,9 +67,10 @@ const ChampionDetail: React.FC<{
           </span>
         </div>
         <div className="min-w-0 flex flex-col">
-          <span className={`arcane-title text-base font-black uppercase truncate leading-tight ${SIDE[side].text}`}>
-            {player.name}
-          </span>
+          <Marquee
+            text={player.name}
+            className={`arcane-title text-base font-black uppercase leading-tight ${SIDE[side].text}`}
+          />
           <span className="text-xs text-white/85 truncate">{player.champion}</span>
           <span className="arcane-title arcane-gold text-[10px] font-bold uppercase">{ROLE_LABEL[player.position] ?? ""}</span>
         </div>
@@ -79,7 +83,7 @@ const ChampionDetail: React.FC<{
         <Stat label="Kill Part." value={kp} />
         <Stat label="CS" value={player.creep_score} />
         <Stat label="CS/min" value={csPerMin} />
-        <Stat label="Item Gold" value={formatGold(player.item_gold)} />
+        <Stat label="Item Gold" value={gold === null ? "—" : formatGold(gold)} />
       </div>
 
       {/* Build */}

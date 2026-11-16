@@ -9,13 +9,6 @@ import type { Structure } from "../../bindings/Structure";
 import SlideDown from "./SlideDown";
 import Clock from "./Clock";
 
-// Shown while a TeamScore field is null, i.e. until the spectator-screen OCR provides it.
-// Voidgrubs: 3 in total per game, so the two teams' counts add up to at most 3.
-const PLACEHOLDER = {
-  blue: { gold: 15200, grubs: 2, dragons: ["Chemtech"] },
-  red: { gold: 14800, grubs: 1, dragons: ["Hextech", "Infernal"] },
-};
-
 const Stat: React.FC<{ icon: React.ReactNode; value: React.ReactNode; large?: boolean }> = ({ icon, value, large }) => (
   <div className="flex items-center gap-1.5">
     <span className="arcane-gold">{icon}</span>
@@ -59,15 +52,16 @@ const TeamHalf: React.FC<{ side: Side; name: string; score?: TeamScore; hasSoul:
   score,
   hasSoul,
 }) => {
-  const p = PLACEHOLDER[side];
-  const gold = (score?.gold ?? p.gold) / 1000;
+  // A TeamScore field is null until something provides it (gold: not yet;
+  // voidgrubs: the announcement OCR); it starts from 0 like a fresh game.
+  const gold = (score?.gold ?? 0) / 1000;
   // Outer edge -> centre: name, towers, gold (gold is the most important, so larger and next to the kills).
   const stats = [
     <Stat key="towers" icon={<TowerIcon title="Towers" />} value={score?.towers ?? 0} />,
     <Stat key="gold" icon={<GoldIcon title="Gold" className="w-6 h-6" />} value={`${gold.toFixed(1)}k`} large />,
   ];
   const grubs = (
-    <Stat key="grubs" icon={<GrubIcon title="Voidgrubs" className="w-4 h-4" />} value={score?.grubs ?? p.grubs} />
+    <Stat key="grubs" icon={<GrubIcon title="Voidgrubs" className="w-4 h-4" />} value={score?.grubs ?? 0} />
   );
   const blue = side === "blue";
   return (
@@ -79,7 +73,7 @@ const TeamHalf: React.FC<{ side: Side; name: string; score?: TeamScore; hasSoul:
       {/* Second row: voidgrubs at the outer edge, dragons towards the centre. */}
       <div className={`h-7 flex items-center justify-between text-white ${blue ? "" : "flex-row-reverse"}`}>
         <div className="[&_span.arcane-num]:text-base">{grubs}</div>
-        <Dragons dragons={score?.dragons ?? p.dragons} side={side} hasSoul={hasSoul} />
+        <Dragons dragons={score?.dragons ?? []} side={side} hasSoul={hasSoul} />
       </div>
     </div>
   );

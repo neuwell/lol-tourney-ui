@@ -52,10 +52,9 @@ impl Scoreboard {
 
 /// The side that gets the point for a destroyed turret: the owner's opponent.
 fn turret_side(event: &GameEvent, players: &[Player]) -> Option<TeamSide> {
-    match event.turret_killed.as_deref() {
-        Some(t) if t.contains("_T1_") => Some(TeamSide::Red),
-        Some(t) if t.contains("_T2_") => Some(TeamSide::Blue),
-        _ => killer_side(players, event.killer_name.as_deref()?),
+    match event.turret_killed.as_deref().and_then(super::base::owner) {
+        Some(owner) => Some(owner.opponent()),
+        None => killer_side(players, event.killer_name.as_deref()?),
     }
 }
 
@@ -153,12 +152,15 @@ mod tests {
         let events = [
             // Killed by a minion: still counted from the turret's name.
             turret("Turret_T2_L_03_A", "Minion_T100L1S14N0187"),
+            // The current shape (2026-11 replay), also taken by a minion.
+            turret("Turret_TChaos_L1_P2_2237424422_0", "Minion_T100L1S53N0323"),
+            turret("Turret_TOrder_L0_P3_3795288474_0", "Minion_T200L0S79N0469"),
             turret("Turret_T2_C_05_A", "Alice"),
             turret("Turret_T1_R_03_A", "Carol"),
         ];
         let board = compute(&players(), &events, &no_dragons());
-        assert_eq!(board.blue.towers, 2);
-        assert_eq!(board.red.towers, 1);
+        assert_eq!(board.blue.towers, 3);
+        assert_eq!(board.red.towers, 2);
     }
 
     #[test]

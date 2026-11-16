@@ -1,14 +1,20 @@
 import React from "react";
 import Clock from "./Clock";
 import type { PlayerView } from "../../bindings/PlayerView";
-import { championImage } from "../../hooks/useDataDragonVersion";
+import { championImage, itemGold } from "../../hooks/useDataDragonVersion";
 import { Items, SpellsAndKeystone } from "./Loadout";
 import { SIDE, type Side } from "./theme";
 
 type Assets = { version: string; runeIcons: Record<number, string> };
 
 /** One player's half of a row; the red half is mirrored so both read from the centre outward. */
-const PlayerCells: React.FC<{ player?: PlayerView; side: Side } & Assets> = ({ player, side, version, runeIcons }) => {
+const PlayerCells: React.FC<{ player?: PlayerView; side: Side; label?: boolean } & Assets> = ({
+  player,
+  side,
+  label,
+  version,
+  runeIcons,
+}) => {
   const red = side === "red";
   if (!player) return <div className="flex-1" />;
   const dead = player.is_dead;
@@ -22,7 +28,7 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side } & Assets> = ({ p
           className={`w-full h-full object-cover ${dead ? "grayscale brightness-50" : ""}`}
         />
         {dead && (
-          <span className="absolute inset-0 flex items-center justify-center text-base font-black text-white tabular-nums">
+          <span className="absolute inset-0 flex items-center justify-center text-base font-black text-white arcane-num">
             <Clock text={String(Math.ceil(player.respawn_timer))} />
           </span>
         )}
@@ -33,16 +39,15 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side } & Assets> = ({ p
         </span>
       </div>
       {/* CS matters most for reading a lane, so it sits right by the champion, a size up. */}
-      <div className="w-11 flex flex-col items-center">
+      <div className="relative w-11 flex justify-center">
+        {label && <ColumnCaption text="CS" />}
         <span className="arcane-num text-lg font-bold text-white leading-tight">{player.creep_score}</span>
-        <span className="arcane-title text-[9px] font-bold uppercase text-[#d9bd82]/70 leading-none">CS</span>
       </div>
       <SpellsAndKeystone player={player} version={version} runeIcons={runeIcons} />
-      <div className={`w-24 flex flex-col ${red ? "items-start" : "items-end"}`}>
-        <span className={`w-full truncate text-xs font-semibold ${red ? "text-left" : "text-right"} ${dead ? "text-white/40" : "text-white"}`}>
-          {player.name}
-        </span>
-        <span className="arcane-num text-[15px] font-bold text-white">
+      {/* K/D/A in the space the player name had (the name is in the banner and the info panel). */}
+      <div className="relative w-[104px] flex justify-center">
+        {label && <ColumnCaption text="K/D/A" />}
+        <span className={`arcane-num text-lg font-bold leading-tight ${dead ? "text-white/50" : "text-white"}`}>
           {player.kills}/{player.deaths}/{player.assists}
         </span>
       </div>
@@ -50,6 +55,19 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side } & Assets> = ({ p
     </div>
   );
 };
+
+/**
+ * A column's caption, only in the first row: a small line just above the
+ * value, so the value stays centred like every other row.
+ */
+const ColumnCaption: React.FC<{ text: string; title?: string }> = ({ text, title }) => (
+  <span
+    className="absolute bottom-full left-1/2 -translate-x-1/2 mb-px arcane-title text-[8px] leading-none font-bold uppercase whitespace-nowrap text-[#d9bd82]/70"
+    title={title}
+  >
+    {text}
+  </span>
+);
 
 /** Small triangle in the text colour (the ◀ ▶ characters render as coloured emoji in some browsers). */
 const Arrow: React.FC<{ pointing: "left" | "right"; className: string }> = ({ pointing, className }) => (
@@ -63,22 +81,28 @@ const Arrow: React.FC<{ pointing: "left" | "right"; className: string }> = ({ po
  * without the unit (1.2 = 1,200). The number stays centred; each side has a
  * fixed slot for the arrow, shown only on the side ahead.
  */
-const LaneDiff: React.FC<{ blue?: PlayerView; red?: PlayerView; label?: boolean }> = ({ blue, red, label }) => {
+const LaneDiff: React.FC<{
+  blue?: PlayerView;
+  red?: PlayerView;
+  label?: boolean;
+  itemCosts: Record<number, number>;
+}> = ({ blue, red, label, itemCosts }) => {
   if (!blue || !red) return <div className="w-16" />;
-  const diff = blue.item_gold - red.item_gold;
+  const blueGold = itemGold(blue, itemCosts);
+  const redGold = itemGold(red, itemCosts);
+  // Until Data Dragon's item costs have loaded.
+  if (blueGold === null || redGold === null) {
+    return (
+      <div className="relative w-16 text-center arcane-num text-sm font-bold text-white/50">
+        {label && <ColumnCaption text="Item Gold" title="Difference in the value of items held" />}—
+      </div>
+    );
+  }
+  const diff = blueGold - redGold;
   const ahead: Side | null = diff > 0 ? "blue" : diff < 0 ? "red" : null;
   return (
     <div className="relative w-16">
-      {/* The column's caption, only in the first row: a small line just above the
-          number, so the number stays centred like every other row. */}
-      {label && (
-        <span
-          className="absolute bottom-full left-1/2 -translate-x-1/2 mb-px arcane-title text-[8px] leading-none font-bold uppercase whitespace-nowrap text-[#d9bd82]/70"
-          title="Difference in the value of items held"
-        >
-          Item Gold
-        </span>
-      )}
+      {label && <ColumnCaption text="Item Gold" title="Difference in the value of items held" />}
       <div className="w-full flex items-center px-0.5">
         <Arrow pointing="left" className={`${SIDE.blue.text} ${ahead === "blue" ? "" : "invisible"}`} />
         <span className={`flex-1 text-center arcane-num text-sm font-bold ${ahead ? SIDE[ahead].text : "text-white/50"}`}>
@@ -91,13 +115,9 @@ const LaneDiff: React.FC<{ blue?: PlayerView; red?: PlayerView; label?: boolean 
 };
 
 /** Both teams paired by lane, with the lane-by-lane item gold difference in the middle. */
-const StatsTable: React.FC<{ blue: PlayerView[]; red: PlayerView[]; highlight: number } & Assets> = ({
-  blue,
-  red,
-  highlight,
-  version,
-  runeIcons,
-}) => {
+const StatsTable: React.FC<
+  { blue: PlayerView[]; red: PlayerView[]; highlight: number; itemCosts: Record<number, number> } & Assets
+> = ({ blue, red, highlight, version, runeIcons, itemCosts }) => {
   const rows = Math.max(blue.length, red.length);
   return (
     <div className="h-full flex flex-col justify-center px-3 py-1.5">
@@ -113,9 +133,9 @@ const StatsTable: React.FC<{ blue: PlayerView[]; red: PlayerView[]; highlight: n
                 }`}
               />
             ))}
-            <PlayerCells player={blue[i]} side="blue" version={version} runeIcons={runeIcons} />
-            <LaneDiff blue={blue[i]} red={red[i]} label={i === 0} />
-            <PlayerCells player={red[i]} side="red" version={version} runeIcons={runeIcons} />
+            <PlayerCells player={blue[i]} side="blue" label={i === 0} version={version} runeIcons={runeIcons} />
+            <LaneDiff blue={blue[i]} red={red[i]} label={i === 0} itemCosts={itemCosts} />
+            <PlayerCells player={red[i]} side="red" label={i === 0} version={version} runeIcons={runeIcons} />
           </div>
         ))}
       </div>

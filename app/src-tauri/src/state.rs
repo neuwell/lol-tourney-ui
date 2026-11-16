@@ -367,7 +367,7 @@ impl Tracker {
             *self.last_recorded.lock().unwrap() = None;
         }
         let manual = self.manual_dragons.lock().unwrap().clone();
-        let rift_element = drake::soul_from_terrain(&stats.map_terrain);
+        let rift_element = drake::rift_element(&stats.map_terrain, &manual);
         let dragons = dragons::compute(
             &players,
             &events.game_events,
@@ -390,7 +390,7 @@ impl Tracker {
 
         Ok(GameView {
             game_time: stats.game_time,
-            next_drake: drake::next_status(&dragons, &stats.map_terrain),
+            next_drake: drake::next_status(&dragons, rift_element),
             next_baron: baron::next_status(
                 stats.game_time,
                 &barons,

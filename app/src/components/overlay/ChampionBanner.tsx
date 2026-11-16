@@ -1,6 +1,7 @@
 import React from "react";
 import type { PlayerView } from "../../bindings/PlayerView";
 import { fallbackToDefaultSkin, loadingArt } from "../../hooks/useDataDragonVersion";
+import Marquee from "./Marquee";
 import { SIDE, type Side } from "./theme";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -22,9 +23,13 @@ const ChampionBanner: React.FC<{ player?: PlayerView; side: Side }> = ({ player,
           onError={fallbackToDefaultSkin}
           className={`w-full h-full object-cover object-top ${player.is_dead ? "grayscale brightness-50" : ""}`}
         />
-        <div className="absolute inset-x-0 bottom-0 py-1.5 flex flex-col items-center overlay-bg-plate border-t border-[#d9bd82]/30">
+        <div className="absolute inset-x-0 bottom-0 px-2 py-1.5 flex flex-col items-center overlay-bg-plate border-t border-[#d9bd82]/30">
           <span className="arcane-title arcane-gold text-[10px] font-bold uppercase">{ROLE_LABEL[player.position] ?? ""}</span>
-          <span className={`arcane-title text-base font-black uppercase leading-tight ${SIDE[side].text}`}>{player.name}</span>
+          <Marquee
+            text={player.name}
+            align="center"
+            className={`w-full arcane-title text-base font-black uppercase leading-tight ${SIDE[side].text}`}
+          />
         </div>
       </div>
     )}
