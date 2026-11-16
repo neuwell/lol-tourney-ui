@@ -1,6 +1,7 @@
 import React from "react";
 import type { ViewState } from "../../bindings/ViewState";
 import { formatTime } from "../../lib/time";
+import { PANEL } from "./theme";
 
 /** Baron (top-left) and dragon (top-right) respawn timers. Unchanged from the previous overlay. */
 const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
@@ -14,30 +15,41 @@ const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
 
   return (
     <>
-  {/* バロンのリスポーンタイマー */}
-  <div className="fixed top left-0 w-30 h-12 bg-black/80 flex">
-    <img src={baronName + ".jpg"} alt="Baron" className="w-12 h-12 mr-2" />
-    <div className="flex flex-col items-center">
-      <p className="text-2xl font-bold text-white">{formatTime(baronTime, true)}</p>
-      <p className="text-xs text-gray-400 tracking-wide">{baronName} </p>
-    </div>
-  </div>
-
-  {/* ドラゴンのリスポーンタイマー */}
-  <div className="fixed top right-0 w-30 h-12 bg-black/80 flex justify-end">
-    <div className="flex flex-col items-center">
-      <p className="text-2xl font-bold text-white">{formatTime(drakeTime, true)}</p>
-      <p className="text-xs text-gray-400 tracking-wide">{soul ?? "Drake"}</p>
-    </div>
-    <img
-      src={soul ? `Dragon${soul}.png` : "ElderDragon.jpg"}
-      alt={soul ?? "Drake"}
-      className="w-12 h-12 ml-2"
-      onError={(e) => { e.currentTarget.src = "ElderDragon.jpg"; }}
-    />
-  </div>
+      {/* バロン(グラブ・ヘラルド)のリスポーンタイマー */}
+      <Timer side="left" image={`${baronName}.jpg`} label={baronName} time={formatTime(baronTime, true)} />
+      {/* ドラゴンのリスポーンタイマー(マップ変化後はソウルの属性) */}
+      <Timer
+        side="right"
+        image={soul ? `Dragon${soul}.png` : "ElderDragon.jpg"}
+        label={soul ?? "Drake"}
+        time={formatTime(drakeTime, true)}
+      />
     </>
   );
 };
+
+const Timer: React.FC<{ side: "left" | "right"; image: string; label: string; time: string }> = ({
+  side,
+  image,
+  label,
+  time,
+}) => (
+  <div
+    className={`${PANEL} absolute top-2 ${side === "left" ? "left-2 flex-row" : "right-2 flex-row-reverse"} flex items-center gap-2 rounded-md p-1.5 pr-3 ${side === "right" ? "pl-3 pr-1.5" : ""}`}
+  >
+    <img
+      src={image}
+      alt={label}
+      className="arcane-frame w-11 h-11 rounded-sm object-cover"
+      onError={(e) => {
+        e.currentTarget.src = "ElderDragon.jpg";
+      }}
+    />
+    <div className="flex flex-col items-center min-w-14">
+      <span className="arcane-num text-2xl font-bold text-white leading-tight">{time}</span>
+      <span className="arcane-title arcane-gold text-[10px] font-bold uppercase">{label}</span>
+    </div>
+  </div>
+);
 
 export default ObjectiveTimers;

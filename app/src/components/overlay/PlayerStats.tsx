@@ -39,14 +39,14 @@ const Items: React.FC<{ player: PlayerView; side: Side; version: string }> = ({ 
       key="quest"
       item={player.quest_item}
       version={version}
-      className={showQuest ? "bg-amber-300/10 ring-1 ring-amber-300/60" : "invisible"}
+      className={showQuest ? "bg-[#e2c27d]/10 ring-1 ring-[#e2c27d]/70 shadow-[0_0_6px_rgba(226,194,125,0.45)]" : "invisible"}
     />,
     <ItemIcon key="trinket" item={player.trinket} version={version} className="bg-white/5 rounded-full overflow-hidden" />,
   ];
   const inventory = (
     <div className="flex gap-0.5">
       {player.items.map((item, slot) => (
-        <ItemIcon key={slot} item={item} version={version} className="bg-white/5" />
+        <ItemIcon key={slot} item={item} version={version} className="bg-black/25 ring-1 ring-[#e2c27d]/15" />
       ))}
     </div>
   );
@@ -70,7 +70,7 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side; version: string }
   const dead = player.is_dead;
   return (
     <div className={`flex-1 flex items-center gap-3 ${red ? "" : "flex-row-reverse"}`}>
-      <div className={`relative w-9 h-9 shrink-0 border ${SIDE[side].border}`}>
+      <div className={`relative w-9 h-9 shrink-0 border ${SIDE[side].border} rounded-sm shadow-[0_0_6px_rgba(0,0,0,0.6)]`}>
         <img
           src={championImage(version, player.champion_key)}
           alt={player.champion}
@@ -90,10 +90,10 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side; version: string }
       <span className={`w-24 truncate text-xs font-semibold ${red ? "text-left" : "text-right"} ${dead ? "text-white/40" : "text-white"}`}>
         {player.name}
       </span>
-      <span className="w-20 text-center text-sm font-semibold text-white tabular-nums">
+      <span className="arcane-num w-20 text-center text-sm font-bold text-white">
         {player.kills}/{player.deaths}/{player.assists}
       </span>
-      <span className="w-10 text-center text-sm text-white/70 tabular-nums">{player.creep_score}</span>
+      <span className="arcane-num w-10 text-center text-sm text-white/70">{player.creep_score}</span>
       <Items player={player} side={side} version={version} />
     </div>
   );
@@ -107,15 +107,15 @@ const PlayerStats: React.FC<{ blue: PlayerView[]; red: PlayerView[] }> = ({ blue
   return (
     <div className="absolute bottom-2 left-1/2 -translate-x-1/2">
       <div className={`${PANEL} rounded-lg px-3 py-2 relative overflow-hidden`}>
-        <div className={`absolute left-0 inset-y-0 w-1 ${SIDE.blue.accent}`} />
-        <div className={`absolute right-0 inset-y-0 w-1 ${SIDE.red.accent}`} />
-        <div className="flex gap-3 text-[10px] uppercase tracking-wider text-white/40 mb-1">
+        <div className={`absolute left-0 inset-y-3 w-1 rounded-full ${SIDE.blue.accent} opacity-80 shadow-[0_0_10px_#6aaeff]`} />
+        <div className={`absolute right-0 inset-y-3 w-1 rounded-full ${SIDE.red.accent} opacity-80 shadow-[0_0_10px_#ff6b80]`} />
+        <div className="arcane-title flex gap-3 text-[10px] font-bold uppercase text-[#e2c27d]/70 mb-1">
           <div className="flex-1 flex flex-row-reverse gap-3 pr-12">
             <span className="w-24" />
             <span className="w-20 text-center">K/D/A</span>
             <span className="w-10 text-center">CS</span>
           </div>
-          <div className="w-px" />
+          <span className="w-px text-center arcane-star text-[10px]">✦</span>
           <div className="flex-1 flex gap-3 pl-12">
             <span className="w-24" />
             <span className="w-20 text-center">K/D/A</span>
@@ -126,7 +126,7 @@ const PlayerStats: React.FC<{ blue: PlayerView[]; red: PlayerView[] }> = ({ blue
           {Array.from({ length: rows }, (_, i) => (
             <div key={i} className="flex items-center gap-3">
               <PlayerCells player={blue[i]} side="blue" version={version} />
-              <div className="w-px self-stretch bg-white/10" />
+              <div className="arcane-rule-v self-stretch" />
               <PlayerCells player={red[i]} side="red" version={version} />
             </div>
           ))}
