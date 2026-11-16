@@ -105,7 +105,8 @@ API にはチーム単位の数字がないので、自前で集計している�
   - `cdn/{ver}/img/spell/{key}.png`
 - 全データの一括ダウンロード: `cdn/dragontail-{ver}.tgz`
 - 言語一覧: https://ddragon.leagueoflegends.com/cdn/languages.json
-- ドラゴンやオブジェクトのアイコンは Data Dragon に含まれていない。このリポジトリでは、フラットな線画の SVG を自作している（`src/components/overlay/icons.tsx`: タワー・ゴールド・グラブ・ヘラルド・バロン・キル、ドラゴン 7 属性と属性不明）
+- ドラゴンやオブジェクトの画像・アイコンは Data Dragon に含まれていない。このリポジトリでは、上部のスコアバー用にフラットな線画の SVG を自作し（`src/components/overlay/icons.tsx`）、左上・右上のタイマーには `public/` の画像（`Baron.jpg`、`Grub.jpg`、`Herald.jpg`、`ElderDragon.jpg`、属性ごとのドラゴンの肖像 `dragons/<属性>.png`）を使っている
+- ドラゴンの肖像はゲームの HUD 画像で、CommunityDragon（非公式、ゲームのアセットを公開しているコミュニティサイト）の `raw.communitydragon.org/latest/game/assets/characters/sru_dragon_<fire|water|earth|air|elder>/hud/` と、`sru_dragon_<hextech|chemtech>/hud/icons2d/` の `dragon_square_*.png` から取得した。バロンは `sru_baron/hud/baron_square.png`
 
 ## その他の API
 
