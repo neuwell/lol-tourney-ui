@@ -29,6 +29,8 @@ pub struct ViewState {
     /// The last game data received; kept while disconnected.
     pub game: Option<GameView>,
     pub teams: Teams,
+    /// Whether the overlay shows the player stats panel (toggled from the Control Panel).
+    pub show_player_stats: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -67,7 +69,10 @@ impl Tracker {
     pub fn new(client: LiveClient) -> Self {
         Self {
             client,
-            tx: watch::Sender::new(ViewState::default()),
+            tx: watch::Sender::new(ViewState {
+                show_player_stats: true,
+                ..ViewState::default()
+            }),
         }
     }
 
@@ -83,6 +88,14 @@ impl Tracker {
         self.tx.send_if_modified(|s| {
             let changed = s.tracking != tracking;
             s.tracking = tracking;
+            changed
+        });
+    }
+
+    pub fn set_show_player_stats(&self, show: bool) {
+        self.tx.send_if_modified(|s| {
+            let changed = s.show_player_stats != show;
+            s.show_player_stats = show;
             changed
         });
     }

@@ -13,7 +13,7 @@ const PLACEHOLDER = {
 const Stat: React.FC<{ icon: string; label: string; value: React.ReactNode }> = ({ icon, label, value }) => (
   <div className="flex items-center gap-1.5">
     <img src={icon} alt={label} className="w-5 h-5" />
-    <span className="text-lg font-semibold tabular-nums">{value}</span>
+    <span className="arcane-num text-lg font-bold">{value}</span>
   </div>
 );
 
@@ -39,7 +39,7 @@ const TeamHalf: React.FC<{ side: Side; name: string; score?: TeamScore }> = ({ s
   return (
     <div className={`flex-1 flex flex-col ${blue ? "items-end" : "items-start"}`}>
       <div className={`flex items-center gap-5 h-12 ${blue ? "" : "flex-row-reverse"}`}>
-        <span className={`text-xl font-bold tracking-wide uppercase ${SIDE[side].text}`}>{name}</span>
+        <span className={`arcane-title text-xl font-black uppercase ${SIDE[side].text}`}>{name}</span>
         <div className={`flex items-center gap-4 text-white ${blue ? "" : "flex-row-reverse"}`}>{stats}</div>
       </div>
       <div className="h-7 flex items-center">
@@ -59,21 +59,24 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
   return (
     <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[820px]">
       <div className={`relative flex items-stretch ${PANEL} rounded-b-lg overflow-hidden`}>
-        <div className={`absolute left-0 inset-y-0 w-1.5 ${SIDE.blue.accent}`} />
-        <div className={`absolute right-0 inset-y-0 w-1.5 ${SIDE.red.accent}`} />
+        {/* Side colour bars that fade out top and bottom. */}
+        <div className={`absolute left-0 inset-y-2 w-1 rounded-full ${SIDE.blue.accent} opacity-80 shadow-[0_0_10px_#6aaeff]`} />
+        <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent} opacity-80 shadow-[0_0_10px_#ff6b80]`} />
 
         <div className="flex-1 pl-6 pr-4">
           <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} />
         </div>
 
-        <div className="w-44 flex flex-col items-center justify-center border-x border-white/10 bg-black/30">
-          <div className="flex items-center gap-3 text-white">
-            <span className="text-4xl font-black tabular-nums">{blue?.kills ?? 0}</span>
-            <img src="Kills-icon.png" alt="Kills" className="w-3 h-3 opacity-70" />
-            <span className="text-4xl font-black tabular-nums">{red?.kills ?? 0}</span>
+        <div className="arcane-rule-v my-2" />
+        <div className="w-44 flex flex-col items-center justify-center py-1">
+          <div className="flex items-center gap-3">
+            <span className="arcane-num text-4xl font-black text-[#cfe4ff] arcane-glow-blue">{blue?.kills ?? 0}</span>
+            <span className="arcane-star text-sm">✦</span>
+            <span className="arcane-num text-4xl font-black text-[#ffd3da] arcane-glow-red">{red?.kills ?? 0}</span>
           </div>
-          <span className="text-sm text-white/80 tabular-nums">{formatTime(game?.game_time ?? 0)}</span>
+          <span className="arcane-num arcane-gold text-sm font-bold">{formatTime(game?.game_time ?? 0)}</span>
         </div>
+        <div className="arcane-rule-v my-2" />
 
         <div className="flex-1 pl-4 pr-6">
           <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} />
@@ -82,9 +85,9 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
 
       {soul && (
         <div className="flex justify-center -mt-px">
-          <div className={`${PANEL} rounded-b-md px-3 py-0.5 flex items-center gap-1.5`}>
+          <div className={`${PANEL} relative rounded-b-md px-3 py-0.5 flex items-center gap-1.5`}>
             {DRAGON_ICONS[soul] && <img src={DRAGON_ICONS[soul]} alt={soul} className="w-4 h-4" />}
-            <span className="text-xs text-white/80 tracking-wider uppercase">{soul} Soul</span>
+            <span className="arcane-title arcane-gold text-xs font-bold uppercase">{soul} Soul</span>
           </div>
         </div>
       )}

@@ -1,0 +1,103 @@
+/*
+ * Arcane theme for the broadcast overlay: night-sky indigo glass, thin gold
+ * filigree, sapphire (blue side) and ruby (red side). Panels stay translucent
+ * and motion is limited to a slow shimmer so the game remains readable.
+ */
+/* In Tailwind's components layer, so utility classes (absolute, rounded-*, ...) still win. */
+@layer components {
+  :root {
+    --arcane-gold: #e2c27d;
+    --arcane-gold-soft: rgba(226, 194, 125, 0.5);
+    --arcane-gold-faint: rgba(226, 194, 125, 0.18);
+    --arcane-violet: rgba(120, 92, 220, 0.22);
+    --arcane-sapphire: #6aaeff;
+    --arcane-ruby: #ff6b80;
+  }
+
+  /* Translucent panel with a gold hairline and an inner second line. */
+  .arcane-panel {
+    position: relative;
+    background:
+      radial-gradient(120% 160% at 50% 0%, rgba(96, 70, 190, 0.26), transparent 62%),
+      linear-gradient(180deg, rgba(24, 18, 56, 0.6), rgba(10, 8, 30, 0.52));
+    border: 1px solid var(--arcane-gold-soft);
+    box-shadow:
+      inset 0 0 16px var(--arcane-violet),
+      0 6px 20px rgba(0, 0, 0, 0.35);
+    backdrop-filter: blur(3px);
+  }
+  .arcane-panel::before {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border: 1px solid var(--arcane-gold-faint);
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  /* A slow glint travelling along the top edge. */
+  .arcane-panel::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 8%;
+    right: 8%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent 0%, transparent 35%, #fff1c6 50%, transparent 65%, transparent 100%);
+    background-size: 250% 100%;
+    animation: arcane-glint 10s linear infinite;
+    pointer-events: none;
+  }
+  @keyframes arcane-glint {
+    from { background-position: 125% 0; }
+    to { background-position: -125% 0; }
+  }
+
+  /* Small four-pointed star ornament. */
+  .arcane-star {
+    color: var(--arcane-gold);
+    text-shadow: 0 0 6px rgba(255, 225, 150, 0.7);
+    line-height: 1;
+    animation: arcane-twinkle 5s ease-in-out infinite;
+  }
+  @keyframes arcane-twinkle {
+    0%, 100% { opacity: 0.65; }
+    50% { opacity: 1; }
+  }
+
+  .arcane-title {
+    font-family: "Cinzel", "Times New Roman", serif;
+    letter-spacing: 0.08em;
+  }
+  .arcane-num {
+    font-family: "Cinzel", "Times New Roman", serif;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  .arcane-gold {
+    color: var(--arcane-gold);
+    text-shadow: 0 0 8px rgba(226, 194, 125, 0.35);
+  }
+  .arcane-glow-blue { text-shadow: 0 0 10px rgba(106, 174, 255, 0.55); }
+  .arcane-glow-red { text-shadow: 0 0 10px rgba(255, 107, 128, 0.55); }
+
+  /* Thin gold divider that fades out at both ends. */
+  .arcane-rule-v {
+    width: 1px;
+    background: linear-gradient(180deg, transparent, var(--arcane-gold-soft), transparent);
+  }
+  .arcane-rule-h {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--arcane-gold-faint), transparent);
+  }
+
+  /* Gold-ringed frame for portraits and objective art. */
+  .arcane-frame {
+    box-shadow: 0 0 0 1px var(--arcane-gold-soft), 0 0 8px rgba(0, 0, 0, 0.5);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .arcane-panel::after,
+    .arcane-star {
+      animation: none;
+    }
+  }
+}

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./overlay.css";
 
 /* Transparent background so the overlay composites over the game in OBS. */
 html,

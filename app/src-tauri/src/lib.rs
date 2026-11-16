@@ -30,6 +30,11 @@ fn set_tracking(tracker: State<'_, Arc<Tracker>>, tracking: bool) {
 }
 
 #[tauri::command]
+fn set_show_player_stats(tracker: State<'_, Arc<Tracker>>, show: bool) {
+    tracker.set_show_player_stats(show);
+}
+
+#[tauri::command]
 fn set_teams(tracker: State<'_, Arc<Tracker>>, teams: Teams) {
     tracker.set_teams(teams);
 }
@@ -94,6 +99,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_state,
             set_tracking,
+            set_show_player_stats,
             set_teams,
             viewer_info
         ])

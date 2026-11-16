@@ -27,7 +27,7 @@ League of Legends の試合ステータス（ゲーム時間、ドラゴンや�
 2. OBS で「ソース → ブラウザ」を追加し、URL に貼り付けます。幅 1920・高さ 1080 にしてください（オーバーレイはこのサイズで配置しています）。背景は透過されます。
 3. Control Panel の Auto Switch を ON にすると、取得が始まります。
 
-- 左右のチャンピオンアイコンは Data Dragon（`ddragon.leagueoflegends.com`）から読み込むので、配信 PC がインターネットにつながっている必要があります。
+- プレイヤースタッツのチャンピオンとアイテムの画像は Data Dragon（`ddragon.leagueoflegends.com`）から読み込むので、配信 PC がインターネットにつながっている必要があります。
 
 ## セットアップ
 
@@ -44,6 +44,10 @@ yarn tauri dev        # ゲームを起動中の PC で、本物のゲームに�
 ### モックで開発（ゲームなし）
 
 `mock/server.mjs` はシナリオ再生型のモックです。ゲーム時間が進み、時刻に達したイベントだけが `eventdata` に現れます。`playerlist` の各プレイヤーのキル数も、それまでに再生された `ChampionKill` に合わせて増えます。`gamestats` の `mapTerrain` は、2 体目の `DragonKill` が再生されるまで `Default` になります。
+
+`mock/db.json` の `playerlist` は、公式の `liveclientdata_sample.json` と同じ形です（アイテムは公式の `playeritems` の形で、名前と価格は Data Dragon の日本語データから取っています）。各プレイヤーの `items` は最終的なビルドで、スロット 0〜5 のアイテムが時間とともに 1 つずつ増えます。トリンケット（スロット 6）と消費アイテムは最初から持っています。
+
+モックは `db.json`（または `MOCK_SCENARIO` のファイル）が変わると自動で読み直すので、デモデータを編集しても再起動は要りません。
 
 ```sh
 yarn mock                                  # 0:00 から等倍で再生
@@ -66,21 +70,24 @@ yarn mock:record    # -> mock/scenarios/<timestamp>.json
 
 ### devcontainer から使う場合
 
-`.devcontainer/` の docker-compose で、次の 3 つが起動します。
+VS Code で dev container を開くと、開発用コンテナとモック（`mock` サービス）が起動します。コンテナ内の `DEV_LOL_API_URL` は最初からモックを向いているので、起動するだけで動きます。
 
-| サービス | 役割 |
+```sh
+cd /work/app && yarn tauri dev
+```
+
+| 見るもの | URL（ホストのブラウザで開く） |
 |---|---|
-| `rust-devcontainer` | 開発用コンテナ。リポジトリ全体を `/work` にマウントし、ルートをワークスペースとして開く |
-| `mock` | `mock/server.mjs` を `:33000` で起動する。コンテナ内の `DEV_LOL_API_URL` は最初からここを向いている |
-| `https-proxy` | ホストの `https://localhost:2999` を mock に中継する（ゲームの代わりにホスト側から試すため） |
+| アプリの画面（Control Panel） | http://localhost:6080/vnc.html （noVNC。パスワードを聞かれたら `pass`） |
+| オーバーレイ（Viewer） | http://localhost:1420/viewer.html |
 
-- 初回だけ、ホストで `docker network create tennis-court` を実行しておく必要があります。
-- アプリの画面は、noVNC（`http://localhost:6080`、パスワード `pass`）で見られます。
-- 本物のゲームはホスト PC で動くので、コンテナ内の `127.0.0.1:2999` からは届きません。接続先をホストに向けてください。このとき、ホストの 2999 番ポートはゲームが使うため、`https-proxy` は止めておいてください。
+Control Panel で Auto Switch を ON にすると、Viewer にモックのデータが表示されます。
 
-  ```sh
-  DEV_LOL_API_URL=https://host.docker.internal:2999/liveclientdata yarn tauri dev
-  ```
+本物のゲームはホスト PC で動くので、コンテナ内の `127.0.0.1:2999` からは届きません。本物のゲームにつなぐときは、接続先をホストに向けてください。
+
+```sh
+DEV_LOL_API_URL=https://host.docker.internal:2999/liveclientdata yarn tauri dev
+```
 
 ## テスト・チェック
 

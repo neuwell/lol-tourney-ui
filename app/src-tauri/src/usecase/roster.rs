@@ -1,4 +1,4 @@
-//! Each team's players for the overlay's champion columns, from `playerlist`.
+//! Each team's players for the overlay's player stats panel, from `playerlist`.
 
 use serde::Serialize;
 
@@ -18,6 +18,23 @@ pub struct PlayerView {
     pub is_dead: bool,
     /// Seconds until respawn; 0 while alive.
     pub respawn_timer: f64,
+    pub kills: u32,
+    pub deaths: u32,
+    pub assists: u32,
+    pub creep_score: u32,
+    /// The six inventory slots (0-5); `null` for an empty slot.
+    pub items: Vec<Option<ItemView>>,
+    /// Trinket (slot 6): ward, lens, etc. Only one can be held.
+    pub trinket: Option<ItemView>,
+    /// Role Quest slot (2026 role quests): Bot's boots, Support's Control Wards.
+    pub quest_item: Option<ItemView>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct ItemView {
+    pub id: u32,
+    pub count: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -64,7 +81,44 @@ fn position_rank(position: &str) -> usize {
         .unwrap_or(usize::MAX)
 }
 
+const INVENTORY_SLOTS: usize = 6;
+const TRINKET_SLOT: u32 = 6;
+/// Where the game client reports the Role Quest slot. Not documented by Riot;
+/// assumed to be the slot after the trinket until a real game confirms it.
+const QUEST_SLOT: u32 = 7;
+
+struct Inventory {
+    items: Vec<Option<ItemView>>,
+    trinket: Option<ItemView>,
+    quest_item: Option<ItemView>,
+}
+
+fn inventory(p: &Player) -> Inventory {
+    let mut inv = Inventory {
+        items: vec![None; INVENTORY_SLOTS],
+        trinket: None,
+        quest_item: None,
+    };
+    for item in &p.items {
+        let view = Some(ItemView {
+            id: item.item_id,
+            count: item.count,
+        });
+        match item.slot {
+            TRINKET_SLOT => inv.trinket = view,
+            QUEST_SLOT => inv.quest_item = view,
+            slot => {
+                if let Some(s) = inv.items.get_mut(slot as usize) {
+                    *s = view;
+                }
+            }
+        }
+    }
+    inv
+}
+
 fn view(p: &Player) -> PlayerView {
+    let inv = inventory(p);
     PlayerView {
         name: display_name(p),
         champion: p.champion_name.clone(),
@@ -77,6 +131,13 @@ fn view(p: &Player) -> PlayerView {
         } else {
             0.0
         },
+        kills: p.scores.kills,
+        deaths: p.scores.deaths,
+        assists: p.scores.assists,
+        creep_score: p.scores.creep_score,
+        items: inv.items,
+        trinket: inv.trinket,
+        quest_item: inv.quest_item,
     }
 }
 
@@ -144,5 +205,35 @@ mod tests {
         assert_eq!(view(&p).respawn_timer, 0.0);
         p.is_dead = true;
         assert_eq!(view(&p).respawn_timer, 12.0);
+    }
+
+    #[test]
+    fn items_are_split_into_inventory_trinket_and_quest_slot() {
+        use crate::repository::players::Item;
+        let item = |item_id, slot, count| Item {
+            item_id,
+            slot,
+            count,
+        };
+        let mut p = player("A", "ORDER", "BOTTOM", "");
+        p.items = vec![
+            item(3340, 6, 1),
+            item(6672, 0, 1),
+            item(3006, 7, 1),
+            item(9999, 42, 1),
+        ];
+        let v = view(&p);
+        assert_eq!(v.items.len(), 6);
+        assert_eq!(v.items[0], Some(ItemView { id: 6672, count: 1 }));
+        assert_eq!(v.items[1], None);
+        assert_eq!(v.trinket, Some(ItemView { id: 3340, count: 1 }));
+        assert_eq!(v.quest_item, Some(ItemView { id: 3006, count: 1 }));
+    }
+
+    #[test]
+    fn item_count_defaults_to_one() {
+        let item: crate::repository::players::Item =
+            serde_json::from_str(r#"{"itemID":2055,"slot":5}"#).unwrap();
+        assert_eq!(item.count, 1);
     }
 }

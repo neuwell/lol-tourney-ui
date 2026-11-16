@@ -14,21 +14,46 @@
 //
 // A scenario file is { "gamestats": {...}, "eventdata": { "Events": [...] }, "playerlist": [...] },
 // e.g. the output of `yarn mock:record`. Each player's kill count follows the
-// ChampionKill events replayed so far, levels rise with the game time, and a
-// ChampionKill victim stays dead (with a respawn countdown) for a while.
+// ChampionKill events replayed so far (kills, deaths, assists), levels and CS
+// grow with the game time, and a ChampionKill victim stays dead for a while.
+// Each player's `items` (official playeritems shape) is the final build: the
+// inventory items (slots 0-5) appear one by one, consumables and the trinket
+// (slot 6) are there from the start, and the Role Quest slot (7: Bot's boots,
+// Support's Control Wards) fills once the role quest is done (~15:00 here).
 
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 
 const port = Number(process.env.MOCK_PORT ?? 3999);
 const speed = Number(process.env.MOCK_SPEED ?? 1);
 const start = Number(process.env.MOCK_START ?? 0);
 const scenarioPath = process.env.MOCK_SCENARIO ?? new URL("./db.json", import.meta.url);
 
-const scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
-const allEvents = scenario.eventdata?.Events ?? [];
-const players = scenario.playerlist ?? [];
+// The scenario is re-read whenever the file changes, so edits to the demo data
+// show up without restarting (the game clock keeps running).
+let scenario, allEvents, players, loadedMtime;
+const load = () => {
+  const mtime = statSync(scenarioPath).mtimeMs;
+  if (mtime === loadedMtime) return;
+  try {
+    scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
+  } catch (e) {
+    // Keep serving the previous data while the file is half-written or invalid.
+    if (scenario) return console.warn(`scenario not reloaded: ${e.message}`);
+    throw e;
+  }
+  allEvents = scenario.eventdata?.Events ?? [];
+  players = scenario.playerlist ?? [];
+  if (loadedMtime !== undefined) console.log(`scenario reloaded: ${allEvents.length} events`);
+  loadedMtime = mtime;
+};
+load();
 const startedAt = Date.now();
+
+// Role Quest slot as the app assumes it (src-tauri/src/usecase/roster.rs), and
+// a rough time for the quest to be completed.
+const QUEST_SLOT = 7;
+const QUEST_DONE_AT = 900;
 
 const gameTime = () => start + ((Date.now() - startedAt) / 1000) * speed;
 const eventsSoFar = () => {
@@ -56,12 +81,27 @@ const routes = {
       const deathLength = 6 + level * 2.5;
       const lastDeath = kills.filter((e) => e.VictimName === p.riotIdGameName).at(-1);
       const respawnTimer = lastDeath ? lastDeath.EventTime + deathLength - now : 0;
+      const csPerMinute = { JUNGLE: 6, UTILITY: 1.2 }[p.position] ?? 8.5;
+      // One finished item about every 5 minutes after 3:00.
+      const finished = Math.max(0, Math.floor((now - 180) / 300) + 1);
+      const items = (p.items ?? []).filter((item) =>
+        item.slot === QUEST_SLOT
+          ? now >= QUEST_DONE_AT
+          : item.slot === 6 || item.consumable || item.slot < finished,
+      );
       return {
         ...p,
         level,
         isDead: respawnTimer > 0,
         respawnTimer: Math.max(0, respawnTimer),
-        scores: { ...p.scores, kills: kills.filter((e) => e.KillerName === p.riotIdGameName).length },
+        items,
+        scores: {
+          ...p.scores,
+          kills: kills.filter((e) => e.KillerName === p.riotIdGameName).length,
+          deaths: kills.filter((e) => e.VictimName === p.riotIdGameName).length,
+          assists: kills.filter((e) => e.Assisters?.includes(p.riotIdGameName)).length,
+          creepScore: Math.floor((now / 60) * csPerMinute),
+        },
       };
     });
   },
@@ -69,6 +109,7 @@ const routes = {
 
 createServer((req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
+  load();
   const route = routes[path];
   if (!route) {
     res.writeHead(404, { "content-type": "application/json" });

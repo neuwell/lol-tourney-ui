@@ -1,13 +1,13 @@
-/** Shared overlay colours (Tailwind arbitrary values). */
+/** Side colours: sapphire for blue, ruby for red (see css/overlay.css for the theme). */
 export const SIDE = {
-  blue: { accent: "bg-[#3d8bff]", text: "text-[#7fb2ff]", border: "border-[#3d8bff]" },
-  red: { accent: "bg-[#ff4655]", text: "text-[#ff8a94]", border: "border-[#ff4655]" },
+  blue: { accent: "bg-[#6aaeff]", text: "text-[#a9d0ff] arcane-glow-blue", border: "border-[#6aaeff]" },
+  red: { accent: "bg-[#ff6b80]", text: "text-[#ffb0bb] arcane-glow-red", border: "border-[#ff6b80]" },
 } as const;
 
 export type Side = keyof typeof SIDE;
 
-/** Dark translucent panel used by every overlay element. */
-export const PANEL = "bg-[#0b1220]/85 backdrop-blur-sm";
+/** Translucent arcane panel used by every overlay element (css/overlay.css). */
+export const PANEL = "arcane-panel";
 
 // Same element names as gamestats.mapTerrain / NextDrakeStatus.soul / TeamScore.dragons.
 export const DRAGON_ICONS: Record<string, string> = {
