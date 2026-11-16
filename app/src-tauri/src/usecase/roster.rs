@@ -28,9 +28,6 @@ pub struct PlayerView {
     pub trinket: Option<ItemView>,
     /// Role Quest slot (2026 role quests): Bot's boots, Support's Control Wards.
     pub quest_item: Option<ItemView>,
-    /// Total cost of the items held: a stand-in for gold, which the game
-    /// client doesn't expose (unspent gold isn't included).
-    pub item_gold: u32,
     /// Skin number for Data Dragon art (`<champion_key>_<skin_id>.jpg`).
     pub skin_id: u32,
     pub spells: Vec<SpellView>,
@@ -176,7 +173,6 @@ fn view(p: &Player) -> PlayerView {
         items: inv.items,
         trinket: inv.trinket,
         quest_item: inv.quest_item,
-        item_gold: p.items.iter().map(|i| i.price * i.count).sum(),
         skin_id: p.skin_id,
         spells: [
             &p.summoner_spells.summoner_spell_one,
@@ -269,7 +265,6 @@ mod tests {
             item_id,
             slot,
             count,
-            price: 0,
             cooldown: None,
         };
         let mut p = player("A", "ORDER", "BOTTOM", "");
@@ -316,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn item_gold_spells_and_runes_from_the_official_shape() {
+    fn spells_and_runes_from_the_official_shape() {
         let p: Player = serde_json::from_str(
             r#"{
                 "team": "ORDER",
@@ -339,7 +334,6 @@ mod tests {
         )
         .unwrap();
         let v = view(&p);
-        assert_eq!(v.item_gold, 3500 + 150);
         assert_eq!(v.skin_id, 7);
         let keys: Vec<_> = v.spells.iter().map(|s| s.key.as_str()).collect();
         assert_eq!(keys, ["SummonerFlash", "SummonerDot"]);

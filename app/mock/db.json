@@ -83,7 +83,7 @@
         "EventID": 4,
         "EventName": "TurretKilled",
         "EventTime": 80.0,
-        "TurretKilled": "Turret_T2_L_03_A",
+        "TurretKilled": "Turret_TChaos_L2_P3_1000000007_0",
         "KillerName": "Riot Tuxedo",
         "Assisters": [
           "Player 1"
@@ -93,7 +93,7 @@
         "EventID": 5,
         "EventName": "InhibKilled",
         "EventTime": 100.0,
-        "InhibKilled": "Barracks_T2_R1",
+        "InhibKilled": "Inhib_TChaos_L0_P1_1000000004_0",
         "KillerName": "Riot Tuxedo",
         "Assisters": [
           "Player 1"
@@ -123,7 +123,7 @@
         "EventName": "ChampionKill",
         "EventTime": 420.0,
         "VictimName": "Player 7",
-        "KillerName": "Player 2",
+        "KillerName": "SupremeMidLaneWizard",
         "Assisters": []
       },
       {
@@ -150,14 +150,14 @@
         "Stolen": "False",
         "KillerName": "Player 1",
         "Assisters": [
-          "Player 2"
+          "SupremeMidLaneWizard"
         ]
       },
       {
         "EventID": 20,
         "EventName": "ChampionKill",
         "EventTime": 900.0,
-        "VictimName": "Player 2",
+        "VictimName": "SupremeMidLaneWizard",
         "KillerName": "Player 7",
         "Assisters": []
       },
@@ -225,7 +225,7 @@
         "Stolen": "False",
         "KillerName": "Player 1",
         "Assisters": [
-          "Player 2",
+          "SupremeMidLaneWizard",
           "Player 3"
         ]
       },
@@ -233,8 +233,8 @@
         "EventID": 33,
         "EventName": "InhibKilled",
         "EventTime": 1740.0,
-        "InhibKilled": "Barracks_T2_C1",
-        "KillerName": "Player 2",
+        "InhibKilled": "Inhib_TChaos_L1_P1_1000000003_0",
+        "KillerName": "SupremeMidLaneWizard",
         "Assisters": [
           "Player 1"
         ]
@@ -243,7 +243,7 @@
         "EventID": 34,
         "EventName": "InhibKilled",
         "EventTime": 1755.0,
-        "InhibKilled": "Barracks_T1_L1",
+        "InhibKilled": "Inhib_TOrder_L2_P1_1000000001_0",
         "KillerName": "Riot Gene",
         "Assisters": [
           "Player 6"
@@ -253,17 +253,17 @@
         "EventID": 35,
         "EventName": "TurretKilled",
         "EventTime": 1770.0,
-        "TurretKilled": "Turret_T2_C_01_A",
+        "TurretKilled": "Turret_TChaos_L1_P4_1000000006_0",
         "KillerName": "Player 3",
         "Assisters": [
-          "Player 2"
+          "SupremeMidLaneWizard"
         ]
       },
       {
         "EventID": 36,
         "EventName": "TurretKilled",
         "EventTime": 1785.0,
-        "TurretKilled": "Turret_T1_C_02_A",
+        "TurretKilled": "Turret_TOrder_L1_P5_1000000005_0",
         "KillerName": "Player 8",
         "Assisters": [
           "Player 9"
@@ -273,7 +273,7 @@
         "EventID": 37,
         "EventName": "InhibKilled",
         "EventTime": 1800.0,
-        "InhibKilled": "Barracks_T1_R1",
+        "InhibKilled": "Inhib_TOrder_L0_P1_1000000002_0",
         "KillerName": "Player 8",
         "Assisters": [
           "Player 9"
@@ -309,7 +309,7 @@
         "Stolen": "False",
         "KillerName": "Player 1",
         "Assisters": [
-          "Player 2",
+          "SupremeMidLaneWizard",
           "Riot Tuxedo"
         ]
       },
@@ -727,8 +727,8 @@
       "position": "MIDDLE",
       "rawChampionName": "game_character_displayname_Ahri",
       "respawnTimer": 0.0,
-      "riotId": "Player 2#JP1",
-      "riotIdGameName": "Player 2",
+      "riotId": "SupremeMidLaneWizard#JP1",
+      "riotIdGameName": "SupremeMidLaneWizard",
       "riotIdTagLine": "JP1",
       "runes": {
         "keystone": {
@@ -758,7 +758,7 @@
         "wardScore": 0.0
       },
       "skinID": 2,
-      "summonerName": "Player 2#JP1",
+      "summonerName": "SupremeMidLaneWizard#JP1",
       "summonerSpells": {
         "summonerSpellOne": {
           "displayName": "フラッシュ",

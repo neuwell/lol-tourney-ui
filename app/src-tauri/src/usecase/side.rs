@@ -12,6 +12,15 @@ pub enum TeamSide {
     Red,
 }
 
+impl TeamSide {
+    pub fn opponent(self) -> Self {
+        match self {
+            TeamSide::Blue => TeamSide::Red,
+            TeamSide::Red => TeamSide::Blue,
+        }
+    }
+}
+
 pub fn side_of_team(team: &str) -> Option<TeamSide> {
     match team {
         "ORDER" => Some(TeamSide::Blue),

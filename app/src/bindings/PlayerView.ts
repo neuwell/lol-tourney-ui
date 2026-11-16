@@ -32,11 +32,6 @@ trinket: ItemView | null,
  */
 quest_item: ItemView | null, 
 /**
- * Total cost of the items held: a stand-in for gold, which the game
- * client doesn't expose (unspent gold isn't included).
- */
-item_gold: number, 
-/**
  * Skin number for Data Dragon art (`<champion_key>_<skin_id>.jpg`).
  */
 skin_id: number, spells: Array<SpellView>, 

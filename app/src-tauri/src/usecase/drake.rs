@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use super::dragons::{DragonTake, Dragons};
+use super::dragons::{DragonTake, Dragons, ManualDragon, DRAGONS_BEFORE_TRANSFORM};
 use super::side::TeamSide;
 
 const FIRST_DRAGON_SPAWN_TIME: f64 = 300.0;
@@ -21,7 +21,9 @@ pub struct NextDrakeStatus {
 }
 
 /// The rift transforms after the second dragon, and `gamestats.mapTerrain`
-/// switches from `Default` to the soul element.
+/// should switch from `Default` to the soul element. It didn't in a 2026-11
+/// replay (still `Default` at 40:00 on a Hextech rift), so the dragons read
+/// from the announcement banner come next (see [`rift_element`]).
 pub fn soul_from_terrain(map_terrain: &str) -> Option<String> {
     match map_terrain {
         "" | "Default" => None,
@@ -29,7 +31,22 @@ pub fn soul_from_terrain(map_terrain: &str) -> Option<String> {
     }
 }
 
-pub fn next_status(dragons: &Dragons, map_terrain: &str) -> NextDrakeStatus {
+/// The rift's element: `mapTerrain` when it says, else the element of the
+/// third or a later elemental dragon taken (every dragon after the second is
+/// the rift's element), when the banner gave it.
+pub fn rift_element(map_terrain: &str, manual: &[ManualDragon]) -> Option<String> {
+    if let Some(element) = soul_from_terrain(map_terrain) {
+        return Some(element);
+    }
+    let mut manual: Vec<&ManualDragon> = manual.iter().collect();
+    manual.sort_by(|a, b| a.time.total_cmp(&b.time));
+    manual
+        .iter()
+        .skip(DRAGONS_BEFORE_TRANSFORM)
+        .find_map(|m| m.element.clone().filter(|e| e != "Elder"))
+}
+
+pub fn next_status(dragons: &Dragons, rift_element: Option<String>) -> NextDrakeStatus {
     let last_taken = dragons.takes.last().cloned();
     let respawn_time = match &last_taken {
         Some(take) => take.time + DRAGON_RESPAWN_TIME,
@@ -37,7 +54,7 @@ pub fn next_status(dragons: &Dragons, map_terrain: &str) -> NextDrakeStatus {
     };
 
     NextDrakeStatus {
-        soul: soul_from_terrain(map_terrain),
+        soul: rift_element,
         soul_owner: dragons.soul_owner,
         last_taken,
         respawn_time,
@@ -66,22 +83,49 @@ mod tests {
 
     #[test]
     fn first_dragon_spawns_at_5_minutes() {
-        assert_eq!(next_status(&dragons(&[]), "Default").respawn_time, 300.0);
+        assert_eq!(next_status(&dragons(&[]), None).respawn_time, 300.0);
     }
 
     #[test]
     fn respawns_5_minutes_after_last_take() {
-        let status = next_status(&dragons(&[350.0, 900.0]), "Default");
+        let status = next_status(&dragons(&[350.0, 900.0]), None);
         assert_eq!(status.respawn_time, 1200.0);
         assert_eq!(status.last_taken.map(|t| t.time), Some(900.0));
     }
 
     #[test]
-    fn soul_comes_from_the_map_terrain() {
-        assert_eq!(next_status(&dragons(&[]), "Default").soul, None);
+    fn rift_element_from_the_terrain_or_the_banners() {
+        let take = |time: f64, element: Option<&str>| ManualDragon {
+            side: TeamSide::Blue,
+            time,
+            element: element.map(str::to_string),
+        };
+        // The terrain wins when it says.
+        assert_eq!(rift_element("Infernal", &[]).as_deref(), Some("Infernal"));
+        assert_eq!(rift_element("Default", &[]), None);
+        // Two dragons: the rift's element isn't known from them.
+        let two = [take(300.0, Some("Ocean")), take(900.0, Some("Cloud"))];
+        assert_eq!(rift_element("Default", &two), None);
+        // The third (taken first in the list, sorted by time) is the rift's.
+        let three = [
+            take(1500.0, Some("Hextech")),
+            take(300.0, Some("Ocean")),
+            take(900.0, Some("Cloud")),
+        ];
+        assert_eq!(rift_element("Default", &three).as_deref(), Some("Hextech"));
+        // A third entered by hand (no element) doesn't tell; a later banner does.
+        let later = [
+            take(300.0, None),
+            take(900.0, None),
+            take(1500.0, None),
+            take(1900.0, Some("Hextech")),
+        ];
+        assert_eq!(rift_element("Default", &later).as_deref(), Some("Hextech"));
         assert_eq!(
-            next_status(&dragons(&[]), "Infernal").soul.as_deref(),
-            Some("Infernal")
+            next_status(&dragons(&[]), Some("Hextech".into()))
+                .soul
+                .as_deref(),
+            Some("Hextech")
         );
     }
 }

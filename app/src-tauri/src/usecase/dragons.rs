@@ -15,7 +15,7 @@ use crate::repository::{game_events::GameEvent, players::Player};
 const SOUL_DRAGONS: usize = 4;
 /// Dragons before the rift transforms (on the second dragon) can't be told
 /// apart without events.
-const DRAGONS_BEFORE_TRANSFORM: usize = 2;
+pub(crate) const DRAGONS_BEFORE_TRANSFORM: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]

@@ -46,36 +46,64 @@ impl Bases {
     }
 }
 
-/// `T1` structures belong to blue (ORDER), `T2` to red (CHAOS).
-fn owner(name: &str) -> Option<TeamSide> {
-    if name.contains("_T1_") {
+// Structure names come in two shapes:
+// - the game today (seen in a 2026-11 replay): `Turret_TChaos_L2_P3_2521511112_0`,
+//   `Inhib_TOrder_L1_P1_2786523670_0`. `TOrder` blue, `TChaos` red; lanes `L2`
+//   top, `L1` mid, `L0` bot; positions `P3` outer, `P2` inner, `P1` inhibitor
+//   turret / the inhibitor, `P4` and `P5` (mid) the nexus turrets.
+// - older docs and samples: `Turret_T2_L_03_A`, `Barracks_T1_L1`. `T1` blue,
+//   `T2` red; lanes `L` top, `C` mid, `R` bot; `C_01` / `C_02` the nexus turrets.
+
+/// The team a structure belongs to.
+pub(crate) fn owner(name: &str) -> Option<TeamSide> {
+    if name.contains("_TOrder_") || name.contains("_T1_") {
         Some(TeamSide::Blue)
-    } else if name.contains("_T2_") {
+    } else if name.contains("_TChaos_") || name.contains("_T2_") {
         Some(TeamSide::Red)
     } else {
         None
     }
 }
 
-/// `Barracks_T1_L1` -> (blue, 0): lanes L (top), C (mid), R (bot).
+/// Lane (0 top, 1 mid, 2 bot) and position number of a current-shape name.
+fn lane_and_position(name: &str) -> Option<(usize, u32)> {
+    let parts: Vec<&str> = name.split('_').collect();
+    parts.windows(2).find_map(|w| {
+        let lane = match w[0] {
+            "L2" => 0,
+            "L1" => 1,
+            "L0" => 2,
+            _ => return None,
+        };
+        let position = w[1].strip_prefix('P')?.parse().ok()?;
+        Some((lane, position))
+    })
+}
+
+/// (owner, lane: 0 top / 1 mid / 2 bot).
 fn inhibitor(name: &str) -> Option<(TeamSide, usize)> {
-    let lane = match name.rsplit('_').next()? {
-        "L1" => 0,
-        "C1" => 1,
-        "R1" => 2,
-        _ => return None,
+    let lane = if name.starts_with("Inhib_") {
+        lane_and_position(name)?.0
+    } else {
+        match name.rsplit('_').next()? {
+            "L1" => 0,
+            "C1" => 1,
+            "R1" => 2,
+            _ => return None,
+        }
     };
     Some((owner(name)?, lane))
 }
 
-/// `Turret_T1_C_01_A` / `Turret_T1_C_02_A` are the nexus turrets.
+/// (owner, which of the two nexus turrets).
 fn nexus_turret(name: &str) -> Option<(TeamSide, usize)> {
-    let index = if name.contains("_C_01_") {
-        0
-    } else if name.contains("_C_02_") {
-        1
-    } else {
-        return None;
+    let index = match lane_and_position(name) {
+        Some((1, 4)) => 0,
+        Some((1, 5)) => 1,
+        Some(_) => return None,
+        None if name.contains("_C_01_") => 0,
+        None if name.contains("_C_02_") => 1,
+        None => return None,
     };
     Some((owner(name)?, index))
 }
@@ -177,5 +205,47 @@ mod tests {
             compute(&events, 1450.0).blue.inhibitors[0].respawn_time,
             Some(1700.0)
         );
+    }
+
+    #[test]
+    fn reads_the_current_structure_names() {
+        // Names from a 2026-11 replay.
+        assert_eq!(
+            inhibitor("Inhib_TChaos_L1_P1_1931666598_0"),
+            Some((TeamSide::Red, 1))
+        );
+        assert_eq!(
+            inhibitor("Inhib_TOrder_L2_P1_2351107073_0"),
+            Some((TeamSide::Blue, 0))
+        );
+        assert_eq!(
+            inhibitor("Inhib_TOrder_L0_P1_2351107073_0"),
+            Some((TeamSide::Blue, 2))
+        );
+        assert_eq!(
+            nexus_turret("Turret_TChaos_L1_P4_392430785_0"),
+            Some((TeamSide::Red, 0))
+        );
+        assert_eq!(
+            nexus_turret("Turret_TOrder_L1_P5_3625540808_0"),
+            Some((TeamSide::Blue, 1))
+        );
+        // Outer, inner and inhibitor turrets aren't nexus turrets.
+        assert_eq!(nexus_turret("Turret_TChaos_L1_P3_2254202041_0"), None);
+        assert_eq!(nexus_turret("Turret_TChaos_L1_P1_2220646803_0"), None);
+        assert_eq!(nexus_turret("Turret_TChaos_L2_P3_2521511112_0"), None);
+    }
+
+    #[test]
+    fn current_names_drive_the_base_panel() {
+        let events = [
+            inhib(2005.0, "Inhib_TChaos_L1_P1_1931666598_0"),
+            turret(2158.0, "Turret_TChaos_L1_P4_392430785_0"),
+        ];
+        let b = compute(&events, 2200.0);
+        assert!(b.red.inhibitors[1].destroyed);
+        assert_eq!(b.red.inhibitors[1].respawn_time, Some(2305.0));
+        assert!(b.red.nexus_turrets[0].destroyed);
+        assert!(!b.blue.inhibitors[1].destroyed);
     }
 }

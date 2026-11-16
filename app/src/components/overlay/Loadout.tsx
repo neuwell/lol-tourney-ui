@@ -89,7 +89,7 @@ const ItemIcon: React.FC<{ item: ItemView | null; version: string; className: st
     {item && <CooldownVeil cooldown={item.cooldown} />}
     {item && (item.count > 1 || WARD_ITEMS.includes(item.id)) && (
       // A plain number in the corner (stack size; for Control Wards, always shown).
-      <span className="absolute -bottom-0.5 right-0 text-[11px] leading-none font-bold text-white tabular-nums [paint-order:stroke] [-webkit-text-stroke:2px_rgb(var(--overlay-bg-rgb))]">
+      <span className="absolute -bottom-0.5 right-0 text-[11px] leading-none font-bold text-white arcane-num [paint-order:stroke] [-webkit-text-stroke:2px_rgb(var(--overlay-bg-rgb))]">
         {item.count}
       </span>
     )}

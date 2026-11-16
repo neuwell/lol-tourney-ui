@@ -11,8 +11,8 @@
     --arcane-gold-faint: rgba(217, 189, 130, 0.16);
     /* Base colour as "r g b", set from the Control Panel's colour picker (Viewer.tsx). */
     --overlay-bg-rgb: 28 29 34;
-    --arcane-sapphire: #6aaeff;
-    --arcane-ruby: #ff6b80;
+    --arcane-sapphire: #4f97f0;
+    --arcane-ruby: #ec5068;
   }
 
   /* Flat translucent panel with a gold hairline. */
@@ -56,14 +56,18 @@
     opacity: 0.8;
   }
 
+  /* Fonts come from Google Fonts (viewer.html): Cinzel for titles, Noto Sans JP
+     for text (player names may be Japanese), Roboto Mono for every number so
+     digits keep one width and ticking values don't jitter. */
   .arcane-title {
-    font-family: "Cinzel", "Times New Roman", serif;
+    font-family: "Cinzel", "Noto Sans JP", serif;
     letter-spacing: 0.08em;
   }
   .arcane-num {
-    font-family: "Cinzel", "Times New Roman", serif;
+    font-family: "Roboto Mono", ui-monospace, monospace;
     font-variant-numeric: lining-nums tabular-nums;
   }
+
   .arcane-gold {
     color: var(--arcane-gold);
   }

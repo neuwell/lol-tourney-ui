@@ -102,9 +102,9 @@ pub struct Item {
     /// Stack size (e.g. up to 2 Control Wards).
     #[serde(default = "one")]
     pub count: u32,
-    /// Item cost in gold (0 for trinkets).
-    #[serde(default)]
-    pub price: u32,
+    // `price` isn't read: it is only the last recipe step's cost (Black Cleaver
+    // 225, not 3000; Data Dragon's `gold.base`). The overlay takes item values
+    // from Data Dragon's `gold.total` instead.
     /// Active item cooldown. Not part of the game client API; see `Named::cooldown`.
     #[serde(default)]
     pub cooldown: Option<Cooldown>,

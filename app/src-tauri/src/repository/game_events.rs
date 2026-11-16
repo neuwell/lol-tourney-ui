@@ -13,13 +13,15 @@ pub struct GameEvent {
     pub event_time: f64,
     #[serde(rename = "killerName", alias = "KillerName", default)]
     pub killer_name: Option<String>,
-    /// e.g. `Turret_T2_L_03_A`: `T1` is a blue (ORDER) turret, `T2` a red (CHAOS) one.
+    /// e.g. `Turret_TChaos_L2_P3_2521511112_0` (`TOrder` blue, `TChaos` red;
+    /// older shape `Turret_T2_L_03_A`). See `usecase/base.rs`.
     #[serde(rename = "turretKilled", alias = "TurretKilled", default)]
     pub turret_killed: Option<String>,
     /// `Fire`, `Water`, `Earth`, `Air`, `Hextech`, `Chemtech` or `Elder`.
     #[serde(rename = "dragonType", alias = "DragonType", default)]
     pub dragon_type: Option<String>,
-    /// e.g. `Barracks_T1_L1`: `T1` blue / `T2` red, `L1` top / `C1` mid / `R1` bot.
+    /// e.g. `Inhib_TOrder_L1_P1_2786523670_0` (older shape `Barracks_T1_L1`).
+    /// See `usecase/base.rs`.
     #[serde(rename = "inhibKilled", alias = "InhibKilled", default)]
     pub inhib_killed: Option<String>,
 }

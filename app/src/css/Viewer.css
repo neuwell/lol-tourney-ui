@@ -6,3 +6,8 @@ html,
 body {
   background: transparent;
 }
+
+/* Google Fonts, loaded in viewer.html. */
+body {
+  font-family: "Noto Sans JP", sans-serif;
+}
