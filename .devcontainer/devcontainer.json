@@ -55,7 +55,9 @@
         // (未設定なら空になり、ボリューム内の gh auth login の認証が使われる)
         "GH_TOKEN": "${localEnv:GH_TOKEN}"
     },
-    "postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.claude && claude --version",
+    // The container runs as root (no sudo, no vscode user), so no chown is needed.
+    // A failing postCreateCommand would also skip postStartCommand below.
+    "postCreateCommand": "claude --version",
     // コンテナ内では SSH 鍵が無いので、github.com への git push/fetch は HTTPS + gh の認証で行う
     "postStartCommand": "git config --global --unset-all credential.https://github.com.helper; git config --global --add credential.https://github.com.helper '' && git config --global --add credential.https://github.com.helper '!gh auth git-credential' && git config --global url.https://github.com/.insteadOf git@github.com:"
 }
