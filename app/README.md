@@ -66,6 +66,8 @@ yarn tauri dev        # ゲームを起動中の PC で、本物のゲームに�
 
 モックは `db.json`（または `MOCK_SCENARIO` のファイル）が変わると自動で読み直すので、デモデータを編集しても再起動は要りません。
 
+`yarn mock:time` などは、`MOCK_URL` があればそこへ、なければ `DEV_LOL_API_URL` の向き先（devcontainer では compose の `mock`）へ、どちらもなければ `http://localhost:3999` へ送ります。時間を 30 秒以上巻き戻すと、アプリは新しい試合が始まったとみなして、手動で入力したドラゴンの記録を消します。
+
 クールダウンは本物の API にはありません。表示を試すため、モックではサモナースペルやアイテムに `cooldownDemo: { total, period, offset }` を書くと、`period` 秒ごとに使ったものとして `cooldown: { remaining, total }` を返します（`db.json` では両チームの TOP のフラッシュに設定済み）。
 
 ```sh
@@ -73,6 +75,12 @@ yarn mock                                  # 0:00 から等倍で再生
 MOCK_START=1450 MOCK_SPEED=10 yarn mock    # 24:10 から 10 倍速で再生
 MOCK_SCENARIO=mock/scenarios/xxx.json yarn mock
 MOCK_HIDE_EPIC_EVENTS=1 yarn mock          # 実際の試合と同じく、ドラゴン・バロン・ヘラルドのイベントを流さない（手動入力の確認用）
+
+# 動いているモックの時間を変える（再起動不要）
+yarn mock:time 25:00                       # 25:00 に移動（秒数 1500 でも可）
+yarn mock:reset                            # 開始時刻（MOCK_START）に戻す
+yarn mock:speed 10                         # 10 倍速（0 で一時停止、1 で等倍）
+yarn mock:status                           # 今のゲーム時間と速さ
 
 # 別のターミナルで、アプリの接続先をモックに切り替えて起動
 DEV_LOL_API_URL=http://localhost:3999/liveclientdata yarn tauri dev

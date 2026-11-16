@@ -10,6 +10,12 @@
 //   MOCK_SCENARIO=mock/scenarios/foo.json yarn mock
 //   MOCK_HIDE_EPIC_EVENTS=1 yarn mock           # like the real client: no Dragon/Baron/Herald kills
 //
+// The clock can be changed while it runs (see mock/ctl.mjs, `yarn mock:time`):
+//   GET /mock                 status: { gameTime, speed, start }
+//   GET /mock/time?t=25:00    jump to a game time (seconds or m:ss)
+//   GET /mock/reset           back to the start time
+//   GET /mock/speed?x=10      speed multiplier (0 pauses)
+//
 // Then run the app against it:
 //   DEV_LOL_API_URL=http://localhost:3999/liveclientdata yarn tauri dev
 //
@@ -31,7 +37,6 @@ import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
 
 const port = Number(process.env.MOCK_PORT ?? 3999);
-const speed = Number(process.env.MOCK_SPEED ?? 1);
 const start = Number(process.env.MOCK_START ?? 0);
 const scenarioPath = process.env.MOCK_SCENARIO ?? new URL("./db.json", import.meta.url);
 
@@ -54,7 +59,9 @@ const load = () => {
   loadedMtime = mtime;
 };
 load();
-const startedAt = Date.now();
+// The clock: game time `base` at wall time `anchor`, running at `speed`.
+const clock = { base: start, anchor: Date.now(), speed: Number(process.env.MOCK_SPEED ?? 1) };
+const setClock = (time, speed = clock.speed) => Object.assign(clock, { base: Math.max(0, time), anchor: Date.now(), speed });
 
 // The real game client didn't send these when tested; hide them to try the
 // Control Panel's manual dragon entry. (The rift still transforms on the
@@ -75,7 +82,37 @@ const withDemoCooldown = (obj, now) => {
 const QUEST_SLOT = 7;
 const QUEST_DONE_AT = 900;
 
-const gameTime = () => start + ((Date.now() - startedAt) / 1000) * speed;
+const gameTime = () => clock.base + ((Date.now() - clock.anchor) / 1000) * clock.speed;
+
+/** "1500", "25:00" or "1:02:03" -> seconds; NaN if malformed. */
+const parseTime = (s) => {
+  if (s == null || s === "") return NaN;
+  const parts = String(s).split(":").map(Number);
+  return parts.some((n) => !Number.isFinite(n) || n < 0) ? NaN : parts.reduce((acc, n) => acc * 60 + n, 0);
+};
+
+const status = () => ({ gameTime: gameTime(), speed: clock.speed, start });
+
+// Clock controls; each returns the new status, or an error message.
+const controls = {
+  "/mock": () => status(),
+  "/mock/time": (q) => {
+    const t = parseTime(q.get("t"));
+    if (Number.isNaN(t)) return { error: "t must be seconds or m:ss, e.g. ?t=1500 or ?t=25:00" };
+    setClock(t);
+    return status();
+  },
+  "/mock/reset": () => {
+    setClock(start);
+    return status();
+  },
+  "/mock/speed": (q) => {
+    const x = Number(q.get("x"));
+    if (!Number.isFinite(x) || x < 0) return { error: "x must be a number >= 0, e.g. ?x=10 (0 pauses)" };
+    setClock(gameTime(), x);
+    return status();
+  },
+};
 const eventsSoFar = () => {
   const now = gameTime();
   return allEvents.filter((e) => e.EventTime <= now);
@@ -135,7 +172,16 @@ const routes = {
 };
 
 createServer((req, res) => {
-  const path = new URL(req.url, "http://localhost").pathname;
+  const url = new URL(req.url, "http://localhost");
+  const path = url.pathname.replace(/\/$/, "") || "/";
+  const control = controls[path];
+  if (control) {
+    const result = control(url.searchParams);
+    if (!result.error && path !== "/mock") console.log(`clock: ${result.gameTime.toFixed(0)}s at ${result.speed}x`);
+    res.writeHead(result.error ? 400 : 200, { "content-type": "application/json" });
+    res.end(JSON.stringify(result));
+    return;
+  }
   load();
   const route = routes[path];
   if (!route) {
@@ -147,6 +193,7 @@ createServer((req, res) => {
   res.end(JSON.stringify(route()));
 }).listen(port, () => {
   console.log(`mock game client: http://localhost:${port}/liveclientdata`);
-  console.log(`scenario: ${scenarioPath}  start: ${start}s  speed: ${speed}x  events: ${allEvents.length}`);
+  console.log(`scenario: ${scenarioPath}  start: ${start}s  speed: ${clock.speed}x  events: ${allEvents.length}`);
+  console.log(`clock controls: http://localhost:${port}/mock (time?t=25:00, reset, speed?x=10)`);
   if (hideEpicEvents) console.log("Dragon/Baron/Herald kill events hidden (MOCK_HIDE_EPIC_EVENTS)");
 });
