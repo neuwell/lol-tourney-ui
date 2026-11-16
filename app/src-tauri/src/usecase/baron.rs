@@ -2,6 +2,11 @@ use serde::Serialize;
 
 use super::barons::Barons;
 
+/// Voidgrubs spawn at 8:00.
+const GRUB_SPAWN_TIME: f64 = 480.0;
+/// The Rift Herald spawns at 15:00 and leaves at 19:45 if nobody takes it.
+const HERALD_SPAWN_TIME: f64 = 900.0;
+const HERALD_DESPAWN_TIME: f64 = 1185.0;
 // Patch 26.1: Atakhan removed, Baron back to 20:00 (was 25:00).
 const FIRST_BARON_SPAWN_TIME: f64 = 1200.0;
 const BARON_RESPAWN_TIME: f64 = 300.0;
@@ -22,19 +27,28 @@ impl NextBaronStatus {
     }
 }
 
-/// The next top-side objective (Grub / Herald / Baron) for the given game time.
-pub fn next_status(game_time: f64, barons: &Barons) -> NextBaronStatus {
-    match game_time {
-        t if (0.0..360.0).contains(&t) => NextBaronStatus::new("Grub", 330.0),
-        t if (360.0..900.0).contains(&t) => NextBaronStatus::new("Herald", 900.0),
-        _ => {
-            let respawn_time = match barons.takes.last() {
-                Some(take) => take.time + BARON_RESPAWN_TIME,
-                None => FIRST_BARON_SPAWN_TIME,
-            };
-            NextBaronStatus::new("Baron", respawn_time)
-        }
+/// What has been taken on the top side so far (from the announcement banner;
+/// both stay false while OCR is off, and the timer then goes by the clock).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TopSideTaken {
+    pub grubs: bool,
+    pub herald: bool,
+}
+
+/// The next top-side objective: voidgrubs until they are taken (or the Herald
+/// spawns), then the Herald until it is taken (or leaves at 19:45), then Baron.
+pub fn next_status(game_time: f64, barons: &Barons, taken: TopSideTaken) -> NextBaronStatus {
+    if !taken.grubs && game_time < HERALD_SPAWN_TIME {
+        return NextBaronStatus::new("Grub", GRUB_SPAWN_TIME);
     }
+    if !taken.herald && game_time < HERALD_DESPAWN_TIME {
+        return NextBaronStatus::new("Herald", HERALD_SPAWN_TIME);
+    }
+    let respawn_time = match barons.takes.last() {
+        Some(take) => take.time + BARON_RESPAWN_TIME,
+        None => FIRST_BARON_SPAWN_TIME,
+    };
+    NextBaronStatus::new("Baron", respawn_time)
 }
 
 #[cfg(test)]
@@ -44,8 +58,8 @@ mod tests {
     use crate::usecase::dragons::DragonSource;
     use crate::usecase::side::TeamSide;
 
-    fn status(game_time: f64, takes: &[f64]) -> (String, f64) {
-        let barons = Barons {
+    fn barons(takes: &[f64]) -> Barons {
+        Barons {
             takes: takes
                 .iter()
                 .map(|&time| BaronTake {
@@ -54,27 +68,45 @@ mod tests {
                 })
                 .collect(),
             source: DragonSource::Manual,
-        };
-        let s = next_status(game_time, &barons);
+        }
+    }
+
+    fn status(game_time: f64, takes: &[f64], taken: TopSideTaken) -> (String, f64) {
+        let s = next_status(game_time, &barons(takes), taken);
         (s.name, s.respawn_time)
     }
 
+    const NOTHING: TopSideTaken = TopSideTaken {
+        grubs: false,
+        herald: false,
+    };
+
     #[test]
-    fn early_game_objectives_by_time() {
-        assert_eq!(status(0.0, &[]), ("Grub".into(), 330.0));
-        assert_eq!(status(359.9, &[]), ("Grub".into(), 330.0));
-        assert_eq!(status(360.0, &[]), ("Herald".into(), 900.0));
+    fn by_the_clock_without_announcements() {
+        // Grubs (8:00) until the Herald spawns, the Herald (15:00) until it leaves at 19:45, then Baron (20:00).
+        assert_eq!(status(0.0, &[], NOTHING), ("Grub".into(), 480.0));
+        assert_eq!(status(899.0, &[], NOTHING), ("Grub".into(), 480.0));
+        assert_eq!(status(900.0, &[], NOTHING), ("Herald".into(), 900.0));
+        assert_eq!(status(1184.0, &[], NOTHING), ("Herald".into(), 900.0));
+        assert_eq!(status(1185.0, &[], NOTHING), ("Baron".into(), 1200.0));
     }
 
     #[test]
-    fn baron_follows_herald_at_20_minutes() {
-        // No Atakhan since patch 26.1: Baron is next right after Herald spawns.
-        assert_eq!(status(900.0, &[]), ("Baron".into(), 1200.0));
-        assert_eq!(status(1199.0, &[]), ("Baron".into(), 1200.0));
+    fn moves_on_as_soon_as_an_objective_is_taken() {
+        let grubs = TopSideTaken {
+            grubs: true,
+            herald: false,
+        };
+        assert_eq!(status(560.0, &[], grubs), ("Herald".into(), 900.0));
+        let both = TopSideTaken {
+            grubs: true,
+            herald: true,
+        };
+        assert_eq!(status(960.0, &[], both), ("Baron".into(), 1200.0));
     }
 
     #[test]
     fn baron_respawns_5_minutes_after_last_kill() {
-        assert_eq!(status(1800.0, &[1550.0]), ("Baron".into(), 1850.0));
+        assert_eq!(status(1800.0, &[1550.0], NOTHING), ("Baron".into(), 1850.0));
     }
 }

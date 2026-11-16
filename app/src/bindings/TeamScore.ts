@@ -18,6 +18,10 @@ grubs: number | null,
  */
 barons: number | null, 
 /**
+ * Rift Heralds taken (from the announcement banner).
+ */
+heralds: number | null, 
+/**
  * Element of each dragon taken, oldest first (`Infernal`, `Ocean`,
  * `Mountain`, `Cloud`, `Hextech`, `Chemtech`, `Elder`). Not available yet (OCR).
  */

@@ -1,7 +1,7 @@
 name: 'publish'
 
 # Release builds run when a version tag is pushed (or manually from the Actions tab):
-#   git tag app-v0.5.0 && git push origin app-v0.5.0
+#   git tag app-v0.7.0 && git push origin app-v0.7.0
 # The builds are attached to a draft GitHub release; publish it after checking.
 on:
   push:

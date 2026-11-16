@@ -13,9 +13,11 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
+use crate::ocr::{Announcement, Language, Objective, OcrStatus};
 use crate::repository::{game_events::GameEvent, LiveClient};
 use crate::usecase::barons::{self, BaronTake};
 use crate::usecase::buffs;
+use crate::usecase::camps::{self, CampTake};
 use crate::usecase::dragons::{self, ManualDragon};
 use crate::usecase::side::TeamSide;
 use crate::usecase::{baron, base, drake, roster, scoreboard};
@@ -37,6 +39,8 @@ pub struct ViewState {
     pub show_player_stats: bool,
     /// Base colour of the overlay's panels (`#rrggbb`), picked in the Control Panel.
     pub overlay_background: String,
+    /// Reading the announcement banner (OCR): settings and what it last saw.
+    pub ocr: OcrStatus,
 }
 
 /// Deep dark grey.
@@ -87,6 +91,11 @@ pub struct Tracker {
     manual_dragons: std::sync::Mutex<Vec<ManualDragon>>,
     /// Baron takes entered in the Control Panel (used when no BaronKill events arrive).
     manual_barons: std::sync::Mutex<Vec<BaronTake>>,
+    /// Voidgrub and Rift Herald takes read from the announcement banner.
+    grubs: std::sync::Mutex<Vec<CampTake>>,
+    heralds: std::sync::Mutex<Vec<CampTake>>,
+    /// The last announcement recorded from the banner, so it can be undone.
+    last_recorded: std::sync::Mutex<Option<(Objective, f64)>>,
 }
 
 /// A game clock this far behind the last one means a new game has started.
@@ -98,9 +107,16 @@ impl Tracker {
             client,
             manual_dragons: Default::default(),
             manual_barons: Default::default(),
+            grubs: Default::default(),
+            heralds: Default::default(),
+            last_recorded: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
                 overlay_background: DEFAULT_OVERLAY_BACKGROUND.to_string(),
+                ocr: OcrStatus {
+                    state: "off".to_string(),
+                    ..OcrStatus::default()
+                },
                 ..ViewState::default()
             }),
         }
@@ -153,11 +169,108 @@ impl Tracker {
             .as_ref()
             .map(|g| g.game_time)
             .ok_or("no game in progress")?;
-        self.manual_dragons
-            .lock()
-            .unwrap()
-            .push(ManualDragon { side, time });
+        self.manual_dragons.lock().unwrap().push(ManualDragon {
+            side,
+            time,
+            element: None,
+        });
         Ok(())
+    }
+
+    pub fn set_ocr_enabled(&self, enabled: bool) {
+        self.tx.send_if_modified(|s| {
+            let changed = s.ocr.enabled != enabled;
+            s.ocr.enabled = enabled;
+            if !enabled {
+                s.ocr.state = "off".to_string();
+                s.ocr.error = None;
+            }
+            changed
+        });
+    }
+
+    pub fn set_ocr_language(&self, language: Language) {
+        self.tx.send_if_modified(|s| {
+            let changed = s.ocr.language != language;
+            s.ocr.language = language;
+            changed
+        });
+    }
+
+    /// Progress from the OCR thread: its state, and the text it last read.
+    pub fn set_ocr_state(&self, state: &str, error: Option<String>, last_text: Option<String>) {
+        self.tx.send_if_modified(|s| {
+            let last_text = last_text.or_else(|| s.ocr.last_text.clone());
+            let changed =
+                s.ocr.state != state || s.ocr.error != error || s.ocr.last_text != last_text;
+            s.ocr.state = state.to_string();
+            s.ocr.error = error;
+            s.ocr.last_text = last_text;
+            changed
+        });
+    }
+
+    /// Records an objective read from the announcement banner at the current
+    /// game time, through the same paths as the Control Panel's buttons.
+    pub fn record_announcement(&self, announcement: &Announcement) -> Result<(), String> {
+        let time = self.current_game_time()?;
+        let side = announcement.side;
+        match &announcement.objective {
+            Objective::Dragon(element) => self.manual_dragons.lock().unwrap().push(ManualDragon {
+                side,
+                time,
+                element: Some(element.clone()),
+            }),
+            Objective::Elder => self.manual_dragons.lock().unwrap().push(ManualDragon {
+                side,
+                time,
+                element: Some("Elder".to_string()),
+            }),
+            Objective::Baron => self
+                .manual_barons
+                .lock()
+                .unwrap()
+                .push(BaronTake { side, time }),
+            Objective::Voidgrubs => self.grubs.lock().unwrap().push(CampTake { side, time }),
+            Objective::RiftHerald => self.heralds.lock().unwrap().push(CampTake { side, time }),
+        }
+        *self.last_recorded.lock().unwrap() = Some((announcement.objective.clone(), time));
+        self.tx
+            .send_modify(|s| s.ocr.last_announcement = Some(announcement.clone()));
+        Ok(())
+    }
+
+    /// Takes back the last announcement recorded from the banner (a misread).
+    pub fn undo_last_announcement(&self) {
+        let Some((objective, time)) = self.last_recorded.lock().unwrap().take() else {
+            return;
+        };
+        let remove_at = |times: Vec<f64>| times.iter().rposition(|t| *t == time);
+        match objective {
+            Objective::Dragon(_) | Objective::Elder => {
+                let mut list = self.manual_dragons.lock().unwrap();
+                if let Some(i) = remove_at(list.iter().map(|d| d.time).collect()) {
+                    list.remove(i);
+                }
+            }
+            Objective::Baron => {
+                let mut list = self.manual_barons.lock().unwrap();
+                if let Some(i) = remove_at(list.iter().map(|b| b.time).collect()) {
+                    list.remove(i);
+                }
+            }
+            Objective::Voidgrubs | Objective::RiftHerald => {
+                let mut list = if matches!(objective, Objective::Voidgrubs) {
+                    self.grubs.lock().unwrap()
+                } else {
+                    self.heralds.lock().unwrap()
+                };
+                if let Some(i) = remove_at(list.iter().map(|c| c.time).collect()) {
+                    list.remove(i);
+                }
+            }
+        }
+        self.tx.send_modify(|s| s.ocr.last_announcement = None);
     }
 
     /// Remove the most recent manual entry (for a mis-click).
@@ -249,6 +362,9 @@ impl Tracker {
         if previous_time.is_some_and(|t| stats.game_time + NEW_GAME_REWIND_SECS < t) {
             self.manual_dragons.lock().unwrap().clear();
             self.manual_barons.lock().unwrap().clear();
+            self.grubs.lock().unwrap().clear();
+            self.heralds.lock().unwrap().clear();
+            *self.last_recorded.lock().unwrap() = None;
         }
         let manual = self.manual_dragons.lock().unwrap().clone();
         let rift_element = drake::soul_from_terrain(&stats.map_terrain);
@@ -262,11 +378,28 @@ impl Tracker {
         let barons = barons::compute(&players, &events.game_events, &manual_barons);
         let buffs = buffs::compute(&barons, &dragons, stats.game_time);
 
+        let mut scoreboard = scoreboard::compute(&players, &events.game_events, &dragons);
+        if let Some((blue, red)) = camps::grubs(&self.grubs.lock().unwrap()) {
+            scoreboard.blue.grubs = Some(blue);
+            scoreboard.red.grubs = Some(red);
+        }
+        if let Some((blue, red)) = camps::heralds(&self.heralds.lock().unwrap()) {
+            scoreboard.blue.heralds = Some(blue);
+            scoreboard.red.heralds = Some(red);
+        }
+
         Ok(GameView {
             game_time: stats.game_time,
             next_drake: drake::next_status(&dragons, &stats.map_terrain),
-            next_baron: baron::next_status(stats.game_time, &barons),
-            scoreboard: scoreboard::compute(&players, &events.game_events, &dragons),
+            next_baron: baron::next_status(
+                stats.game_time,
+                &barons,
+                baron::TopSideTaken {
+                    grubs: !self.grubs.lock().unwrap().is_empty(),
+                    herald: !self.heralds.lock().unwrap().is_empty(),
+                },
+            ),
+            scoreboard,
             dragons,
             bases: base::compute(&events.game_events, stats.game_time),
             barons,

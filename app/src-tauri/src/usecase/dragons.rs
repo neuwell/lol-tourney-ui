@@ -48,11 +48,13 @@ pub struct Dragons {
     pub source: DragonSource,
 }
 
-/// A take entered in the Control Panel.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// A take entered in the Control Panel, or read from the announcement banner.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ManualDragon {
     pub side: TeamSide,
     pub time: f64,
+    /// Known when read from the banner ("... the Hextech Drake!").
+    pub element: Option<String>,
 }
 
 /// `DragonKill.DragonType` -> the element names used everywhere else
@@ -102,14 +104,17 @@ fn from_events(players: &[Player], events: &[GameEvent]) -> Vec<DragonTake> {
     takes
 }
 
-/// Manual takes don't say which dragon it was: the first two are unknown,
-/// later ones are the rift's element, and once a soul is taken they're Elder.
+/// A manual take doesn't say which dragon it was (unless the banner did): the
+/// first two are unknown, later ones the rift's element, and once a soul is
+/// taken they're Elder.
 fn from_manual(manual: &[ManualDragon], rift_element: Option<&str>) -> Vec<DragonTake> {
     let mut manual = manual.to_vec();
     manual.sort_by(|a, b| a.time.total_cmp(&b.time));
     let mut takes: Vec<DragonTake> = Vec::with_capacity(manual.len());
     for (n, m) in manual.iter().enumerate() {
-        let element = if soul_owner(&takes).is_some() {
+        let element = if let Some(element) = &m.element {
+            Some(element.clone())
+        } else if soul_owner(&takes).is_some() {
             Some("Elder".to_string())
         } else if n < DRAGONS_BEFORE_TRANSFORM {
             None
@@ -166,7 +171,11 @@ mod tests {
     }
 
     fn manual(side: TeamSide, time: f64) -> ManualDragon {
-        ManualDragon { side, time }
+        ManualDragon {
+            side,
+            time,
+            element: None,
+        }
     }
 
     #[test]
@@ -230,5 +239,16 @@ mod tests {
         let d = compute(&[], &[], &takes, Some("Ocean"));
         assert_eq!(d.soul_owner, None);
         assert!(compute(&[], &[], &[], None).takes.is_empty());
+    }
+
+    #[test]
+    fn elements_read_from_the_banner_are_kept() {
+        let takes = [ManualDragon {
+            side: TeamSide::Red,
+            time: 330.0,
+            element: Some("Hextech".to_string()),
+        }];
+        let d = compute(&[], &[], &takes, None);
+        assert_eq!(d.takes[0].element.as_deref(), Some("Hextech"));
     }
 }
