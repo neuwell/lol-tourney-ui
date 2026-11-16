@@ -2,6 +2,7 @@ import React from "react";
 import type { ViewState } from "../../bindings/ViewState";
 import { formatTime } from "../../lib/time";
 import { PANEL, SIDE } from "./theme";
+import { BaronIcon, ElementIcon, GrubIcon, HeraldIcon } from "./icons";
 import CrossFade from "./CrossFade";
 import Clock from "./Clock";
 import { useLiveGameTime } from "../../hooks/useLiveGameTime";
@@ -46,7 +47,8 @@ const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
   const baronBuffPanel = (b: Buff) => (
     <Timer
       side={b.side === "blue" ? "left" : "right"}
-      icon={<ObjectiveArt src="Baron.jpg" alt="Baron buff" />}
+      icon={<BaronIcon className="w-7 h-7" title="Baron buff" />}
+      iconClass={SIDE[b.side].text}
       // The colour tells whose buff it is; the text says which.
       label="Baron Buff"
       labelClass={SIDE[b.side].text}
@@ -57,7 +59,7 @@ const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
   const elderBuffPanel = (b: Buff) => (
     <Timer
       side={b.side === "blue" ? "left" : "right"}
-      icon={<ObjectiveArt src="dragons/Elder.png" alt="Elder buff" />}
+      icon={<ElementIcon element="Elder" className="w-7 h-7" title="Elder buff" colourClass={SIDE[b.side].text} />}
       label="Elder Buff"
       labelClass={SIDE[b.side].text}
       time={buffLeft(b)}
@@ -73,7 +75,8 @@ const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
   const baronTimer = (
     <Timer
       side="left"
-      icon={<ObjectiveArt src={`${baronName}.jpg`} alt={baronName} slain={Boolean(baronUnderDrake)} />}
+      icon={<BaronSideIcon name={baronName} />}
+      iconClass={baronUnderDrake ? SLAIN_ICON : ""}
       label={baronName}
       time={baronUnderDrake ? "SLAIN" : formatTime(baronTime, true)}
     />
@@ -95,7 +98,8 @@ const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
           ) : (
             <Timer
               side="right"
-              icon={<ObjectiveArt src={dragonArt(nextDrake)} alt={nextDrake ?? "Drake"} slain={Boolean(elderUnderBaron)} />}
+              icon={<ElementIcon element={nextDrake} className="w-7 h-7" />}
+              iconClass={elderUnderBaron ? SLAIN_ICON : ""}
               label={justTaken ? `${teamName(justTaken.side)} 獲得` : (nextDrake ?? "Drake")}
               labelClass={justTaken ? SIDE[justTaken.side].text : "arcane-gold"}
               time={elderUnderBaron ? "SLAIN" : formatTime(drakeTime, true)}
@@ -133,25 +137,18 @@ const Slot: React.FC<{ id: string; children: React.ReactNode }> = ({ id, childre
   </CrossFade>
 );
 
-// Objective art in public/ (Data Dragon has no objective images). The dragon
-// portraits are the game's HUD art (dragon_square_*.png, via CommunityDragon),
-// one per element: public/dragons/<Element>.png.
-const DRAGON_ELEMENTS = ["Infernal", "Ocean", "Mountain", "Cloud", "Hextech", "Chemtech", "Elder"];
-/** The next dragon's portrait: its element once known, otherwise the generic one. */
-const dragonArt = (element: string | null) =>
-  element && DRAGON_ELEMENTS.includes(element) ? `dragons/${element}.png` : "ElderDragon.jpg";
+// Greys out an objective's icon while its slot reads "SLAIN".
+const SLAIN_ICON = "grayscale opacity-40 transition-[filter,opacity] duration-500";
 
-/** An objective's image filling the timer's frame; greyed out while it's "SLAIN". */
-const ObjectiveArt: React.FC<{ src: string; alt: string; slain?: boolean }> = ({ src, alt, slain }) => (
-  <img
-    src={src}
-    alt={alt}
-    className={`w-full h-full object-cover rounded-sm transition-[filter] duration-500 ${slain ? "grayscale brightness-50" : ""}`}
-    onError={(e) => {
-      e.currentTarget.src = "ElderDragon.jpg";
-    }}
-  />
-);
+/** The top-left timer's objective: voidgrubs, then the Herald, then Baron. */
+const BaronSideIcon: React.FC<{ name: string }> = ({ name }) => {
+  const Icon = name === "Grub" ? GrubIcon : name === "Herald" ? HeraldIcon : BaronIcon;
+  return (
+    <span className="arcane-gold inline-flex">
+      <Icon className="w-7 h-7" title={name} />
+    </span>
+  );
+};
 
 const Timer: React.FC<{
   side: "left" | "right";

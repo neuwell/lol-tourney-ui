@@ -105,8 +105,8 @@ API にはチーム単位の数字がないので、自前で集計している�
   - `cdn/{ver}/img/spell/{key}.png`
 - 全データの一括ダウンロード: `cdn/dragontail-{ver}.tgz`
 - 言語一覧: https://ddragon.leagueoflegends.com/cdn/languages.json
-- ドラゴンやオブジェクトの画像・アイコンは Data Dragon に含まれていない。このリポジトリでは、上部のスコアバー用にフラットな線画の SVG を自作し（`src/components/overlay/icons.tsx`）、左上・右上のタイマーには `public/` の画像（`Baron.jpg`、`Grub.jpg`、`Herald.jpg`、`ElderDragon.jpg`、属性ごとのドラゴンの肖像 `dragons/<属性>.png`）を使っている
-- ドラゴンの肖像はゲームの HUD 画像で、CommunityDragon（非公式、ゲームのアセットを公開しているコミュニティサイト）の `raw.communitydragon.org/latest/game/assets/characters/sru_dragon_<fire|water|earth|air|elder>/hud/` と、`sru_dragon_<hextech|chemtech>/hud/icons2d/` の `dragon_square_*.png` から取得した。バロンは `sru_baron/hud/baron_square.png`
+- ドラゴンやオブジェクトの画像・アイコンは Data Dragon に含まれていない。このリポジトリでは、オブジェクト（タワー・ゴールド・グラブ・ヘラルド・バロン、ドラゴン 7 属性と属性不明）はすべて自作の線画 SVG（`src/components/overlay/icons.tsx`）で描いている
+- Riot の画像はリポジトリにコミットしない。チャンピオン・スキン・アイテム・スペル・ルーンは、公式の Data Dragon から実行時に読み込む（Riot の「Legal Jibber Jabber」のライセンスは使用・表示が対象で、ファイルの再配布については明記がないため）。CommunityDragon（非公式）は URL 参照・コピーの可否が明記されておらず、パスも変わるので使わない
 
 ## その他の API
 
