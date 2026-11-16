@@ -55,6 +55,14 @@ pub struct Scores {
 pub struct Item {
     #[serde(rename = "itemID")]
     pub item_id: u32,
-    /// 0-5 are the inventory, 6 is the trinket.
+    /// 0-5 are the inventory, 6 is the trinket; see `usecase::roster` for the
+    /// Role Quest slot.
     pub slot: u32,
+    /// Stack size (e.g. up to 2 Control Wards).
+    #[serde(default = "one")]
+    pub count: u32,
+}
+
+fn one() -> u32 {
+    1
 }

@@ -1,25 +1,67 @@
 import React from "react";
 import type { PlayerView } from "../../bindings/PlayerView";
+import type { ItemView } from "../../bindings/ItemView";
 import { championImage, itemImage, useDataDragonVersion } from "../../hooks/useDataDragonVersion";
 import { PANEL, SIDE, type Side } from "./theme";
 
-const Items: React.FC<{ items: (number | null)[]; side: Side; version: string }> = ({ items, side, version }) => (
-  <div className={`flex gap-0.5 ${side === "red" ? "flex-row-reverse" : ""}`}>
-    {items.map((id, slot) => (
-      <div key={slot} className={`w-6 h-6 bg-white/5 ${slot === 6 ? "ml-1 rounded-full overflow-hidden" : ""}`}>
-        {id !== null && (
-          <img
-            src={itemImage(version, id)}
-            alt=""
-            className="w-full h-full"
-            // Items removed from Data Dragon: leave the slot empty rather than a broken image.
-            onError={(e) => (e.currentTarget.style.visibility = "hidden")}
-          />
-        )}
-      </div>
-    ))}
+// Roles whose 2026 role quest reward lives in the Role Quest slot (Bot: boots,
+// Support: Control Wards); the pocket is shown for them even while empty.
+const QUEST_POCKET_ROLES = ["BOTTOM", "UTILITY"];
+
+const ItemIcon: React.FC<{ item: ItemView | null; version: string; className: string }> = ({ item, version, className }) => (
+  <div className={`relative w-6 h-6 shrink-0 ${className}`}>
+    {item && (
+      <img
+        src={itemImage(version, item.id)}
+        alt=""
+        className="w-full h-full"
+        // Items removed from Data Dragon: leave the slot empty rather than a broken image.
+        onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+      />
+    )}
+    {item && item.count > 1 && (
+      <span className="absolute -bottom-1 -right-1 px-0.5 text-[9px] leading-3 font-bold text-white bg-black/80 rounded-sm tabular-nums">
+        {item.count}
+      </span>
+    )}
   </div>
 );
+
+/**
+ * Inventory slots 0-5 left to right, then the special pockets on the outer
+ * edge: the Role Quest slot, and outermost the trinket (only one can be held).
+ */
+const Items: React.FC<{ player: PlayerView; side: Side; version: string }> = ({ player, side, version }) => {
+  const showQuest = player.quest_item !== null || QUEST_POCKET_ROLES.includes(player.position);
+  const pockets = [
+    // Space is kept even when hidden, so the inventory columns line up across rows.
+    <ItemIcon
+      key="quest"
+      item={player.quest_item}
+      version={version}
+      className={showQuest ? "bg-amber-300/10 ring-1 ring-amber-300/60" : "invisible"}
+    />,
+    <ItemIcon key="trinket" item={player.trinket} version={version} className="bg-white/5 rounded-full overflow-hidden" />,
+  ];
+  const inventory = (
+    <div className="flex gap-0.5">
+      {player.items.map((item, slot) => (
+        <ItemIcon key={slot} item={item} version={version} className="bg-white/5" />
+      ))}
+    </div>
+  );
+  return side === "blue" ? (
+    <div className="flex items-center gap-1.5">
+      {[...pockets].reverse()}
+      {inventory}
+    </div>
+  ) : (
+    <div className="flex items-center gap-1.5">
+      {inventory}
+      {pockets}
+    </div>
+  );
+};
 
 /** One player's half of a row; the red half is mirrored so both read from the centre outward. */
 const PlayerCells: React.FC<{ player?: PlayerView; side: Side; version: string }> = ({ player, side, version }) => {
@@ -52,7 +94,7 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side; version: string }
         {player.kills}/{player.deaths}/{player.assists}
       </span>
       <span className="w-10 text-center text-sm text-white/70 tabular-nums">{player.creep_score}</span>
-      <Items items={player.items} side={side} version={version} />
+      <Items player={player} side={side} version={version} />
     </div>
   );
 };

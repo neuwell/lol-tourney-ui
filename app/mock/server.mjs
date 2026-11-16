@@ -18,7 +18,8 @@
 // grow with the game time, and a ChampionKill victim stays dead for a while.
 // Each player's `items` (official playeritems shape) is the final build: the
 // inventory items (slots 0-5) appear one by one, consumables and the trinket
-// (slot 6) are there from the start.
+// (slot 6) are there from the start, and the Role Quest slot (7: Bot's boots,
+// Support's Control Wards) fills once the role quest is done (~15:00 here).
 
 import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
@@ -49,6 +50,11 @@ const load = () => {
 load();
 const startedAt = Date.now();
 
+// Role Quest slot as the app assumes it (src-tauri/src/usecase/roster.rs), and
+// a rough time for the quest to be completed.
+const QUEST_SLOT = 7;
+const QUEST_DONE_AT = 900;
+
 const gameTime = () => start + ((Date.now() - startedAt) / 1000) * speed;
 const eventsSoFar = () => {
   const now = gameTime();
@@ -78,8 +84,10 @@ const routes = {
       const csPerMinute = { JUNGLE: 6, UTILITY: 1.2 }[p.position] ?? 8.5;
       // One finished item about every 5 minutes after 3:00.
       const finished = Math.max(0, Math.floor((now - 180) / 300) + 1);
-      const items = (p.items ?? []).filter(
-        (item) => item.slot === 6 || item.consumable || item.slot < finished,
+      const items = (p.items ?? []).filter((item) =>
+        item.slot === QUEST_SLOT
+          ? now >= QUEST_DONE_AT
+          : item.slot === 6 || item.consumable || item.slot < finished,
       );
       return {
         ...p,

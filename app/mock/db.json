@@ -606,23 +606,12 @@
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "バーサーカー ブーツ",
-          "itemID": 3006,
-          "price": 1100,
-          "rawDescription": "game_item_description_3006",
-          "rawDisplayName": "game_item_displayname_3006",
-          "slot": 0
-        },
-        {
-          "canUse": false,
-          "consumable": false,
-          "count": 1,
           "displayName": "クラーケン スレイヤー",
           "itemID": 6672,
           "price": 3000,
           "rawDescription": "game_item_description_6672",
           "rawDisplayName": "game_item_displayname_6672",
-          "slot": 1
+          "slot": 0
         },
         {
           "canUse": false,
@@ -633,7 +622,7 @@
           "price": 3500,
           "rawDescription": "game_item_description_3031",
           "rawDisplayName": "game_item_displayname_3031",
-          "slot": 2
+          "slot": 1
         },
         {
           "canUse": false,
@@ -644,7 +633,7 @@
           "price": 3300,
           "rawDescription": "game_item_description_3036",
           "rawDisplayName": "game_item_displayname_3036",
-          "slot": 3
+          "slot": 2
         },
         {
           "canUse": false,
@@ -655,7 +644,7 @@
           "price": 2650,
           "rawDescription": "game_item_description_3094",
           "rawDisplayName": "game_item_displayname_3094",
-          "slot": 4
+          "slot": 3
         },
         {
           "canUse": false,
@@ -666,7 +655,29 @@
           "price": 3400,
           "rawDescription": "game_item_description_3072",
           "rawDisplayName": "game_item_displayname_3072",
+          "slot": 4
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "ファントム ダンサー",
+          "itemID": 3046,
+          "price": 2650,
+          "rawDescription": "game_item_description_3046",
+          "rawDisplayName": "game_item_displayname_3046",
           "slot": 5
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "バーサーカー ブーツ",
+          "itemID": 3006,
+          "price": 1100,
+          "rawDescription": "game_item_description_3006",
+          "rawDisplayName": "game_item_displayname_3006",
+          "slot": 7
         },
         {
           "canUse": true,
@@ -799,7 +810,7 @@
           "price": 75,
           "rawDescription": "game_item_description_2055",
           "rawDisplayName": "game_item_displayname_2055",
-          "slot": 5
+          "slot": 7
         },
         {
           "canUse": true,
@@ -1271,23 +1282,12 @@
           "canUse": false,
           "consumable": false,
           "count": 1,
-          "displayName": "バーサーカー ブーツ",
-          "itemID": 3006,
-          "price": 1100,
-          "rawDescription": "game_item_description_3006",
-          "rawDisplayName": "game_item_displayname_3006",
-          "slot": 0
-        },
-        {
-          "canUse": false,
-          "consumable": false,
-          "count": 1,
           "displayName": "クラーケン スレイヤー",
           "itemID": 6672,
           "price": 3000,
           "rawDescription": "game_item_description_6672",
           "rawDisplayName": "game_item_displayname_6672",
-          "slot": 1
+          "slot": 0
         },
         {
           "canUse": false,
@@ -1298,7 +1298,7 @@
           "price": 3500,
           "rawDescription": "game_item_description_3031",
           "rawDisplayName": "game_item_displayname_3031",
-          "slot": 2
+          "slot": 1
         },
         {
           "canUse": false,
@@ -1309,7 +1309,7 @@
           "price": 3300,
           "rawDescription": "game_item_description_3036",
           "rawDisplayName": "game_item_displayname_3036",
-          "slot": 3
+          "slot": 2
         },
         {
           "canUse": false,
@@ -1320,7 +1320,7 @@
           "price": 2650,
           "rawDescription": "game_item_description_3094",
           "rawDisplayName": "game_item_displayname_3094",
-          "slot": 4
+          "slot": 3
         },
         {
           "canUse": false,
@@ -1331,7 +1331,29 @@
           "price": 3400,
           "rawDescription": "game_item_description_3072",
           "rawDisplayName": "game_item_displayname_3072",
+          "slot": 4
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "ファントム ダンサー",
+          "itemID": 3046,
+          "price": 2650,
+          "rawDescription": "game_item_description_3046",
+          "rawDisplayName": "game_item_displayname_3046",
           "slot": 5
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "バーサーカー ブーツ",
+          "itemID": 3006,
+          "price": 1100,
+          "rawDescription": "game_item_description_3006",
+          "rawDisplayName": "game_item_displayname_3006",
+          "slot": 7
         },
         {
           "canUse": true,
@@ -1464,7 +1486,7 @@
           "price": 75,
           "rawDescription": "game_item_description_2055",
           "rawDisplayName": "game_item_displayname_2055",
-          "slot": 5
+          "slot": 7
         },
         {
           "canUse": true,
