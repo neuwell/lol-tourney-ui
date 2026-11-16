@@ -6,22 +6,29 @@ const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => {
   const game = state?.game;
   const gametime = game?.game_time ?? 0;
   const drakeTime = (game?.next_drake.respawn_time ?? 300) - gametime;
+  // Known once the rift transforms (after the 2nd dragon); icons are public/Dragon<Element>.png.
+  const soul = game?.next_drake.soul ?? null;
   const baronName = game?.next_baron.name ?? "Grub";
   const baronTime = (game?.next_baron.respawn_time ?? 330) - gametime;
 
-  // TODO: derive these from the game data (still placeholders).
-  const blueKills = 9
-  const blueGold = 15.2
-  const blueTowers = 2
-  const blueBarons = 2
-  const blueGrubs = 4
+  const blue = game?.scoreboard.blue;
+  const red = game?.scoreboard.red;
+
+  // gold / grubs / barons are null until the spectator-screen OCR provides them;
+  // show placeholders meanwhile.
+  const blueGold = (blue?.gold ?? 15200) / 1000
+  const blueGrubs = blue?.grubs ?? 4
+  const blueBarons = blue?.barons ?? 2
+  const redGold = (red?.gold ?? 14800) / 1000
+  const redGrubs = red?.grubs ?? 2
+  const redBarons = red?.barons ?? 2
+
+  const blueKills = blue?.kills ?? 0
+  const blueTowers = blue?.towers ?? 0
   const blueTeamName = state?.teams.blue ?? "Blue"
 
-  const redKills = 10
-  const redGold = 14.8
-  const redTowers = 2
-  const redBarons = 2
-  const redGrubs = 2
+  const redKills = red?.kills ?? 0
+  const redTowers = red?.towers ?? 0
   const redTeamName = state?.teams.red ?? "Red"
 
   return (
@@ -103,9 +110,14 @@ const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => {
       <div className="fixed top right-0 w-30 h-12 bg-black/80 flex justify-end">
         <div className="flex flex-col items-center">
           <p className="text-2xl font-bold text-white">{formatTime(drakeTime, true)}</p>
-          <p className="text-xs text-gray-400 tracking-wide">Drake</p>
+          <p className="text-xs text-gray-400 tracking-wide">{soul ?? "Drake"}</p>
         </div>
-        <img src="ElderDragon.jpg" alt="Drake" className="w-12 h-12 ml-2" />
+        <img
+          src={soul ? `Dragon${soul}.png` : "ElderDragon.jpg"}
+          alt={soul ?? "Drake"}
+          className="w-12 h-12 ml-2"
+          onError={(e) => { e.currentTarget.src = "ElderDragon.jpg"; }}
+        />
       </div>
     </div>
   );

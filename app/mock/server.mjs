@@ -12,8 +12,9 @@
 // Then run the app against it:
 //   DEV_LOL_API_URL=http://localhost:3999/liveclientdata yarn tauri dev
 //
-// A scenario file is { "gamestats": {...}, "eventdata": { "Events": [...] } },
-// e.g. the output of `yarn mock:record`.
+// A scenario file is { "gamestats": {...}, "eventdata": { "Events": [...] }, "playerlist": [...] },
+// e.g. the output of `yarn mock:record`. Each player's kill count follows the
+// ChampionKill events replayed so far.
 
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
@@ -25,15 +26,32 @@ const scenarioPath = process.env.MOCK_SCENARIO ?? new URL("./db.json", import.me
 
 const scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
 const allEvents = scenario.eventdata?.Events ?? [];
+const players = scenario.playerlist ?? [];
 const startedAt = Date.now();
 
 const gameTime = () => start + ((Date.now() - startedAt) / 1000) * speed;
+const eventsSoFar = () => {
+  const now = gameTime();
+  return allEvents.filter((e) => e.EventTime <= now);
+};
 
 const routes = {
-  "/liveclientdata/gamestats": () => ({ ...scenario.gamestats, gameTime: gameTime() }),
-  "/liveclientdata/eventdata": () => {
-    const now = gameTime();
-    return { Events: allEvents.filter((e) => e.EventTime <= now) };
+  // The rift transforms after the 2nd dragon: until then the terrain is Default.
+  "/liveclientdata/gamestats": () => ({
+    ...scenario.gamestats,
+    gameTime: gameTime(),
+    mapTerrain:
+      eventsSoFar().filter((e) => e.EventName === "DragonKill").length >= 2
+        ? scenario.gamestats.mapTerrain
+        : "Default",
+  }),
+  "/liveclientdata/eventdata": () => ({ Events: eventsSoFar() }),
+  "/liveclientdata/playerlist": () => {
+    const kills = eventsSoFar().filter((e) => e.EventName === "ChampionKill");
+    return players.map((p) => ({
+      ...p,
+      scores: { ...p.scores, kills: kills.filter((e) => e.KillerName === p.riotIdGameName).length },
+    }));
   },
 };
 

@@ -107,7 +107,7 @@ const GameStatus: React.FC = () => {
         </div>
 
         <div className={`${card} text-center`}>
-          <p className="text-gray-500 text-sm">Next Drake Status</p>
+          <p className="text-gray-500 text-sm">Next Drake Status{game?.next_drake.soul ? ` (${game.next_drake.soul} Soul)` : ""}</p>
           <p className="text-xl font-bold">{formatTime((game?.next_drake.respawn_time ?? 300) - gameTime)}</p>
         </div>
 

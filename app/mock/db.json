@@ -1,34 +1,33 @@
-
 {
   "gamestats": {
     "gameMode": "CLASSIC",
-    "gameTime": 1600.000000000,
+    "gameTime": 1600.0,
     "mapName": "Map11",
     "mapNumber": 11,
-    "mapTerrain": "Default"
+    "mapTerrain": "Mountain"
   },
   "eventdata": {
     "Events": [
       {
         "EventID": 1,
         "EventName": "GameStart",
-        "EventTime": 0.00000000000000000
+        "EventTime": 0.0
       },
       {
         "EventID": 2,
         "EventName": "MinionsSpawning",
-        "EventTime": 10.00000000000000000
+        "EventTime": 10.0
       },
       {
         "EventID": 3,
         "EventName": "FirstBrick",
-        "EventTime": 60.00000000000000000,
+        "EventTime": 60.0,
         "KillerName": "Riot Tuxedo"
       },
       {
         "EventID": 4,
         "EventName": "TurretKilled",
-        "EventTime": 80.00000000000000000,
+        "EventTime": 80.0,
         "TurretKilled": "Turret_T2_L_03_A",
         "KillerName": "Riot Tuxedo",
         "Assisters": [
@@ -38,7 +37,7 @@
       {
         "EventID": 5,
         "EventName": "InhibKilled",
-        "EventTime": 100.00000000000000000,
+        "EventTime": 100.0,
         "InhibKilled": "Barracks_T2_R1",
         "KillerName": "Riot Tuxedo",
         "Assisters": [
@@ -48,7 +47,7 @@
       {
         "EventID": 6,
         "EventName": "DragonKill",
-        "EventTime": 350.00000000000000000,
+        "EventTime": 350.0,
         "DragonType": "Earth",
         "Stolen": "False",
         "KillerName": "Riot Tuxedo",
@@ -59,7 +58,7 @@
       {
         "EventID": 7,
         "EventName": "DragonKill",
-        "EventTime": 1500.00000000000000000,
+        "EventTime": 1500.0,
         "DragonType": "Elder",
         "Stolen": "False",
         "KillerName": "Riot Tuxedo",
@@ -70,7 +69,7 @@
       {
         "EventID": 8,
         "EventName": "HeraldKill",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 0.0,
         "Stolen": "False",
         "KillerName": "Riot Tuxedo",
         "Assisters": [
@@ -80,7 +79,7 @@
       {
         "EventID": 9,
         "EventName": "BaronKill",
-        "EventTime": 1530.00000000000000000,
+        "EventTime": 1530.0,
         "Stolen": "False",
         "KillerName": "Riot Tuxedo",
         "Assisters": [
@@ -90,7 +89,7 @@
       {
         "EventID": 10,
         "EventName": "ChampionKill",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 0.0,
         "VictimName": "Riot Gene",
         "KillerName": "Riot Tuxedo",
         "Assisters": [
@@ -100,38 +99,190 @@
       {
         "EventID": 11,
         "EventName": "Multikill",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 0.0,
         "KillerName": "Riot Tuxedo",
         "KillStreak": 2
       },
       {
         "EventID": 12,
         "EventName": "Multikill",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 0.0,
         "KillerName": "Riot Tuxedo",
         "KillStreak": 3
       },
       {
         "EventID": 13,
         "EventName": "Multikill",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 0.0,
         "KillerName": "Riot Tuxedo",
         "KillStreak": 4
       },
       {
         "EventID": 14,
         "EventName": "Multikill",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 0.0,
         "KillerName": "Riot Tuxedo",
         "KillStreak": 5
       },
       {
         "EventID": 15,
         "EventName": "Ace",
-        "EventTime": 0.00000000000000000,
+        "EventTime": 0.0,
         "Acer": "Riot Tuxedo",
         "AcingTeam": "ORDER"
       }
     ]
-  }
+  },
+  "playerlist": [
+    {
+      "championName": "Annie",
+      "riotId": "Riot Tuxedo#JP1",
+      "riotIdGameName": "Riot Tuxedo",
+      "riotIdTagLine": "JP1",
+      "summonerName": "Riot Tuxedo#JP1",
+      "team": "ORDER",
+      "scores": {
+        "assists": 0,
+        "creepScore": 0,
+        "deaths": 0,
+        "kills": 1,
+        "wardScore": 0.0
+      }
+    },
+    {
+      "championName": "Garen",
+      "riotId": "Player 1#JP1",
+      "riotIdGameName": "Player 1",
+      "riotIdTagLine": "JP1",
+      "summonerName": "Player 1#JP1",
+      "team": "ORDER",
+      "scores": {
+        "assists": 0,
+        "creepScore": 0,
+        "deaths": 0,
+        "kills": 0,
+        "wardScore": 0.0
+      }
+    },
+    {
+      "championName": "Ahri",
+      "riotId": "Player 2#JP1",
+      "riotIdGameName": "Player 2",
+      "riotIdTagLine": "JP1",
+      "summonerName": "Player 2#JP1",
+      "team": "ORDER",
+      "scores": {
+        "assists": 0,
+        "creepScore": 0,
+        "deaths": 0,
+        "kills": 0,
+        "wardScore": 0.0
+      }
+    },
+    {
+      "championName": "Jinx",
+      "riotId": "Player 3#JP1",
+      "riotIdGameName": "Player 3",
+      "riotIdTagLine": "JP1",
+      "summonerName": "Player 3#JP1",
+      "team": "ORDER",
+      "scores": {
+        "assists": 0,
+        "creepScore": 0,
+        "deaths": 0,
+        "kills": 0,
+        "wardScore": 0.0
+      }
+    },
+    {
+      "championName": "Lulu",
+      "riotId": "Player 4#JP1",
+      "riotIdGameName": "Player 4",
+      "riotIdTagLine": "JP1",
+      "summonerName": "Player 4#JP1",
+      "team": "ORDER",
+      "scores": {
+        "assists": 0,
+        "creepScore": 0,
+        "deaths": 0,
+        "kills": 0,
+        "wardScore": 0.0
+      }
+    },
+    {
+      "championName": "Darius",
+      "riotId": "Riot Gene#JP1",
+      "riotIdGameName": "Riot Gene",
+      "riotIdTagLine": "JP1",
+      "summonerName": "Riot Gene#JP1",
+      "team": "CHAOS",
+      "scores": {
+        "assists": 0,
+        "creepScore": 0,
+        "deaths": 0,
+        "kills": 0,
+        "wardScore": 0.0
+      }
+    },
+    {
+      "championName": "LeeSin",
+      "riotId": "Player 6#JP1",
+      "riotIdGameName": "Player 6",
+      "riotIdTagLine": "JP1",
+      "summonerName": "Player 6#JP1",
+      "team": "CHAOS",
+      "scores": {
+        "assists": 0,
+        "creepScore": 0,
+        "deaths": 0,
+        "kills": 0,
+        "wardScore": 0.0
+      }
+    },
+    {
+      "championName": "Zed",
+      "riotId": "Player 7#JP1",
+      "riotIdGameName": "Player 7",
+      "riotIdTagLine": "JP1",
+      "summonerName": "Player 7#JP1",
+      "team": "CHAOS",
+      "scores": {
+        "assists": 0,
+        "creepScore": 0,
+        "deaths": 0,
+        "kills": 0,
+        "wardScore": 0.0
+      }
+    },
+    {
+      "championName": "Caitlyn",
+      "riotId": "Player 8#JP1",
+      "riotIdGameName": "Player 8",
+      "riotIdTagLine": "JP1",
+      "summonerName": "Player 8#JP1",
+      "team": "CHAOS",
+      "scores": {
+        "assists": 0,
+        "creepScore": 0,
+        "deaths": 0,
+        "kills": 0,
+        "wardScore": 0.0
+      }
+    },
+    {
+      "championName": "Thresh",
+      "riotId": "Player 9#JP1",
+      "riotIdGameName": "Player 9",
+      "riotIdTagLine": "JP1",
+      "summonerName": "Player 9#JP1",
+      "team": "CHAOS",
+      "scores": {
+        "assists": 0,
+        "creepScore": 0,
+        "deaths": 0,
+        "kills": 0,
+        "wardScore": 0.0
+      }
+    }
+  ]
 }

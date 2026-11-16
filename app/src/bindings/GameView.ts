@@ -2,5 +2,6 @@
 import type { GameEvent } from "./GameEvent";
 import type { NextBaronStatus } from "./NextBaronStatus";
 import type { NextDrakeStatus } from "./NextDrakeStatus";
+import type { Scoreboard } from "./Scoreboard";
 
-export type GameView = { game_time: number, next_drake: NextDrakeStatus, next_baron: NextBaronStatus, events: Array<GameEvent>, };
+export type GameView = { game_time: number, next_drake: NextDrakeStatus, next_baron: NextBaronStatus, scoreboard: Scoreboard, events: Array<GameEvent>, };

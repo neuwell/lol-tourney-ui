@@ -14,7 +14,7 @@ use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
 use crate::repository::{game_events::GameEvent, LiveClient};
-use crate::usecase::{baron, drake};
+use crate::usecase::{baron, drake, scoreboard};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -37,6 +37,7 @@ pub struct GameView {
     pub game_time: f64,
     pub next_drake: drake::NextDrakeStatus,
     pub next_baron: baron::NextBaronStatus,
+    pub scoreboard: scoreboard::Scoreboard,
     pub events: Vec<GameEvent>,
 }
 
@@ -122,10 +123,12 @@ impl Tracker {
     async fn poll(&self) -> Result<GameView, String> {
         let stats = self.client.game_stats().await.map_err(|e| e.to_string())?;
         let events = self.client.event_data().await.map_err(|e| e.to_string())?;
+        let players = self.client.player_list().await.map_err(|e| e.to_string())?;
         Ok(GameView {
             game_time: stats.game_time,
-            next_drake: drake::next_status(&events.game_events),
+            next_drake: drake::next_status(&events.game_events, &stats.map_terrain),
             next_baron: baron::next_status(stats.game_time, &events.game_events),
+            scoreboard: scoreboard::compute(&players, &events.game_events),
             events: events.game_events,
         })
     }

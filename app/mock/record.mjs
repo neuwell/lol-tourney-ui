@@ -4,7 +4,7 @@
 //   yarn mock:record                        # -> mock/scenarios/<timestamp>.json
 //   yarn mock:record mock/scenarios/x.json  # explicit output path
 //
-// It polls gamestats/eventdata every second and rewrites the file each time,
+// It polls gamestats/eventdata/playerlist every second and rewrites the file each time,
 // so stopping with Ctrl+C at any point keeps everything recorded so far.
 // LIVE_CLIENT_URL overrides the default https://127.0.0.1:2999/liveclientdata.
 
@@ -37,8 +37,12 @@ console.log(`recording ${base} -> ${out} (Ctrl+C to stop)`);
 let lastCount = -1;
 setInterval(async () => {
   try {
-    const [gamestats, eventdata] = await Promise.all([get("gamestats"), get("eventdata")]);
-    writeFileSync(out, JSON.stringify({ gamestats, eventdata }, null, 2));
+    const [gamestats, eventdata, playerlist] = await Promise.all([
+      get("gamestats"),
+      get("eventdata"),
+      get("playerlist"),
+    ]);
+    writeFileSync(out, JSON.stringify({ gamestats, eventdata, playerlist }, null, 2));
     const count = eventdata.Events?.length ?? 0;
     if (count !== lastCount) {
       const latest = eventdata.Events?.at(-1);
