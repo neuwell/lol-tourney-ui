@@ -38,7 +38,7 @@ const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
   const buffLeft = (b: Buff) => formatBuffTime(b.expires_at - liveTime);
 
   const baronName = game?.next_baron.name ?? "Grub";
-  const baronTime = (game?.next_baron.respawn_time ?? 330) - gametime;
+  const baronTime = (game?.next_baron.respawn_time ?? 480) - gametime;
 
   // Each column belongs to a side: left = blue, right = red. A buff shows on its
   // holder's side: in the objective's own slot when that's the holder's column

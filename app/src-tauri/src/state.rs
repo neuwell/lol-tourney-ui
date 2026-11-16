@@ -391,7 +391,14 @@ impl Tracker {
         Ok(GameView {
             game_time: stats.game_time,
             next_drake: drake::next_status(&dragons, &stats.map_terrain),
-            next_baron: baron::next_status(stats.game_time, &barons),
+            next_baron: baron::next_status(
+                stats.game_time,
+                &barons,
+                baron::TopSideTaken {
+                    grubs: !self.grubs.lock().unwrap().is_empty(),
+                    herald: !self.heralds.lock().unwrap().is_empty(),
+                },
+            ),
             scoreboard,
             dragons,
             bases: base::compute(&events.game_events, stats.game_time),
