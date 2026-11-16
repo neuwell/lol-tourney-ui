@@ -23,7 +23,9 @@ export default defineConfig(async () => ({
   server: {
     port: 1420,
     strictPort: true,
-    host: host || false,
+    // 127.0.0.1 rather than "localhost": Node may bind "localhost" to IPv6 ::1
+    // only, which port forwarding (e.g. VS Code from the devcontainer) can't reach.
+    host: host || "127.0.0.1",
     hmr: host
       ? {
         protocol: "ws",

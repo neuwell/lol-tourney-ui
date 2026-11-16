@@ -7,8 +7,16 @@
     "workspaceFolder": "/work",
     "forwardPorts": [
         6080,
-        2999
+        2999,
+        1420,
+        3939
     ],
+    "portsAttributes": {
+        "6080": { "label": "noVNC (app window)" },
+        "2999": { "label": "Mock game client (HTTPS)" },
+        "1420": { "label": "Vite dev server / Viewer (viewer.html)" },
+        "3939": { "label": "Viewer server (redirects to Vite in dev)" }
+    },
     "features": {
         "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {},
         "ghcr.io/devcontainers/features/desktop-lite:1": {
