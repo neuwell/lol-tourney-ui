@@ -27,13 +27,46 @@ const useStageScale = () => {
   return scale;
 };
 
-/** The broadcast overlay. */
+/** Longest wait for the web fonts before showing the overlay anyway. */
+const FONT_WAIT_MS = 3000;
+
+/**
+ * True once the overlay's web fonts (viewer.html) are in, or after
+ * FONT_WAIT_MS. Until then text would be drawn in fallback fonts of other
+ * widths (Times for Cinzel, a proportional face for the numbers) and jump
+ * when the fonts arrive, which on a first load (nothing cached) is long
+ * enough to see.
+ */
+const useFontsReady = () => {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const fonts = ['700 16px "Cinzel"', '400 16px "Noto Sans JP"', '700 16px "Roboto Mono"'];
+    const loaded = Promise.all(fonts.map((f) => document.fonts.load(f, "0123456789ABCabc")));
+    const timeout = new Promise((resolve) => setTimeout(resolve, FONT_WAIT_MS));
+    let alive = true;
+    Promise.race([loaded, timeout])
+      .catch(() => {})
+      .then(() => alive && setReady(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return ready;
+};
+
+/**
+ * The broadcast overlay. Hidden until both the first state from the app and
+ * the fonts are in, then faded in, so a (re)load never flashes placeholder
+ * numbers ("0 - 0", "8:00") or text in the wrong font.
+ */
 const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => {
   const scale = useStageScale();
+  const fontsReady = useFontsReady();
+  const ready = fontsReady && state !== undefined;
   return (
     <div className="w-screen h-screen overflow-hidden">
       <div
-        className="relative origin-top-left"
+        className={`relative origin-top-left transition-opacity duration-300 ${ready ? "opacity-100" : "opacity-0"}`}
         style={
           {
             width: STAGE_W,
