@@ -1,7 +1,7 @@
 use serde::Serialize;
 
-use super::last_event;
-use crate::repository::game_events::GameEvent;
+use super::dragons::{DragonTake, Dragons};
+use super::side::TeamSide;
 
 const FIRST_DRAGON_SPAWN_TIME: f64 = 300.0;
 const DRAGON_RESPAWN_TIME: f64 = 300.0;
@@ -13,26 +13,33 @@ pub struct NextDrakeStatus {
     /// `Mountain`, `Cloud`, `Hextech` or `Chemtech`); every dragon until the soul
     /// is taken is of this element. `None` before that.
     pub soul: Option<String>,
+    /// The team that secured the soul (four elemental dragons).
+    pub soul_owner: Option<TeamSide>,
+    /// The most recent take, for "<team> took it" right after a kill.
+    pub last_taken: Option<DragonTake>,
     pub respawn_time: f64,
 }
 
 /// The rift transforms after the second dragon, and `gamestats.mapTerrain`
 /// switches from `Default` to the soul element.
-fn soul_from_terrain(map_terrain: &str) -> Option<String> {
+pub fn soul_from_terrain(map_terrain: &str) -> Option<String> {
     match map_terrain {
         "" | "Default" => None,
         terrain => Some(terrain.to_string()),
     }
 }
 
-pub fn next_status(events: &[GameEvent], map_terrain: &str) -> NextDrakeStatus {
-    let respawn_time = match last_event(events, "DragonKill") {
-        Some(event) => event.event_time + DRAGON_RESPAWN_TIME,
+pub fn next_status(dragons: &Dragons, map_terrain: &str) -> NextDrakeStatus {
+    let last_taken = dragons.takes.last().cloned();
+    let respawn_time = match &last_taken {
+        Some(take) => take.time + DRAGON_RESPAWN_TIME,
         None => FIRST_DRAGON_SPAWN_TIME,
     };
 
     NextDrakeStatus {
         soul: soul_from_terrain(map_terrain),
+        soul_owner: dragons.soul_owner,
+        last_taken,
         respawn_time,
     }
 }
@@ -40,34 +47,40 @@ pub fn next_status(events: &[GameEvent], map_terrain: &str) -> NextDrakeStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::usecase::test_util::event;
+    use crate::usecase::dragons::DragonSource;
+
+    fn dragons(times: &[f64]) -> Dragons {
+        Dragons {
+            takes: times
+                .iter()
+                .map(|&time| DragonTake {
+                    side: TeamSide::Blue,
+                    element: None,
+                    time,
+                })
+                .collect(),
+            soul_owner: None,
+            source: DragonSource::Manual,
+        }
+    }
 
     #[test]
     fn first_dragon_spawns_at_5_minutes() {
-        assert_eq!(next_status(&[], "Default").respawn_time, 300.0);
+        assert_eq!(next_status(&dragons(&[]), "Default").respawn_time, 300.0);
     }
 
     #[test]
-    fn respawns_5_minutes_after_last_kill() {
-        let events = [event("DragonKill", 350.0)];
-        assert_eq!(next_status(&events, "Default").respawn_time, 650.0);
-    }
-
-    #[test]
-    fn uses_latest_kill_regardless_of_order() {
-        let events = [
-            event("DragonKill", 900.0),
-            event("DragonKill", 350.0),
-            event("BaronKill", 1600.0),
-        ];
-        assert_eq!(next_status(&events, "Default").respawn_time, 1200.0);
+    fn respawns_5_minutes_after_last_take() {
+        let status = next_status(&dragons(&[350.0, 900.0]), "Default");
+        assert_eq!(status.respawn_time, 1200.0);
+        assert_eq!(status.last_taken.map(|t| t.time), Some(900.0));
     }
 
     #[test]
     fn soul_comes_from_the_map_terrain() {
-        assert_eq!(next_status(&[], "Default").soul, None);
+        assert_eq!(next_status(&dragons(&[]), "Default").soul, None);
         assert_eq!(
-            next_status(&[], "Infernal").soul.as_deref(),
+            next_status(&dragons(&[]), "Infernal").soul.as_deref(),
             Some("Infernal")
         );
     }

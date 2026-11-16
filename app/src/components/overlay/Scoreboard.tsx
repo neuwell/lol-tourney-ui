@@ -2,49 +2,124 @@ import React from "react";
 import type { ViewState } from "../../bindings/ViewState";
 import type { TeamScore } from "../../bindings/TeamScore";
 import { formatTime } from "../../lib/time";
-import { DRAGON_ICONS, PANEL, SIDE, type Side } from "./theme";
+import { PANEL, SIDE, type Side } from "./theme";
+import { ElementIcon, GoldIcon, GrubIcon, InhibitorIcon, TowerIcon } from "./icons";
+import type { TeamBase } from "../../bindings/TeamBase";
+import type { Structure } from "../../bindings/Structure";
+import SlideDown from "./SlideDown";
+import Clock from "./Clock";
 
 // Shown while a TeamScore field is null, i.e. until the spectator-screen OCR provides it.
+// Voidgrubs: 3 in total per game, so the two teams' counts add up to at most 3.
 const PLACEHOLDER = {
-  blue: { gold: 15200, grubs: 4, barons: 2, dragons: ["Chemtech"] },
-  red: { gold: 14800, grubs: 2, barons: 2, dragons: ["Hextech", "Infernal"] },
+  blue: { gold: 15200, grubs: 2, dragons: ["Chemtech"] },
+  red: { gold: 14800, grubs: 1, dragons: ["Hextech", "Infernal"] },
 };
 
-const Stat: React.FC<{ icon: string; label: string; value: React.ReactNode }> = ({ icon, label, value }) => (
+const Stat: React.FC<{ icon: React.ReactNode; value: React.ReactNode; large?: boolean }> = ({ icon, value, large }) => (
   <div className="flex items-center gap-1.5">
-    <img src={icon} alt={label} className="w-5 h-5" />
-    <span className="arcane-num text-lg font-bold">{value}</span>
+    <span className="arcane-gold">{icon}</span>
+    <span className={`arcane-num font-bold ${large ? "text-2xl" : "text-lg"}`}>{value}</span>
   </div>
 );
 
-const Dragons: React.FC<{ dragons: string[]; side: Side }> = ({ dragons, side }) => (
-  <div className={`flex gap-1 ${side === "blue" ? "flex-row-reverse" : ""}`}>
-    {dragons.map((kind, i) =>
-      DRAGON_ICONS[kind] ? <img key={i} src={DRAGON_ICONS[kind]} alt={kind} className="w-6 h-6" /> : null,
-    )}
-  </div>
-);
+/** Index of the dragon that secured the soul: the fourth elemental (non-Elder) one. */
+const soulDragonIndex = (dragons: string[]) => {
+  let elemental = 0;
+  return dragons.findIndex((kind) => kind !== "Elder" && ++elemental === 4);
+};
+
+const Dragons: React.FC<{ dragons: string[]; side: Side; hasSoul: boolean }> = ({ dragons: taken, side, hasSoul }) => {
+  // Elders aren't listed here (their buff shows in the drake timer's area).
+  const dragons = taken.filter((kind) => kind !== "Elder");
+  const soulAt = hasSoul ? soulDragonIndex(dragons) : -1;
+  return (
+    <div className={`flex gap-1 ${side === "blue" ? "flex-row-reverse" : ""}`}>
+      {dragons.map((kind, i) => (
+        // Unknown elements (entered by hand before the rift transformed) get the plain dragon.
+        // The soul dragon is ringed in gold.
+        <span
+          key={i}
+          title={i === soulAt ? "Dragon Soul" : undefined}
+          className={`w-6 h-6 flex items-center justify-center rounded-full ${
+            i === soulAt ? "ring-[1.5px] ring-[#d9bd82] overlay-bg-well" : ""
+          }`}
+        >
+          <ElementIcon element={kind} className={i === soulAt ? "w-4 h-4" : "w-5 h-5"} />
+        </span>
+      ))}
+    </div>
+  );
+};
 
 /** One team's half: name and stats, mirrored for red so both read outward-in. */
-const TeamHalf: React.FC<{ side: Side; name: string; score?: TeamScore }> = ({ side, name, score }) => {
+const TeamHalf: React.FC<{ side: Side; name: string; score?: TeamScore; hasSoul: boolean }> = ({
+  side,
+  name,
+  score,
+  hasSoul,
+}) => {
   const p = PLACEHOLDER[side];
   const gold = (score?.gold ?? p.gold) / 1000;
+  // Outer edge -> centre: name, towers, gold (gold is the most important, so larger and next to the kills).
   const stats = [
-    <Stat key="towers" icon="Tower-icon.png" label="Towers" value={score?.towers ?? 0} />,
-    <Stat key="gold" icon="Gold-icon.png" label="Gold" value={`${gold.toFixed(1)}k`} />,
-    <Stat key="grubs" icon="Grub-icon.png" label="Grubs" value={score?.grubs ?? p.grubs} />,
-    <Stat key="barons" icon="Baron-icon.png" label="Barons" value={score?.barons ?? p.barons} />,
+    <Stat key="towers" icon={<TowerIcon title="Towers" />} value={score?.towers ?? 0} />,
+    <Stat key="gold" icon={<GoldIcon title="Gold" className="w-6 h-6" />} value={`${gold.toFixed(1)}k`} large />,
   ];
+  const grubs = (
+    <Stat key="grubs" icon={<GrubIcon title="Voidgrubs" className="w-4 h-4" />} value={score?.grubs ?? p.grubs} />
+  );
   const blue = side === "blue";
   return (
-    <div className={`flex-1 flex flex-col ${blue ? "items-end" : "items-start"}`}>
-      <div className={`flex items-center gap-5 h-12 ${blue ? "" : "flex-row-reverse"}`}>
+    <div className="flex-1 flex flex-col">
+      <div className={`flex items-center justify-between gap-5 h-12 ${blue ? "" : "flex-row-reverse"}`}>
         <span className={`arcane-title text-xl font-black uppercase ${SIDE[side].text}`}>{name}</span>
         <div className={`flex items-center gap-4 text-white ${blue ? "" : "flex-row-reverse"}`}>{stats}</div>
       </div>
-      <div className="h-7 flex items-center">
-        <Dragons dragons={score?.dragons ?? p.dragons} side={side} />
+      {/* Second row: voidgrubs at the outer edge, dragons towards the centre. */}
+      <div className={`h-7 flex items-center justify-between text-white ${blue ? "" : "flex-row-reverse"}`}>
+        <div className="[&_span.arcane-num]:text-base">{grubs}</div>
+        <Dragons dragons={score?.dragons ?? p.dragons} side={side} hasSoul={hasSoul} />
       </div>
+    </div>
+  );
+};
+
+/** One inhibitor or nexus turret: gold while standing, greyed out with a respawn countdown while down. */
+const StructureCell: React.FC<{ s: Structure; now: number; icon: React.ReactNode; side: Side }> = ({
+  s,
+  now,
+  icon,
+  side,
+}) => (
+  <div className="flex flex-col items-center w-7">
+    {/* Standing: the team's colour; down: grey with the respawn countdown. */}
+    <span className={s.destroyed ? "text-white/25" : SIDE[side].text}>{icon}</span>
+    <Clock
+      text={s.destroyed && s.respawn_time !== null ? formatTime(s.respawn_time - now) : ""}
+      className="arcane-num text-[11px] leading-tight text-white/85 h-3.5"
+    />
+  </div>
+);
+
+/** A team's inhibitors (top, mid, bot) and nexus turrets, shown while any of its inhibitors is down. */
+const BasePanel: React.FC<{ base: TeamBase; now: number; side: Side }> = ({ base, now, side }) => {
+  const inhibitors = base.inhibitors.map((s, i) => (
+    <StructureCell key={`i${i}`} s={s} now={now} side={side} icon={<InhibitorIcon title={["Top", "Mid", "Bot"][i]} />} />
+  ));
+  const nexus = base.nexus_turrets.map((s, i) => (
+    <StructureCell key={`n${i}`} s={s} now={now} side={side} icon={<TowerIcon title="Nexus turret" />} />
+  ));
+  // Inhibitors next to the bar, nexus turrets on the outside (mirrored for blue).
+  return (
+    <div
+      className={`${PANEL} relative rounded-b-md h-12 flex items-center gap-0.5 ${
+        side === "blue" ? "flex-row-reverse px-1.5" : "px-1.5"
+      }`}
+    >
+      {inhibitors}
+      <div className="arcane-rule-v self-stretch my-2 mx-0.5" />
+      {nexus}
     </div>
   );
 };
@@ -54,43 +129,53 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const game = state?.game;
   const blue = game?.scoreboard.blue;
   const red = game?.scoreboard.red;
-  const soul = game?.next_drake.soul;
+  const soulOwner = game?.next_drake.soul_owner ?? null;
 
   return (
     <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[820px]">
       <div className={`relative flex items-stretch ${PANEL} rounded-b-lg overflow-hidden`}>
         {/* Side colour bars that fade out top and bottom. */}
-        <div className={`absolute left-0 inset-y-2 w-1 rounded-full ${SIDE.blue.accent} opacity-80 shadow-[0_0_10px_#6aaeff]`} />
-        <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent} opacity-80 shadow-[0_0_10px_#ff6b80]`} />
+        <div className={`absolute left-0 inset-y-2 w-1 rounded-full ${SIDE.blue.accent}`} />
+        <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent}`} />
 
         <div className="flex-1 pl-6 pr-4">
-          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} />
+          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} />
         </div>
 
         <div className="arcane-rule-v my-2" />
         <div className="w-44 flex flex-col items-center justify-center py-1">
           <div className="flex items-center gap-3">
-            <span className="arcane-num text-4xl font-black text-[#cfe4ff] arcane-glow-blue">{blue?.kills ?? 0}</span>
+            <span className="arcane-num text-4xl font-black text-[#cfe4ff]">{blue?.kills ?? 0}</span>
             <span className="arcane-star text-sm">✦</span>
-            <span className="arcane-num text-4xl font-black text-[#ffd3da] arcane-glow-red">{red?.kills ?? 0}</span>
+            <span className="arcane-num text-4xl font-black text-[#ffd3da]">{red?.kills ?? 0}</span>
           </div>
-          <span className="arcane-num arcane-gold text-sm font-bold">{formatTime(game?.game_time ?? 0)}</span>
+          <Clock text={formatTime(game?.game_time ?? 0)} className="arcane-num arcane-gold text-sm font-bold" />
         </div>
         <div className="arcane-rule-v my-2" />
 
         <div className="flex-1 pl-4 pr-6">
-          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} />
+          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} />
         </div>
       </div>
 
-      {soul && (
-        <div className="flex justify-center -mt-px">
-          <div className={`${PANEL} relative rounded-b-md px-3 py-0.5 flex items-center gap-1.5`}>
-            {DRAGON_ICONS[soul] && <img src={DRAGON_ICONS[soul]} alt={soul} className="w-4 h-4" />}
-            <span className="arcane-title arcane-gold text-xs font-bold uppercase">{soul} Soul</span>
+      {/* Outside the bar on each team's side: its base, while one of its inhibitors is down. */}
+      {(["blue", "red"] as const).map((side) => {
+        const base = game?.bases?.[side];
+        const showBase = Boolean(base?.inhibitors.some((s) => s.destroyed));
+        // Drops in from the top when it appears and slides back up when it goes.
+        return (
+          <div
+            key={side}
+            className={`absolute top-0 w-max flex items-start gap-2 ${
+              side === "blue" ? "right-full mr-2 flex-row-reverse" : "left-full ml-2"
+            }`}
+          >
+            <SlideDown show={showBase}>
+              {base && <BasePanel base={base} now={game?.game_time ?? 0} side={side} />}
+            </SlideDown>
           </div>
-        </div>
-      )}
+        );
+      })}
     </div>
   );
 };

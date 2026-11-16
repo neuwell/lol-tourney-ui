@@ -14,7 +14,11 @@ use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
 use crate::repository::{game_events::GameEvent, LiveClient};
-use crate::usecase::{baron, drake, roster, scoreboard};
+use crate::usecase::barons::{self, BaronTake};
+use crate::usecase::buffs;
+use crate::usecase::dragons::{self, ManualDragon};
+use crate::usecase::side::TeamSide;
+use crate::usecase::{baron, base, drake, roster, scoreboard};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -31,6 +35,16 @@ pub struct ViewState {
     pub teams: Teams,
     /// Whether the overlay shows the player stats panel (toggled from the Control Panel).
     pub show_player_stats: bool,
+    /// Base colour of the overlay's panels (`#rrggbb`), picked in the Control Panel.
+    pub overlay_background: String,
+}
+
+/// Deep dark grey.
+pub const DEFAULT_OVERLAY_BACKGROUND: &str = "#1c1d22";
+
+/// `#rrggbb` only, so the value can go straight into CSS.
+fn is_hex_colour(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -40,6 +54,12 @@ pub struct GameView {
     pub next_drake: drake::NextDrakeStatus,
     pub next_baron: baron::NextBaronStatus,
     pub scoreboard: scoreboard::Scoreboard,
+    pub dragons: dragons::Dragons,
+    /// Inhibitors and nexus turrets of each team.
+    pub bases: base::Bases,
+    pub barons: barons::Barons,
+    /// Baron and Elder buffs while they last.
+    pub buffs: buffs::Buffs,
     pub roster: roster::Roster,
     pub events: Vec<GameEvent>,
 }
@@ -63,14 +83,24 @@ impl Default for Teams {
 pub struct Tracker {
     client: LiveClient,
     tx: watch::Sender<ViewState>,
+    /// Dragon takes entered in the Control Panel (used when no DragonKill events arrive).
+    manual_dragons: std::sync::Mutex<Vec<ManualDragon>>,
+    /// Baron takes entered in the Control Panel (used when no BaronKill events arrive).
+    manual_barons: std::sync::Mutex<Vec<BaronTake>>,
 }
+
+/// A game clock this far behind the last one means a new game has started.
+const NEW_GAME_REWIND_SECS: f64 = 30.0;
 
 impl Tracker {
     pub fn new(client: LiveClient) -> Self {
         Self {
             client,
+            manual_dragons: Default::default(),
+            manual_barons: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
+                overlay_background: DEFAULT_OVERLAY_BACKGROUND.to_string(),
                 ..ViewState::default()
             }),
         }
@@ -98,6 +128,81 @@ impl Tracker {
             s.show_player_stats = show;
             changed
         });
+    }
+
+    /// Ignores anything that isn't `#rrggbb`.
+    pub fn set_overlay_background(&self, colour: &str) -> Result<(), String> {
+        if !is_hex_colour(colour) {
+            return Err(format!("not a #rrggbb colour: {colour}"));
+        }
+        let colour = colour.to_ascii_lowercase();
+        self.tx.send_if_modified(|s| {
+            let changed = s.overlay_background != colour;
+            s.overlay_background = colour;
+            changed
+        });
+        Ok(())
+    }
+
+    /// Record that `side` took a dragon now (the current game time).
+    pub fn add_manual_dragon(&self, side: TeamSide) -> Result<(), String> {
+        let time = self
+            .tx
+            .borrow()
+            .game
+            .as_ref()
+            .map(|g| g.game_time)
+            .ok_or("no game in progress")?;
+        self.manual_dragons
+            .lock()
+            .unwrap()
+            .push(ManualDragon { side, time });
+        Ok(())
+    }
+
+    /// Remove the most recent manual entry (for a mis-click).
+    pub fn undo_manual_dragon(&self) {
+        let mut manual = self.manual_dragons.lock().unwrap();
+        if let Some(i) = manual
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.time.total_cmp(&b.1.time))
+            .map(|(i, _)| i)
+        {
+            manual.remove(i);
+        }
+    }
+
+    fn current_game_time(&self) -> Result<f64, String> {
+        self.tx
+            .borrow()
+            .game
+            .as_ref()
+            .map(|g| g.game_time)
+            .ok_or_else(|| "no game in progress".to_string())
+    }
+
+    /// Record that `side` took Baron now (the current game time).
+    pub fn add_manual_baron(&self, side: TeamSide) -> Result<(), String> {
+        let time = self.current_game_time()?;
+        self.manual_barons
+            .lock()
+            .unwrap()
+            .push(BaronTake { side, time });
+        Ok(())
+    }
+
+    /// Remove the most recent manual Baron entry (for a mis-click).
+    pub fn undo_manual_baron(&self) {
+        let mut manual = self.manual_barons.lock().unwrap();
+        if let Some(i) = manual
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.time.total_cmp(&b.1.time))
+            .map(|(i, _)| i)
+        {
+            manual.remove(i);
+        }
     }
 
     pub fn set_teams(&self, teams: Teams) {
@@ -138,11 +243,34 @@ impl Tracker {
         let stats = self.client.game_stats().await.map_err(|e| e.to_string())?;
         let events = self.client.event_data().await.map_err(|e| e.to_string())?;
         let players = self.client.player_list().await.map_err(|e| e.to_string())?;
+
+        // Manual dragon entries belong to one game: drop them when a new one starts.
+        let previous_time = self.tx.borrow().game.as_ref().map(|g| g.game_time);
+        if previous_time.is_some_and(|t| stats.game_time + NEW_GAME_REWIND_SECS < t) {
+            self.manual_dragons.lock().unwrap().clear();
+            self.manual_barons.lock().unwrap().clear();
+        }
+        let manual = self.manual_dragons.lock().unwrap().clone();
+        let rift_element = drake::soul_from_terrain(&stats.map_terrain);
+        let dragons = dragons::compute(
+            &players,
+            &events.game_events,
+            &manual,
+            rift_element.as_deref(),
+        );
+        let manual_barons = self.manual_barons.lock().unwrap().clone();
+        let barons = barons::compute(&players, &events.game_events, &manual_barons);
+        let buffs = buffs::compute(&barons, &dragons, stats.game_time);
+
         Ok(GameView {
             game_time: stats.game_time,
-            next_drake: drake::next_status(&events.game_events, &stats.map_terrain),
-            next_baron: baron::next_status(stats.game_time, &events.game_events),
-            scoreboard: scoreboard::compute(&players, &events.game_events),
+            next_drake: drake::next_status(&dragons, &stats.map_terrain),
+            next_baron: baron::next_status(stats.game_time, &barons),
+            scoreboard: scoreboard::compute(&players, &events.game_events, &dragons),
+            dragons,
+            bases: base::compute(&events.game_events, stats.game_time),
+            barons,
+            buffs,
             roster: roster::compute(&players),
             events: events.game_events,
         })
@@ -155,6 +283,21 @@ mod tests {
 
     fn tracker(base_url: &str) -> Tracker {
         Tracker::new(LiveClient::new(base_url.to_string()).unwrap())
+    }
+
+    #[test]
+    fn overlay_background_accepts_only_hex_colours() {
+        let tracker = tracker("http://127.0.0.1:9/liveclientdata");
+        assert_eq!(
+            tracker.snapshot().overlay_background,
+            DEFAULT_OVERLAY_BACKGROUND
+        );
+        assert!(tracker.set_overlay_background("#2A2B30").is_ok());
+        assert_eq!(tracker.snapshot().overlay_background, "#2a2b30");
+        for bad in ["red", "#12345", "#12345g", "url(x)", ""] {
+            assert!(tracker.set_overlay_background(bad).is_err(), "{bad}");
+        }
+        assert_eq!(tracker.snapshot().overlay_background, "#2a2b30");
     }
 
     #[test]

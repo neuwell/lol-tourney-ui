@@ -1,7 +1,7 @@
 {
   "name": "lol-tourney-ui-desktop",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +11,10 @@
     "app": "tauri build --target aarch64-apple-darwin",
     "mock": "node mock/server.mjs",
     "mock:record": "node mock/record.mjs",
+    "mock:time": "node mock/ctl.mjs time",
+    "mock:reset": "node mock/ctl.mjs reset",
+    "mock:speed": "node mock/ctl.mjs speed",
+    "mock:status": "node mock/ctl.mjs status",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {

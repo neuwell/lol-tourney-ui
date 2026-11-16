@@ -35,6 +35,37 @@ fn set_show_player_stats(tracker: State<'_, Arc<Tracker>>, show: bool) {
 }
 
 #[tauri::command]
+fn set_overlay_background(tracker: State<'_, Arc<Tracker>>, colour: String) -> Result<(), String> {
+    tracker.set_overlay_background(&colour)
+}
+
+#[tauri::command]
+fn add_dragon(
+    tracker: State<'_, Arc<Tracker>>,
+    side: usecase::side::TeamSide,
+) -> Result<(), String> {
+    tracker.add_manual_dragon(side)
+}
+
+#[tauri::command]
+fn add_baron(
+    tracker: State<'_, Arc<Tracker>>,
+    side: usecase::side::TeamSide,
+) -> Result<(), String> {
+    tracker.add_manual_baron(side)
+}
+
+#[tauri::command]
+fn undo_baron(tracker: State<'_, Arc<Tracker>>) {
+    tracker.undo_manual_baron();
+}
+
+#[tauri::command]
+fn undo_dragon(tracker: State<'_, Arc<Tracker>>) {
+    tracker.undo_manual_dragon();
+}
+
+#[tauri::command]
 fn set_teams(tracker: State<'_, Arc<Tracker>>, teams: Teams) {
     tracker.set_teams(teams);
 }
@@ -100,6 +131,11 @@ pub fn run() {
             get_state,
             set_tracking,
             set_show_player_stats,
+            set_overlay_background,
+            add_dragon,
+            undo_dragon,
+            add_baron,
+            undo_baron,
             set_teams,
             viewer_info
         ])

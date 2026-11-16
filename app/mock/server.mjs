@@ -8,6 +8,17 @@
 //   yarn mock                                   # mock/db.json from 0:00 at 1x
 //   MOCK_START=1450 MOCK_SPEED=10 yarn mock     # start at 24:10, 10x speed
 //   MOCK_SCENARIO=mock/scenarios/foo.json yarn mock
+//   MOCK_HIDE_EPIC_EVENTS=1 yarn mock           # like the real client: no Dragon/Baron/Herald kills
+//
+// The clock can be changed while it runs (see mock/ctl.mjs, `yarn mock:time`):
+//   GET /mock                 status: { gameTime, speed, start, ended }
+//   GET /mock/time?t=25:00    jump to a game time (seconds or m:ss)
+//   GET /mock/reset           back to the start time
+//   GET /mock/speed?x=10      speed multiplier (0 pauses)
+//
+// A `GameEnd` event (community-documented: { EventName: "GameEnd", Result:
+// "Win" | "Lose" }, from the local player's point of view) ends the game and
+// stops the clock at its time.
 //
 // Then run the app against it:
 //   DEV_LOL_API_URL=http://localhost:3999/liveclientdata yarn tauri dev
@@ -17,15 +28,19 @@
 // ChampionKill events replayed so far (kills, deaths, assists), levels and CS
 // grow with the game time, and a ChampionKill victim stays dead for a while.
 // Each player's `items` (official playeritems shape) is the final build: the
-// inventory items (slots 0-5) appear one by one, consumables and the trinket
+// inventory items (slots 0-5) appear one by one (every `mockItemEverySec`
+// seconds, default 300; a mock-only field that isn't served), consumables and the trinket
 // (slot 6) are there from the start, and the Role Quest slot (7: Bot's boots,
 // Support's Control Wards) fills once the role quest is done (~15:00 here).
+//
+// Cooldowns aren't in the real API. For testing the display, a spell (or
+// item) may carry `cooldownDemo: { total, period, offset }`: it is "used"
+// every `period` seconds and served as `cooldown: { remaining, total }`.
 
 import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
 
 const port = Number(process.env.MOCK_PORT ?? 3999);
-const speed = Number(process.env.MOCK_SPEED ?? 1);
 const start = Number(process.env.MOCK_START ?? 0);
 const scenarioPath = process.env.MOCK_SCENARIO ?? new URL("./db.json", import.meta.url);
 
@@ -48,14 +63,62 @@ const load = () => {
   loadedMtime = mtime;
 };
 load();
-const startedAt = Date.now();
+// The clock: game time `base` at wall time `anchor`, running at `speed`.
+const clock = { base: start, anchor: Date.now(), speed: Number(process.env.MOCK_SPEED ?? 1) };
+const setClock = (time, speed = clock.speed) => Object.assign(clock, { base: Math.max(0, time), anchor: Date.now(), speed });
+
+// The real game client didn't send these when tested; hide them to try the
+// Control Panel's manual dragon entry. (The rift still transforms on the
+// second DragonKill, as mapTerrain does in a real game.)
+const hideEpicEvents = Boolean(process.env.MOCK_HIDE_EPIC_EVENTS);
+const EPIC_EVENTS = ["DragonKill", "BaronKill", "HeraldKill"];
+
+const withDemoCooldown = (obj, now) => {
+  if (!obj?.cooldownDemo) return obj;
+  const { cooldownDemo, ...rest } = obj;
+  const { total, period, offset = 0 } = cooldownDemo;
+  const sinceUse = (((now + offset) % period) + period) % period;
+  return sinceUse < total ? { ...rest, cooldown: { remaining: total - sinceUse, total } } : rest;
+};
 
 // Role Quest slot as the app assumes it (src-tauri/src/usecase/roster.rs), and
 // a rough time for the quest to be completed.
 const QUEST_SLOT = 7;
 const QUEST_DONE_AT = 900;
 
-const gameTime = () => start + ((Date.now() - startedAt) / 1000) * speed;
+// A GameEnd event in the scenario ends the game: the clock stops there.
+const endTime = () => allEvents.find((e) => e.EventName === "GameEnd")?.EventTime ?? Infinity;
+const gameTime = () => Math.min(clock.base + ((Date.now() - clock.anchor) / 1000) * clock.speed, endTime());
+
+/** "1500", "25:00" or "1:02:03" -> seconds; NaN if malformed. */
+const parseTime = (s) => {
+  if (s == null || s === "") return NaN;
+  const parts = String(s).split(":").map(Number);
+  return parts.some((n) => !Number.isFinite(n) || n < 0) ? NaN : parts.reduce((acc, n) => acc * 60 + n, 0);
+};
+
+const status = () => ({ gameTime: gameTime(), speed: clock.speed, start, ended: gameTime() >= endTime() });
+
+// Clock controls; each returns the new status, or an error message.
+const controls = {
+  "/mock": () => status(),
+  "/mock/time": (q) => {
+    const t = parseTime(q.get("t"));
+    if (Number.isNaN(t)) return { error: "t must be seconds or m:ss, e.g. ?t=1500 or ?t=25:00" };
+    setClock(t);
+    return status();
+  },
+  "/mock/reset": () => {
+    setClock(start);
+    return status();
+  },
+  "/mock/speed": (q) => {
+    const x = Number(q.get("x"));
+    if (!Number.isFinite(x) || x < 0) return { error: "x must be a number >= 0, e.g. ?x=10 (0 pauses)" };
+    setClock(gameTime(), x);
+    return status();
+  },
+};
 const eventsSoFar = () => {
   const now = gameTime();
   return allEvents.filter((e) => e.EventTime <= now);
@@ -71,7 +134,9 @@ const routes = {
         ? scenario.gamestats.mapTerrain
         : "Default",
   }),
-  "/liveclientdata/eventdata": () => ({ Events: eventsSoFar() }),
+  "/liveclientdata/eventdata": () => ({
+    Events: hideEpicEvents ? eventsSoFar().filter((e) => !EPIC_EVENTS.includes(e.EventName)) : eventsSoFar(),
+  }),
   "/liveclientdata/playerlist": () => {
     const now = gameTime();
     const kills = eventsSoFar().filter((e) => e.EventName === "ChampionKill");
@@ -82,15 +147,20 @@ const routes = {
       const lastDeath = kills.filter((e) => e.VictimName === p.riotIdGameName).at(-1);
       const respawnTimer = lastDeath ? lastDeath.EventTime + deathLength - now : 0;
       const csPerMinute = { JUNGLE: 6, UTILITY: 1.2 }[p.position] ?? 8.5;
-      // One finished item about every 5 minutes after 3:00.
-      const finished = Math.max(0, Math.floor((now - 180) / 300) + 1);
-      const items = (p.items ?? []).filter((item) =>
+      // One finished item every `mockItemEverySec` (default 5 minutes) after 3:00.
+      const finished = Math.max(0, Math.floor((now - 180) / (p.mockItemEverySec ?? 300)) + 1);
+      const items = (p.items ?? []).map((item) => withDemoCooldown(item, now)).filter((item) =>
         item.slot === QUEST_SLOT
           ? now >= QUEST_DONE_AT
           : item.slot === 6 || item.consumable || item.slot < finished,
       );
+      const { mockItemEverySec, ...player } = p;
       return {
-        ...p,
+        ...player,
+        summonerSpells: p.summonerSpells && {
+          summonerSpellOne: withDemoCooldown(p.summonerSpells.summonerSpellOne, now),
+          summonerSpellTwo: withDemoCooldown(p.summonerSpells.summonerSpellTwo, now),
+        },
         level,
         isDead: respawnTimer > 0,
         respawnTimer: Math.max(0, respawnTimer),
@@ -108,7 +178,16 @@ const routes = {
 };
 
 createServer((req, res) => {
-  const path = new URL(req.url, "http://localhost").pathname;
+  const url = new URL(req.url, "http://localhost");
+  const path = url.pathname.replace(/\/$/, "") || "/";
+  const control = controls[path];
+  if (control) {
+    const result = control(url.searchParams);
+    if (!result.error && path !== "/mock") console.log(`clock: ${result.gameTime.toFixed(0)}s at ${result.speed}x`);
+    res.writeHead(result.error ? 400 : 200, { "content-type": "application/json" });
+    res.end(JSON.stringify(result));
+    return;
+  }
   load();
   const route = routes[path];
   if (!route) {
@@ -120,5 +199,7 @@ createServer((req, res) => {
   res.end(JSON.stringify(route()));
 }).listen(port, () => {
   console.log(`mock game client: http://localhost:${port}/liveclientdata`);
-  console.log(`scenario: ${scenarioPath}  start: ${start}s  speed: ${speed}x  events: ${allEvents.length}`);
+  console.log(`scenario: ${scenarioPath}  start: ${start}s  speed: ${clock.speed}x  events: ${allEvents.length}`);
+  console.log(`clock controls: http://localhost:${port}/mock (time?t=25:00, reset, speed?x=10)`);
+  if (hideEpicEvents) console.log("Dragon/Baron/Herald kill events hidden (MOCK_HIDE_EPIC_EVENTS)");
 });

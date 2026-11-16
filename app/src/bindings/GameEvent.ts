@@ -4,4 +4,12 @@ export type GameEvent = { eventID: number, eventName: string, eventTime: number,
 /**
  * e.g. `Turret_T2_L_03_A`: `T1` is a blue (ORDER) turret, `T2` a red (CHAOS) one.
  */
-turretKilled: string | null, };
+turretKilled: string | null, 
+/**
+ * `Fire`, `Water`, `Earth`, `Air`, `Hextech`, `Chemtech` or `Elder`.
+ */
+dragonType: string | null, 
+/**
+ * e.g. `Barracks_T1_L1`: `T1` blue / `T2` red, `L1` top / `C1` mid / `R1` bot.
+ */
+inhibKilled: string | null, };

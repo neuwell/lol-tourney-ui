@@ -62,6 +62,13 @@
   - Mid の報酬はブーツの無料アップグレード（Tier 2 → 3）で、専用スロットではない
 - Role Quest スロットが API で何番の `slot` になるかは公開されていない。**7 番と仮定している**（`QUEST_SLOT`）。実際の試合を `yarn mock:record` で記録して確認すること
 - 重ねて持てるアイテム（コントロールワードなど）は `count` に個数が入る
+- **クールダウンは API にない**。サモナースペル（`summonerSpells`）は名前と説明だけ、アイテムにもクールダウンの項目はない。スキル（`activeplayerabilities`）は操作者本人の分だけで、これもクールダウンは入らない。アプリ側には `cooldown: { remaining, total }` の入れ物だけ用意してあり（`Cooldown`）、今はモックのテストデータだけが値を入れる
+
+### インヒビターとネクサスタワー（`usecase/base.rs`）
+
+- `InhibKilled` の名前（例 `Barracks_T1_L1`）: `T1` が青（ORDER）、`T2` が赤（CHAOS）。`L1` トップ、`C1` ミッド、`R1` ボット
+- ネクサスタワーは `TurretKilled` の `Turret_T1_C_01_A` / `Turret_T1_C_02_A`
+- 復活: インヒビターは 5 分（公式 wiki）。ネクサスタワーは 3 分（公式 wiki の記載。パッチ 26.01 の履歴は「X 秒後に復活」と値が抜けているので、違っていたら `NEXUS_TURRET_RESPAWN_SECS` を直す）
 
 ### チームごとの集計（`usecase/scoreboard.rs`）
 
@@ -71,7 +78,15 @@ API にはチーム単位の数字がないので、自前で集計している�
 - タワー: `TurretKilled` のタワー名で判定。`_T1_` は青チームのタワー（＝赤の得点）、`_T2_` は赤チームのタワー（＝青の得点）。ミニオンが壊しても数える
   - タワー名で判定できないときは、イベントの `KillerName` を `playerlist` の `riotIdGameName` / `riotId` / `summonerName` / `championName` と照らし合わせてチームを判定（`#タグ` の有無は無視）。一致しない名前は数えない
 - ソウルの属性だけは `gamestats.mapTerrain` から分かる（上記）。どちらのチームが何体取ったかは分からない
-- バロン・ドラゴン: 実際の試合では `BaronKill` / `DragonKill` が届かない（2026-11 に確認）ため、オーバーレイでは仮の値のまま。観戦画面からの OCR で取る予定
+- バロン（`usecase/barons.rs`）: 実際の試合では `BaronKill` が届かない（2026-11 に確認）ため、ドラゴンと同じく、届けばイベント、届かなければ Control Panel の手動入力で獲得を記録する。バロンのタイマーもこれから計算する。バロンの数の表示は OCR 待ち
+- バフ（`usecase/buffs.rs`）: バロンバフ 180 秒、エルダーバフ 150 秒（エルダーは要確認）。最後の獲得から計算する。死んだ選手はバフを失うが、表示はチーム単位の残り時間
+- ドラゴン（`usecase/dragons.rs`）: `DragonKill` が届けばそれを使い（倒したプレイヤーからチームを判定、`DragonType` を mapTerrain と同じ属性名に変換）、届かなければ Control Panel の手動入力を使う。2 つは混ぜない。属性ドラゴン 4 体目でソウル確定。手動の場合、1・2 体目は属性不明、3 体目以降はマップの属性、ソウル確定後はエルダー。次の出現時刻も、この獲得記録から計算する
+
+### 試合終了と勝敗
+
+- ネクサス破壊のイベントはない（公式のイベントのサンプルにもない）
+- `GameEnd` イベント（`Result`: `"Win"` / `"Lose"`）はコミュニティの資料にあるが、公式サンプルにはない。`Result` は操作者本人から見た勝敗なので、観戦中はどちらのチームが勝ったか分からない（観戦中は届かない可能性もある）
+- 勝敗を出すなら、配信では Control Panel から手動で入力するのが確実
 
 ### Replay API
 
@@ -90,7 +105,8 @@ API にはチーム単位の数字がないので、自前で集計している�
   - `cdn/{ver}/img/spell/{key}.png`
 - 全データの一括ダウンロード: `cdn/dragontail-{ver}.tgz`
 - 言語一覧: https://ddragon.leagueoflegends.com/cdn/languages.json
-- ドラゴンやオブジェクトのアイコンは Data Dragon に含まれていない。このリポジトリでは `public/` に置いている
+- ドラゴンやオブジェクトの画像・アイコンは Data Dragon に含まれていない。このリポジトリでは、オブジェクト（タワー・ゴールド・グラブ・ヘラルド・バロン、ドラゴン 7 属性と属性不明）はすべて自作の線画 SVG（`src/components/overlay/icons.tsx`）で描いている
+- Riot の画像はリポジトリにコミットしない。チャンピオン・スキン・アイテム・スペル・ルーンは、公式の Data Dragon から実行時に読み込む（Riot の「Legal Jibber Jabber」のライセンスは使用・表示が対象で、ファイルの再配布については明記がないため）。CommunityDragon（非公式）は URL 参照・コピーの可否が明記されておらず、パスも変わるので使わない
 
 ## その他の API
 
@@ -103,7 +119,7 @@ API にはチーム単位の数字がないので、自前で集計している�
 - 環境変数 `DEV_LOL_API_URL` を設定すると、API の接続先（`https://127.0.0.1:2999/liveclientdata` の部分）を差し替えられる
 - `yarn mock`（`mock/server.mjs`）で、`mock/db.json` などのシナリオを時間経過つきで再生するモックが起動する。`yarn mock:record` で本物の試合をシナリオとして記録できる。使い方は README を参照
 - オブジェクトのタイミングはハードコードしている（`usecase/baron.rs`, `usecase/drake.rs`）
-  - Grub: 〜6:00
+  - Grub: 〜6:00（ヴォイドグラブは 1 試合で計 3 体。両チームの獲得数の合計は最大 3）
   - Herald: 〜15:00
   - Baron: 初回 20:00、以降は討伐から 5 分後に湧く
   - Dragon: 初回 5:00、以降は討伐から 5 分後に湧く
