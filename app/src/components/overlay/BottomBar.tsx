@@ -39,7 +39,7 @@ const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
   const id = (side: string, p?: { name: string; champion_key: string }) => `${side}-${p?.name}-${p?.champion_key}`;
 
   return (
-    <div className="absolute inset-x-0 bottom-0 h-[262px] flex">
+    <div className="absolute inset-x-0 bottom-0 h-[244px] flex">
       <div className={`${PANEL} relative w-[260px] shrink-0 overflow-hidden bg-transparent`}>
         <CrossFade id={id(detailSide, detailPlayer)} className="h-full">
           <ChampionDetail

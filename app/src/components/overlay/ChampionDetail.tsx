@@ -1,7 +1,7 @@
 import React from "react";
 import type { PlayerView } from "../../bindings/PlayerView";
-import { championImage } from "../../hooks/useDataDragonVersion";
-import { Items, SpellsAndKeystone, formatGold } from "./Loadout";
+import { championImage, spellImage } from "../../hooks/useDataDragonVersion";
+import { CooldownVeil, Items, formatGold } from "./Loadout";
 import { SIDE, type Side } from "./theme";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -83,9 +83,34 @@ const ChampionDetail: React.FC<{
 
       {/* Build */}
       <div className="flex flex-col items-center gap-1.5">
-        <div className="flex items-center gap-2 max-w-full">
-          <SpellsAndKeystone player={player} version={version} runeIcons={runeIcons} />
-          <span className="text-[11px] text-white/75 truncate">{player.keystone_name}</span>
+        {/* One row, a size up from the stats table: spells side by side, then the
+            keystone and (apart from it) the secondary tree, then the keystone's name. */}
+        <div className="flex items-center gap-2.5 max-w-full">
+          <div className="flex gap-1 shrink-0">
+            {player.spells.map((s) => (
+              <div key={s.key} className="relative w-7 h-7 rounded-sm arcane-frame overflow-hidden">
+                <img src={spellImage(version, s.key)} alt={s.key} className="w-full h-full" />
+                <CooldownVeil cooldown={s.cooldown} />
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {player.keystone !== null && runeIcons[player.keystone] && (
+              <img
+                src={runeIcons[player.keystone]}
+                alt={player.keystone_name}
+                className="w-9 h-9 rounded-full overlay-bg-solid p-0.5 ring-1 ring-[#d9bd82]/40"
+              />
+            )}
+            {player.secondary_tree !== null && runeIcons[player.secondary_tree] && (
+              <img
+                src={runeIcons[player.secondary_tree]}
+                alt=""
+                className="w-[22px] h-[22px] rounded-full overlay-bg-solid p-0.5 ring-1 ring-[#d9bd82]/30"
+              />
+            )}
+          </div>
+          <span className="text-[11px] leading-tight text-white/75 min-w-0 line-clamp-2">{player.keystone_name}</span>
         </div>
         <Items player={player} side="red" version={version} />
       </div>

@@ -111,7 +111,7 @@ API にはチーム単位の数字がないので、自前で集計している�
 - 環境変数 `DEV_LOL_API_URL` を設定すると、API の接続先（`https://127.0.0.1:2999/liveclientdata` の部分）を差し替えられる
 - `yarn mock`（`mock/server.mjs`）で、`mock/db.json` などのシナリオを時間経過つきで再生するモックが起動する。`yarn mock:record` で本物の試合をシナリオとして記録できる。使い方は README を参照
 - オブジェクトのタイミングはハードコードしている（`usecase/baron.rs`, `usecase/drake.rs`）
-  - Grub: 〜6:00
+  - Grub: 〜6:00（ヴォイドグラブは 1 試合で計 3 体。両チームの獲得数の合計は最大 3）
   - Herald: 〜15:00
   - Baron: 初回 20:00、以降は討伐から 5 分後に湧く
   - Dragon: 初回 5:00、以降は討伐から 5 分後に湧く

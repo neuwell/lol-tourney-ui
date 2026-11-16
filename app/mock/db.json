@@ -230,20 +230,29 @@
         ]
       },
       {
-        "EventID": 30,
+        "EventID": 33,
         "EventName": "InhibKilled",
-        "EventTime": 1700.0,
+        "EventTime": 1740.0,
         "InhibKilled": "Barracks_T2_C1",
         "KillerName": "Player 2",
         "Assisters": [
-          "Player 1",
-          "Player 3"
+          "Player 1"
         ]
       },
       {
-        "EventID": 31,
+        "EventID": 34,
+        "EventName": "InhibKilled",
+        "EventTime": 1755.0,
+        "InhibKilled": "Barracks_T1_L1",
+        "KillerName": "Riot Gene",
+        "Assisters": [
+          "Player 6"
+        ]
+      },
+      {
+        "EventID": 35,
         "EventName": "TurretKilled",
-        "EventTime": 1760.0,
+        "EventTime": 1770.0,
         "TurretKilled": "Turret_T2_C_01_A",
         "KillerName": "Player 3",
         "Assisters": [
@@ -251,9 +260,19 @@
         ]
       },
       {
-        "EventID": 32,
+        "EventID": 36,
+        "EventName": "TurretKilled",
+        "EventTime": 1785.0,
+        "TurretKilled": "Turret_T1_C_02_A",
+        "KillerName": "Player 8",
+        "Assisters": [
+          "Player 9"
+        ]
+      },
+      {
+        "EventID": 37,
         "EventName": "InhibKilled",
-        "EventTime": 1850.0,
+        "EventTime": 1800.0,
         "InhibKilled": "Barracks_T1_R1",
         "KillerName": "Player 8",
         "Assisters": [
@@ -348,7 +367,7 @@
         {
           "canUse": true,
           "consumable": false,
-          "count": 1,
+          "count": 2,
           "displayName": "ステルス ワード",
           "itemID": 3340,
           "price": 0,
@@ -766,7 +785,7 @@
         {
           "canUse": true,
           "consumable": false,
-          "count": 1,
+          "count": 2,
           "displayName": "ステルス ワード",
           "itemID": 3340,
           "price": 0,
@@ -1307,7 +1326,7 @@
         {
           "canUse": true,
           "consumable": false,
-          "count": 1,
+          "count": 2,
           "displayName": "ステルス ワード",
           "itemID": 3340,
           "price": 0,

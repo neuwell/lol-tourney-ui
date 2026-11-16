@@ -12,7 +12,8 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side } & Assets> = ({ p
   if (!player) return <div className="flex-1" />;
   const dead = player.is_dead;
   return (
-    <div className={`flex-1 flex items-center gap-2.5 ${red ? "" : "flex-row-reverse"}`}>
+    // Every part has a fixed width and doesn't shrink, so the columns line up on every row.
+    <div className={`flex-1 flex items-center gap-2 [&>*]:shrink-0 ${red ? "" : "flex-row-reverse"}`}>
       <div className={`relative w-[42px] h-[42px] shrink-0 border ${SIDE[side].border} rounded-sm`}>
         <img
           src={championImage(version, player.champion_key)}
@@ -30,17 +31,19 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side } & Assets> = ({ p
           {player.level}
         </span>
       </div>
+      {/* CS matters most for reading a lane, so it sits right by the champion, a size up. */}
+      <div className="w-11 flex flex-col items-center">
+        <span className="arcane-num text-lg font-bold text-white leading-tight">{player.creep_score}</span>
+        <span className="arcane-title text-[9px] font-bold uppercase text-[#d9bd82]/70 leading-none">CS</span>
+      </div>
       <SpellsAndKeystone player={player} version={version} runeIcons={runeIcons} />
-      <div className={`w-28 flex flex-col ${red ? "items-start" : "items-end"}`}>
+      <div className={`w-24 flex flex-col ${red ? "items-start" : "items-end"}`}>
         <span className={`w-full truncate text-xs font-semibold ${red ? "text-left" : "text-right"} ${dead ? "text-white/40" : "text-white"}`}>
           {player.name}
         </span>
-        <div className={`flex items-baseline gap-2 ${red ? "" : "flex-row-reverse"}`}>
-          <span className="arcane-num text-[15px] font-bold text-white">
-            {player.kills}/{player.deaths}/{player.assists}
-          </span>
-          <span className="arcane-num text-xs text-white/60">{player.creep_score}</span>
-        </div>
+        <span className="arcane-num text-[15px] font-bold text-white">
+          {player.kills}/{player.deaths}/{player.assists}
+        </span>
       </div>
       <Items player={player} side={side} version={version} />
     </div>
@@ -59,17 +62,29 @@ const Arrow: React.FC<{ pointing: "left" | "right"; className: string }> = ({ po
  * without the unit (1.2 = 1,200). The number stays centred; each side has a
  * fixed slot for the arrow, shown only on the side ahead.
  */
-const LaneDiff: React.FC<{ blue?: PlayerView; red?: PlayerView }> = ({ blue, red }) => {
+const LaneDiff: React.FC<{ blue?: PlayerView; red?: PlayerView; label?: boolean }> = ({ blue, red, label }) => {
   if (!blue || !red) return <div className="w-16" />;
   const diff = blue.item_gold - red.item_gold;
   const ahead: Side | null = diff > 0 ? "blue" : diff < 0 ? "red" : null;
   return (
-    <div className="w-16 flex items-center px-0.5">
-      <Arrow pointing="left" className={`${SIDE.blue.text} ${ahead === "blue" ? "" : "invisible"}`} />
-      <span className={`flex-1 text-center arcane-num text-sm font-bold ${ahead ? SIDE[ahead].text : "text-white/50"}`}>
-        {ahead ? (Math.abs(diff) / 1000).toFixed(1) : "±0"}
-      </span>
-      <Arrow pointing="right" className={`${SIDE.red.text} ${ahead === "red" ? "" : "invisible"}`} />
+    <div className="relative w-16">
+      {/* The column's caption, only in the first row: a small line just above the
+          number, so the number stays centred like every other row. */}
+      {label && (
+        <span
+          className="absolute bottom-full left-1/2 -translate-x-1/2 mb-px arcane-title text-[8px] leading-none font-bold uppercase whitespace-nowrap text-[#d9bd82]/70"
+          title="Difference in the value of items held"
+        >
+          Item Gold
+        </span>
+      )}
+      <div className="w-full flex items-center px-0.5">
+        <Arrow pointing="left" className={`${SIDE.blue.text} ${ahead === "blue" ? "" : "invisible"}`} />
+        <span className={`flex-1 text-center arcane-num text-sm font-bold ${ahead ? SIDE[ahead].text : "text-white/50"}`}>
+          {ahead ? (Math.abs(diff) / 1000).toFixed(1) : "±0"}
+        </span>
+        <Arrow pointing="right" className={`${SIDE.red.text} ${ahead === "red" ? "" : "invisible"}`} />
+      </div>
     </div>
   );
 };
@@ -85,11 +100,6 @@ const StatsTable: React.FC<{ blue: PlayerView[]; red: PlayerView[]; highlight: n
   const rows = Math.max(blue.length, red.length);
   return (
     <div className="h-full flex flex-col justify-center px-3 py-1.5">
-      <div className="arcane-title flex items-center text-[10px] font-bold uppercase text-[#d9bd82]/70 mb-0.5">
-        <span className="flex-1" />
-        <span className="w-16 text-center whitespace-nowrap" title="Difference in the value of items held">Item Gold</span>
-        <span className="flex-1" />
-      </div>
       <div className="flex flex-col gap-0.5">
         {Array.from({ length: rows }, (_, i) => (
           <div key={i} className="relative flex items-center gap-2 px-2 py-px">
@@ -103,7 +113,7 @@ const StatsTable: React.FC<{ blue: PlayerView[]; red: PlayerView[]; highlight: n
               />
             ))}
             <PlayerCells player={blue[i]} side="blue" version={version} runeIcons={runeIcons} />
-            <LaneDiff blue={blue[i]} red={red[i]} />
+            <LaneDiff blue={blue[i]} red={red[i]} label={i === 0} />
             <PlayerCells player={red[i]} side="red" version={version} runeIcons={runeIcons} />
           </div>
         ))}

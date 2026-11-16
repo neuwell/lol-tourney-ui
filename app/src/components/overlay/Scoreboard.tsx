@@ -6,11 +6,13 @@ import { PANEL, SIDE, type Side } from "./theme";
 import { ElementIcon, GoldIcon, GrubIcon, InhibitorIcon, TowerIcon } from "./icons";
 import type { TeamBase } from "../../bindings/TeamBase";
 import type { Structure } from "../../bindings/Structure";
+import SlideDown from "./SlideDown";
 
 // Shown while a TeamScore field is null, i.e. until the spectator-screen OCR provides it.
+// Voidgrubs: 3 in total per game, so the two teams' counts add up to at most 3.
 const PLACEHOLDER = {
-  blue: { gold: 15200, grubs: 4, dragons: ["Chemtech"] },
-  red: { gold: 14800, grubs: 2, dragons: ["Hextech", "Infernal"] },
+  blue: { gold: 15200, grubs: 2, dragons: ["Chemtech"] },
+  red: { gold: 14800, grubs: 1, dragons: ["Hextech", "Infernal"] },
 };
 
 const Stat: React.FC<{ icon: React.ReactNode; value: React.ReactNode; large?: boolean }> = ({ icon, value, large }) => (
@@ -20,19 +22,40 @@ const Stat: React.FC<{ icon: React.ReactNode; value: React.ReactNode; large?: bo
   </div>
 );
 
-const Dragons: React.FC<{ dragons: string[]; side: Side }> = ({ dragons, side }) => (
-  <div className={`flex gap-1 ${side === "blue" ? "flex-row-reverse" : ""}`}>
-    {dragons.map((kind, i) => (
-      // Unknown elements (entered by hand before the rift transformed) get the plain dragon.
-      <span key={i} className="w-6 h-6 flex items-center justify-center">
-        <ElementIcon element={kind} className="w-5 h-5" />
-      </span>
-    ))}
-  </div>
-);
+/** Index of the dragon that secured the soul: the fourth elemental (non-Elder) one. */
+const soulDragonIndex = (dragons: string[]) => {
+  let elemental = 0;
+  return dragons.findIndex((kind) => kind !== "Elder" && ++elemental === 4);
+};
+
+const Dragons: React.FC<{ dragons: string[]; side: Side; hasSoul: boolean }> = ({ dragons, side, hasSoul }) => {
+  const soulAt = hasSoul ? soulDragonIndex(dragons) : -1;
+  return (
+    <div className={`flex gap-1 ${side === "blue" ? "flex-row-reverse" : ""}`}>
+      {dragons.map((kind, i) => (
+        // Unknown elements (entered by hand before the rift transformed) get the plain dragon.
+        // The soul dragon is ringed in gold.
+        <span
+          key={i}
+          title={i === soulAt ? "Dragon Soul" : undefined}
+          className={`w-6 h-6 flex items-center justify-center rounded-full ${
+            i === soulAt ? "ring-[1.5px] ring-[#d9bd82] overlay-bg-well" : ""
+          }`}
+        >
+          <ElementIcon element={kind} className={i === soulAt ? "w-4 h-4" : "w-5 h-5"} />
+        </span>
+      ))}
+    </div>
+  );
+};
 
 /** One team's half: name and stats, mirrored for red so both read outward-in. */
-const TeamHalf: React.FC<{ side: Side; name: string; score?: TeamScore }> = ({ side, name, score }) => {
+const TeamHalf: React.FC<{ side: Side; name: string; score?: TeamScore; hasSoul: boolean }> = ({
+  side,
+  name,
+  score,
+  hasSoul,
+}) => {
   const p = PLACEHOLDER[side];
   const gold = (score?.gold ?? p.gold) / 1000;
   // Outer edge -> centre: name, towers, gold (gold is the most important, so larger and next to the kills).
@@ -53,16 +76,22 @@ const TeamHalf: React.FC<{ side: Side; name: string; score?: TeamScore }> = ({ s
       {/* Second row: voidgrubs at the outer edge, dragons towards the centre. */}
       <div className={`h-7 flex items-center justify-between text-white ${blue ? "" : "flex-row-reverse"}`}>
         <div className="[&_span.arcane-num]:text-base">{grubs}</div>
-        <Dragons dragons={score?.dragons ?? p.dragons} side={side} />
+        <Dragons dragons={score?.dragons ?? p.dragons} side={side} hasSoul={hasSoul} />
       </div>
     </div>
   );
 };
 
 /** One inhibitor or nexus turret: gold while standing, greyed out with a respawn countdown while down. */
-const StructureCell: React.FC<{ s: Structure; now: number; icon: React.ReactNode }> = ({ s, now, icon }) => (
-  <div className="flex flex-col items-center w-8">
-    <span className={s.destroyed ? "text-white/25" : "arcane-gold"}>{icon}</span>
+const StructureCell: React.FC<{ s: Structure; now: number; icon: React.ReactNode; side: Side }> = ({
+  s,
+  now,
+  icon,
+  side,
+}) => (
+  <div className="flex flex-col items-center w-7">
+    {/* Standing: the team's colour; down: grey with the respawn countdown. */}
+    <span className={s.destroyed ? "text-white/25" : SIDE[side].text}>{icon}</span>
     <span className="arcane-num text-[11px] leading-tight text-white/85 h-3.5">
       {s.destroyed && s.respawn_time !== null ? formatTime(s.respawn_time - now) : ""}
     </span>
@@ -72,16 +101,20 @@ const StructureCell: React.FC<{ s: Structure; now: number; icon: React.ReactNode
 /** A team's inhibitors (top, mid, bot) and nexus turrets, shown while any of its inhibitors is down. */
 const BasePanel: React.FC<{ base: TeamBase; now: number; side: Side }> = ({ base, now, side }) => {
   const inhibitors = base.inhibitors.map((s, i) => (
-    <StructureCell key={`i${i}`} s={s} now={now} icon={<InhibitorIcon title={["Top", "Mid", "Bot"][i]} />} />
+    <StructureCell key={`i${i}`} s={s} now={now} side={side} icon={<InhibitorIcon title={["Top", "Mid", "Bot"][i]} />} />
   ));
   const nexus = base.nexus_turrets.map((s, i) => (
-    <StructureCell key={`n${i}`} s={s} now={now} icon={<TowerIcon title="Nexus turret" />} />
+    <StructureCell key={`n${i}`} s={s} now={now} side={side} icon={<TowerIcon title="Nexus turret" />} />
   ));
   // Inhibitors next to the bar, nexus turrets on the outside (mirrored for blue).
   return (
-    <div className={`${PANEL} relative rounded-b-md h-12 px-2 flex items-center gap-1 ${side === "blue" ? "flex-row-reverse" : ""}`}>
+    <div
+      className={`${PANEL} relative rounded-b-md h-12 flex items-center gap-0.5 ${
+        side === "blue" ? "flex-row-reverse px-1.5" : "px-1.5"
+      }`}
+    >
       {inhibitors}
-      <div className="arcane-rule-v self-stretch my-2 mx-1" />
+      <div className="arcane-rule-v self-stretch my-2 mx-0.5" />
       {nexus}
     </div>
   );
@@ -92,7 +125,6 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const game = state?.game;
   const blue = game?.scoreboard.blue;
   const red = game?.scoreboard.red;
-  const soul = game?.next_drake.soul;
   const soulOwner = game?.next_drake.soul_owner ?? null;
 
   return (
@@ -103,7 +135,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent}`} />
 
         <div className="flex-1 pl-6 pr-4">
-          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} />
+          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} />
         </div>
 
         <div className="arcane-rule-v my-2" />
@@ -118,16 +150,15 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className="arcane-rule-v my-2" />
 
         <div className="flex-1 pl-4 pr-6">
-          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} />
+          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} />
         </div>
       </div>
 
-      {/* Outside the bar on each team's side: its base (while an inhibitor is down), then the soul. */}
+      {/* Outside the bar on each team's side: its base, while one of its inhibitors is down. */}
       {(["blue", "red"] as const).map((side) => {
-        const base = game?.bases[side];
-        const showBase = base?.inhibitors.some((s) => s.destroyed);
-        const showSoul = soul && soulOwner === side;
-        if (!showBase && !showSoul) return null;
+        const base = game?.bases?.[side];
+        const showBase = Boolean(base?.inhibitors.some((s) => s.destroyed));
+        // Drops in from the top when it appears and slides back up when it goes.
         return (
           <div
             key={side}
@@ -135,13 +166,9 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
               side === "blue" ? "right-full mr-2 flex-row-reverse" : "left-full ml-2"
             }`}
           >
-            {showBase && base && <BasePanel base={base} now={game?.game_time ?? 0} side={side} />}
-            {showSoul && (
-              <div className={`${PANEL} relative rounded-b-md h-12 px-3 flex items-center gap-2`}>
-                <ElementIcon element={soul} className="w-6 h-6" />
-                <span className="arcane-title arcane-gold text-xs font-bold uppercase whitespace-nowrap">{soul} Soul</span>
-              </div>
-            )}
+            <SlideDown show={showBase}>
+              {base && <BasePanel base={base} now={game?.game_time ?? 0} side={side} />}
+            </SlideDown>
           </div>
         );
       })}

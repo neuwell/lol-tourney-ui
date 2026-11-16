@@ -65,16 +65,23 @@ export const SpellsAndKeystone: React.FC<{
   );
 };
 
-// Wards whose count is always worth showing (the API has no trinket charges).
-const WARD_ITEMS = [2055]; // Control Ward
+// Wards whose count is always shown: Control Ward (held), Stealth Ward trinket
+// (charges, as reported in `count`; Oracle Lens / Farsight have none).
+const WARD_ITEMS = [2055, 3340];
 
-const ItemIcon: React.FC<{ item: ItemView | null; version: string; className: string }> = ({ item, version, className }) => (
+const ItemIcon: React.FC<{ item: ItemView | null; version: string; className: string; round?: boolean }> = ({
+  item,
+  version,
+  className,
+  round,
+}) => (
   <div className={`relative w-6 h-6 shrink-0 ${className}`}>
     {item && (
       <img
         src={itemImage(version, item.id)}
         alt=""
-        className="w-full h-full"
+        // Round slots clip the image only, so the count can sit over the edge.
+        className={`w-full h-full ${round ? "rounded-full" : ""}`}
         // Items removed from Data Dragon: leave the slot empty rather than a broken image.
         onError={(e) => (e.currentTarget.style.visibility = "hidden")}
       />
@@ -107,7 +114,7 @@ export const Items: React.FC<{ player: PlayerView; side: Side; version: string }
       version={version}
       className={showQuest ? "overlay-bg-well ring-1 ring-[#d9bd82]/70" : "invisible"}
     />,
-    <ItemIcon key="trinket" item={player.trinket} version={version} className="overlay-bg-well rounded-full overflow-hidden" />,
+    <ItemIcon key="trinket" item={player.trinket} version={version} className="overlay-bg-well rounded-full" round />,
   ];
   const inventory = (
     <div className="flex gap-0.5">
