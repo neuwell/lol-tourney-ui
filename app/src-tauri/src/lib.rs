@@ -1,3 +1,4 @@
+mod ocr;
 mod repository;
 mod server;
 mod state;
@@ -76,6 +77,62 @@ fn viewer_info(info: State<'_, ViewerInfo>) -> ViewerInfo {
 }
 
 /// Forward every state change to the app's windows as a `state` event.
+#[tauri::command]
+fn set_ocr_enabled(tracker: State<'_, Arc<Tracker>>, enabled: bool) {
+    tracker.set_ocr_enabled(enabled);
+}
+
+#[tauri::command]
+fn set_ocr_language(tracker: State<'_, Arc<Tracker>>, language: ocr::Language) {
+    tracker.set_ocr_language(language);
+}
+
+#[tauri::command]
+fn undo_announcement(tracker: State<'_, Arc<Tracker>>) {
+    tracker.undo_last_announcement();
+}
+
+/// Reads the announcement banner a few times a second while OCR is on, on its
+/// own thread (screen copy and OCR are blocking calls).
+fn run_ocr(tracker: Arc<Tracker>) {
+    std::thread::spawn(move || {
+        let mut watcher = None;
+        loop {
+            std::thread::sleep(ocr::TICK);
+            let settings = tracker.snapshot().ocr;
+            if !settings.enabled {
+                continue;
+            }
+            if watcher.is_none() {
+                match ocr::platform() {
+                    Ok((source, recognizer)) => {
+                        watcher = Some(ocr::Watcher::new(source, recognizer))
+                    }
+                    Err(e) => {
+                        tracker.set_ocr_state("unsupported", Some(e), None);
+                        continue;
+                    }
+                }
+            }
+            let Some(w) = watcher.as_mut() else { continue };
+            match w.tick(settings.language, std::time::Instant::now()) {
+                Ok(ocr::Tick::NoWindow) => tracker.set_ocr_state("no-window", None, None),
+                Ok(ocr::Tick::Idle) => tracker.set_ocr_state("running", None, None),
+                Ok(ocr::Tick::Read(text, announcement)) => {
+                    tracker.set_ocr_state("running", None, Some(text));
+                    if let Some(a) = announcement {
+                        log::info!("announcement: {a:?}");
+                        if let Err(e) = tracker.record_announcement(&a) {
+                            tracker.set_ocr_state("running", Some(e), None);
+                        }
+                    }
+                }
+                Err(e) => tracker.set_ocr_state("error", Some(e), None),
+            }
+        }
+    });
+}
+
 async fn emit_state_changes(app: AppHandle, tracker: Arc<Tracker>) {
     let mut rx = tracker.subscribe();
     while rx.changed().await.is_ok() {
@@ -103,6 +160,7 @@ pub fn run() {
             let poller = tracker.clone();
             tauri::async_runtime::spawn(async move { poller.run().await });
             tauri::async_runtime::spawn(emit_state_changes(handle.clone(), tracker.clone()));
+            run_ocr(tracker.clone());
 
             let info = match tauri::async_runtime::block_on(server::bind(&handle)) {
                 Ok(viewer) => {
@@ -136,6 +194,9 @@ pub fn run() {
             undo_dragon,
             add_baron,
             undo_baron,
+            set_ocr_enabled,
+            set_ocr_language,
+            undo_announcement,
             set_teams,
             viewer_info
         ])

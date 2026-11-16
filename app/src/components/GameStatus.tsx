@@ -4,8 +4,22 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import type { ViewerInfo } from "../bindings/ViewerInfo";
 import { useViewState } from "../hooks/useViewState";
 import { formatTime } from "../lib/time";
+import type { Objective } from "../bindings/Objective";
 
 const card = "bg-white shadow-md rounded-lg p-4";
+
+const OCR_STATE: Record<string, { label: string; className: string }> = {
+  off: { label: "停止中", className: "text-gray-500" },
+  running: { label: "読み取り中", className: "text-green-600" },
+  "no-window": { label: "ゲームのウィンドウが見つかりません", className: "text-amber-600" },
+  unsupported: { label: "この環境では使えません", className: "text-gray-500" },
+  error: { label: "エラー", className: "text-red-600" },
+};
+
+const objectiveLabel = (objective: Objective) =>
+  objective.kind === "Dragon"
+    ? `${objective.element} ドラゴン`
+    : { Voidgrubs: "ヴォイドグラブ", RiftHerald: "リフトヘラルド", Baron: "バロン", Elder: "エルダードラゴン" }[objective.kind];
 
 // Same as DEFAULT_OVERLAY_BACKGROUND in src-tauri/src/state.rs (deep dark grey).
 const DEFAULT_OVERLAY_BACKGROUND = "#1c1d22";
@@ -48,6 +62,11 @@ const GameStatus: React.FC = () => {
   const addDragon = (side: "blue" | "red") => invoke("add_dragon", { side }).catch(console.error);
   const undoDragon = () => invoke("undo_dragon").catch(console.error);
   const teamLabel = (side: "blue" | "red") => (side === "blue" ? state?.teams.blue : state?.teams.red) ?? side;
+
+  const ocr = state?.ocr;
+  const setOcrEnabled = (enabled: boolean) => invoke("set_ocr_enabled", { enabled }).catch(console.error);
+  const setOcrLanguage = (language: string) => invoke("set_ocr_language", { language }).catch(console.error);
+  const undoAnnouncement = () => invoke("undo_announcement").catch(console.error);
 
   const showPlayerStats = state?.show_player_stats ?? true;
   const togglePlayerStats = () =>
@@ -216,6 +235,72 @@ const GameStatus: React.FC = () => {
               </li>
             ))}
           </ol>
+        )}
+      </div>
+
+      {/* アナウンスの読み取り(OCR) */}
+      <div className={card}>
+        <div className="flex justify-between items-start gap-4">
+          <div>
+            <p className="font-semibold">アナウンスの読み取り(OCR)</p>
+            <p className="text-gray-500 text-sm">
+              ゲーム画面中央のアナウンス(「Red team has slain the Hextech Drake!」など)を読み取り、ドラゴン・バロン・ヘラルド・グラブの獲得を記録します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください
+            </p>
+          </div>
+          <button
+            onClick={() => setOcrEnabled(!ocr?.enabled)}
+            className={`shrink-0 px-4 py-2 font-semibold rounded transition ${
+              ocr?.enabled ? "bg-green-500 text-white hover:bg-green-600" : "bg-gray-300 text-gray-700 hover:bg-gray-400"
+            }`}
+          >
+            {ocr?.enabled ? "ON" : "OFF"}
+          </button>
+        </div>
+        <div className="flex items-center gap-3 mt-3 text-sm">
+          <label className="flex items-center gap-2">
+            ゲームの言語
+            <select
+              value={ocr?.language ?? "english"}
+              onChange={(e) => setOcrLanguage(e.target.value)}
+              className="border rounded px-2 py-1 bg-white"
+            >
+              <option value="english">English</option>
+              <option value="japanese" disabled>
+                日本語(準備中)
+              </option>
+            </select>
+          </label>
+          <span className={`ml-auto ${OCR_STATE[ocr?.state ?? "off"]?.className ?? "text-gray-600"}`}>
+            {OCR_STATE[ocr?.state ?? "off"]?.label ?? ocr?.state}
+            {ocr?.error && `: ${ocr.error}`}
+          </span>
+        </div>
+        {ocr?.enabled && (
+          <div className="mt-2 text-sm text-gray-700 space-y-1">
+            <p>
+              最後に読んだ文字: <code className="bg-gray-100 rounded px-1">{ocr.last_text ?? "—"}</code>
+            </p>
+            <div className="flex items-center gap-2">
+              <span>
+                最後に記録したもの:{" "}
+                {ocr.last_announcement ? (
+                  <>
+                    <span className={ocr.last_announcement.side === "blue" ? "text-blue-600" : "text-red-600"}>
+                      {teamLabel(ocr.last_announcement.side)}
+                    </span>{" "}
+                    {objectiveLabel(ocr.last_announcement.objective)}
+                  </>
+                ) : (
+                  "—"
+                )}
+              </span>
+              {ocr.last_announcement && (
+                <button onClick={undoAnnouncement} className="px-2 py-0.5 text-xs rounded bg-gray-200 hover:bg-gray-300">
+                  取り消し
+                </button>
+              )}
+            </div>
+          </div>
         )}
       </div>
 

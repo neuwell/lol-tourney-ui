@@ -2,6 +2,7 @@ pub mod baron;
 pub mod barons;
 pub mod base;
 pub mod buffs;
+pub mod camps;
 pub mod dragons;
 pub mod drake;
 pub mod roster;

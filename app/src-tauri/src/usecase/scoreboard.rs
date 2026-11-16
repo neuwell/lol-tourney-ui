@@ -27,6 +27,8 @@ pub struct TeamScore {
     pub grubs: Option<u32>,
     /// Barons taken. Not available yet (OCR).
     pub barons: Option<u32>,
+    /// Rift Heralds taken (from the announcement banner).
+    pub heralds: Option<u32>,
     /// Element of each dragon taken, oldest first (`Infernal`, `Ocean`,
     /// `Mountain`, `Cloud`, `Hextech`, `Chemtech`, `Elder`). Not available yet (OCR).
     pub dragons: Option<Vec<String>>,
