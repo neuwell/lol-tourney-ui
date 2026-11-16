@@ -51,7 +51,9 @@
         "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
         // ホストで GH_TOKEN を export しておけば gh auth login 不要で gh が使える
         // (未設定なら空になり、ボリューム内の gh auth login の認証が使われる)
-        "GH_TOKEN": "${localEnv:GH_TOKEN}"
+        "GH_TOKEN": "${localEnv:GH_TOKEN}",
+        // noVNC の仮想画面の広さ(デフォルトは 1440x768 で、Control Panel が縦に収まらない)
+        "VNC_RESOLUTION": "1920x1080x16"
     },
     // The container runs as root (no sudo, no vscode user), so no chown is needed.
     // A failing postCreateCommand would also skip postStartCommand below.
