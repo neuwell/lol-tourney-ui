@@ -5,17 +5,15 @@
     "service": "rust-devcontainer",
     // Open the repository root so .github/ and .devcontainer/ are visible too.
     "workspaceFolder": "/work",
+    // http://localhost:6080/vnc.html : the app window (noVNC)
+    // http://localhost:1420/viewer.html : the overlay (Vite dev server)
     "forwardPorts": [
         6080,
-        2999,
-        1420,
-        3939
+        1420
     ],
     "portsAttributes": {
         "6080": { "label": "noVNC (app window)" },
-        "2999": { "label": "Mock game client (HTTPS)" },
-        "1420": { "label": "Vite dev server / Viewer (viewer.html)" },
-        "3939": { "label": "Viewer server (redirects to Vite in dev)" }
+        "1420": { "label": "Viewer (viewer.html)" }
     },
     "features": {
         "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {},
