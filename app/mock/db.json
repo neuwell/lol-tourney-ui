@@ -130,12 +130,76 @@
         "EventTime": 0.0,
         "Acer": "Riot Tuxedo",
         "AcingTeam": "ORDER"
+      },
+      {
+        "EventID": 16,
+        "EventName": "ChampionKill",
+        "EventTime": 195.0,
+        "VictimName": "Player 1",
+        "KillerName": "Player 6",
+        "Assisters": []
+      },
+      {
+        "EventID": 17,
+        "EventName": "ChampionKill",
+        "EventTime": 420.0,
+        "VictimName": "Player 7",
+        "KillerName": "Player 2",
+        "Assisters": []
+      },
+      {
+        "EventID": 18,
+        "EventName": "ChampionKill",
+        "EventTime": 610.0,
+        "VictimName": "Riot Gene",
+        "KillerName": "Riot Tuxedo",
+        "Assisters": []
+      },
+      {
+        "EventID": 19,
+        "EventName": "ChampionKill",
+        "EventTime": 615.0,
+        "VictimName": "Player 8",
+        "KillerName": "Player 3",
+        "Assisters": []
+      },
+      {
+        "EventID": 20,
+        "EventName": "ChampionKill",
+        "EventTime": 900.0,
+        "VictimName": "Player 2",
+        "KillerName": "Player 7",
+        "Assisters": []
+      },
+      {
+        "EventID": 21,
+        "EventName": "ChampionKill",
+        "EventTime": 1205.0,
+        "VictimName": "Player 9",
+        "KillerName": "Player 1",
+        "Assisters": []
+      },
+      {
+        "EventID": 22,
+        "EventName": "ChampionKill",
+        "EventTime": 1212.0,
+        "VictimName": "Player 6",
+        "KillerName": "Player 3",
+        "Assisters": []
+      },
+      {
+        "EventID": 23,
+        "EventName": "ChampionKill",
+        "EventTime": 1480.0,
+        "VictimName": "Player 4",
+        "KillerName": "Player 8",
+        "Assisters": []
       }
     ]
   },
   "playerlist": [
     {
-      "championName": "Annie",
+      "championName": "Ornn",
       "riotId": "Riot Tuxedo#JP1",
       "riotIdGameName": "Riot Tuxedo",
       "riotIdTagLine": "JP1",
@@ -147,10 +211,15 @@
         "deaths": 0,
         "kills": 1,
         "wardScore": 0.0
-      }
+      },
+      "rawChampionName": "game_character_displayname_Ornn",
+      "position": "TOP",
+      "level": 18,
+      "isDead": false,
+      "respawnTimer": 0.0
     },
     {
-      "championName": "Garen",
+      "championName": "Vi",
       "riotId": "Player 1#JP1",
       "riotIdGameName": "Player 1",
       "riotIdTagLine": "JP1",
@@ -162,7 +231,12 @@
         "deaths": 0,
         "kills": 0,
         "wardScore": 0.0
-      }
+      },
+      "rawChampionName": "game_character_displayname_Vi",
+      "position": "JUNGLE",
+      "level": 18,
+      "isDead": false,
+      "respawnTimer": 0.0
     },
     {
       "championName": "Ahri",
@@ -177,7 +251,12 @@
         "deaths": 0,
         "kills": 0,
         "wardScore": 0.0
-      }
+      },
+      "rawChampionName": "game_character_displayname_Ahri",
+      "position": "MIDDLE",
+      "level": 18,
+      "isDead": false,
+      "respawnTimer": 0.0
     },
     {
       "championName": "Jinx",
@@ -192,7 +271,12 @@
         "deaths": 0,
         "kills": 0,
         "wardScore": 0.0
-      }
+      },
+      "rawChampionName": "game_character_displayname_Jinx",
+      "position": "BOTTOM",
+      "level": 18,
+      "isDead": false,
+      "respawnTimer": 0.0
     },
     {
       "championName": "Lulu",
@@ -207,7 +291,12 @@
         "deaths": 0,
         "kills": 0,
         "wardScore": 0.0
-      }
+      },
+      "rawChampionName": "game_character_displayname_Lulu",
+      "position": "UTILITY",
+      "level": 18,
+      "isDead": false,
+      "respawnTimer": 0.0
     },
     {
       "championName": "Darius",
@@ -222,10 +311,15 @@
         "deaths": 0,
         "kills": 0,
         "wardScore": 0.0
-      }
+      },
+      "rawChampionName": "game_character_displayname_Darius",
+      "position": "TOP",
+      "level": 18,
+      "isDead": false,
+      "respawnTimer": 0.0
     },
     {
-      "championName": "LeeSin",
+      "championName": "Lee Sin",
       "riotId": "Player 6#JP1",
       "riotIdGameName": "Player 6",
       "riotIdTagLine": "JP1",
@@ -237,7 +331,12 @@
         "deaths": 0,
         "kills": 0,
         "wardScore": 0.0
-      }
+      },
+      "rawChampionName": "game_character_displayname_LeeSin",
+      "position": "JUNGLE",
+      "level": 18,
+      "isDead": false,
+      "respawnTimer": 0.0
     },
     {
       "championName": "Zed",
@@ -252,7 +351,12 @@
         "deaths": 0,
         "kills": 0,
         "wardScore": 0.0
-      }
+      },
+      "rawChampionName": "game_character_displayname_Zed",
+      "position": "MIDDLE",
+      "level": 18,
+      "isDead": false,
+      "respawnTimer": 0.0
     },
     {
       "championName": "Caitlyn",
@@ -267,7 +371,12 @@
         "deaths": 0,
         "kills": 0,
         "wardScore": 0.0
-      }
+      },
+      "rawChampionName": "game_character_displayname_Caitlyn",
+      "position": "BOTTOM",
+      "level": 18,
+      "isDead": false,
+      "respawnTimer": 0.0
     },
     {
       "championName": "Thresh",
@@ -282,7 +391,12 @@
         "deaths": 0,
         "kills": 0,
         "wardScore": 0.0
-      }
+      },
+      "rawChampionName": "game_character_displayname_Thresh",
+      "position": "UTILITY",
+      "level": 18,
+      "isDead": false,
+      "respawnTimer": 0.0
     }
   ]
 }

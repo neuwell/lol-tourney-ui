@@ -127,6 +127,7 @@ mod tests {
             summoner_name: format!("{game_name}#JP1"),
             team: team.to_string(),
             scores: Scores { kills },
+            ..Player::default()
         }
     }
 

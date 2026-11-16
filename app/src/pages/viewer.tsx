@@ -1,7 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import Viewer from "../components/Viewer";
-import Dragons from "../components/Dragons";
 import { useViewerSocket } from "../hooks/useViewerSocket";
 import "../css/Viewer.css";
 
@@ -10,10 +9,7 @@ import "../css/Viewer.css";
 const ViewerPage: React.FC = () => {
   const state = useViewerSocket();
   return (
-    <div className="max-w-4xl mx-auto min-h-screen">
-      <Viewer state={state}></Viewer>
-      <Dragons scoreboard={state?.game?.scoreboard}></Dragons>
-    </div>
+    <Viewer state={state}></Viewer>
   );
 };
 
