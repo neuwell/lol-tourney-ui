@@ -1,6 +1,6 @@
 [package]
 name = "lol-tourney-ui-desktop"
-version = "0.6.0"
+version = "0.7.0"
 description = "LoL tournament broadcast UI"
 authors = ["neuwell"]
 edition = "2021"

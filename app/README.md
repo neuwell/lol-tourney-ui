@@ -158,10 +158,10 @@ yarn tauri build          # 実行中の OS 向けにローカルでビルド
 2. `main` で、そのバージョンのタグを切って push する
 
    ```sh
-   git tag app-v0.6.0 && git push origin app-v0.6.0
+   git tag app-v0.7.0 && git push origin app-v0.7.0
    ```
 
-3. Actions の `publish` が終わったら、Releases にある下書き「App v0.6.0」の中身を確認し、Publish release を押す
+3. Actions の `publish` が終わったら、Releases にある下書き「App v0.7.0」の中身を確認し、Publish release を押す
 
 - タグと `tauri.conf.json` のバージョンが一致しないと、ビルドは失敗します。
 - Actions タブから手動で実行することもできます（workflow_dispatch）。
