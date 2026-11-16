@@ -24,8 +24,10 @@ League of Legends の試合ステータス（ゲーム時間、ドラゴンや�
 ### OBS の設定
 
 1. アプリを起動し、Control Panel に表示される Viewer URL をコピーします（本番ビルドでは `http://localhost:3939/`）。
-2. OBS で「ソース → ブラウザ」を追加し、URL に貼り付けます。背景は透過されます。
+2. OBS で「ソース → ブラウザ」を追加し、URL に貼り付けます。幅 1920・高さ 1080 にしてください（オーバーレイはこのサイズで配置しています）。背景は透過されます。
 3. Control Panel の Auto Switch を ON にすると、取得が始まります。
+
+- 左右のチャンピオンアイコンは Data Dragon（`ddragon.leagueoflegends.com`）から読み込むので、配信 PC がインターネットにつながっている必要があります。
 
 ## セットアップ
 

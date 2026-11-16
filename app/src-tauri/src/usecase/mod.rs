@@ -1,5 +1,6 @@
 pub mod baron;
 pub mod drake;
+pub mod roster;
 pub mod scoreboard;
 
 use crate::repository::game_events::GameEvent;

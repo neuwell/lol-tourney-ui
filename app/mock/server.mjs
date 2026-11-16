@@ -14,7 +14,8 @@
 //
 // A scenario file is { "gamestats": {...}, "eventdata": { "Events": [...] }, "playerlist": [...] },
 // e.g. the output of `yarn mock:record`. Each player's kill count follows the
-// ChampionKill events replayed so far.
+// ChampionKill events replayed so far, levels rise with the game time, and a
+// ChampionKill victim stays dead (with a respawn countdown) for a while.
 
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
@@ -47,11 +48,22 @@ const routes = {
   }),
   "/liveclientdata/eventdata": () => ({ Events: eventsSoFar() }),
   "/liveclientdata/playerlist": () => {
+    const now = gameTime();
     const kills = eventsSoFar().filter((e) => e.EventName === "ChampionKill");
-    return players.map((p) => ({
-      ...p,
-      scores: { ...p.scores, kills: kills.filter((e) => e.KillerName === p.riotIdGameName).length },
-    }));
+    return players.map((p) => {
+      const level = Math.min(18, 1 + Math.floor(now / 90));
+      // Roughly the real curve: longer deaths later in the game.
+      const deathLength = 6 + level * 2.5;
+      const lastDeath = kills.filter((e) => e.VictimName === p.riotIdGameName).at(-1);
+      const respawnTimer = lastDeath ? lastDeath.EventTime + deathLength - now : 0;
+      return {
+        ...p,
+        level,
+        isDead: respawnTimer > 0,
+        respawnTimer: Math.max(0, respawnTimer),
+        scores: { ...p.scores, kills: kills.filter((e) => e.KillerName === p.riotIdGameName).length },
+      };
+    });
   },
 };
 
