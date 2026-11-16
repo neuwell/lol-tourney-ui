@@ -14,4 +14,8 @@ connected: boolean, last_error: string | null,
 /**
  * The last game data received; kept while disconnected.
  */
-game: GameView | null, teams: Teams, };
+game: GameView | null, teams: Teams, 
+/**
+ * Whether the overlay shows the player stats panel (toggled from the Control Panel).
+ */
+show_player_stats: boolean, };

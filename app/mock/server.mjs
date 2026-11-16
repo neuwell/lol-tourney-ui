@@ -14,8 +14,9 @@
 //
 // A scenario file is { "gamestats": {...}, "eventdata": { "Events": [...] }, "playerlist": [...] },
 // e.g. the output of `yarn mock:record`. Each player's kill count follows the
-// ChampionKill events replayed so far, levels rise with the game time, and a
-// ChampionKill victim stays dead (with a respawn countdown) for a while.
+// ChampionKill events replayed so far (kills, deaths, assists), levels, CS and
+// items grow with the game time (items from each player's `build` list, plus
+// `trinket` in slot 6), and a ChampionKill victim stays dead for a while.
 
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
@@ -56,12 +57,27 @@ const routes = {
       const deathLength = 6 + level * 2.5;
       const lastDeath = kills.filter((e) => e.VictimName === p.riotIdGameName).at(-1);
       const respawnTimer = lastDeath ? lastDeath.EventTime + deathLength - now : 0;
+      const csPerMinute = { JUNGLE: 6, UTILITY: 1.2 }[p.position] ?? 8.5;
+      // One finished item about every 5 minutes after 3:00.
+      const built = (p.build ?? []).slice(0, Math.max(0, Math.floor((now - 180) / 300) + 1));
+      const items = [
+        ...built.map((itemID, slot) => ({ itemID, slot })),
+        ...(p.trinket ? [{ itemID: p.trinket, slot: 6 }] : []),
+      ];
+      const { build, trinket, ...player } = p;
       return {
-        ...p,
+        ...player,
         level,
         isDead: respawnTimer > 0,
         respawnTimer: Math.max(0, respawnTimer),
-        scores: { ...p.scores, kills: kills.filter((e) => e.KillerName === p.riotIdGameName).length },
+        items,
+        scores: {
+          ...p.scores,
+          kills: kills.filter((e) => e.KillerName === p.riotIdGameName).length,
+          deaths: kills.filter((e) => e.VictimName === p.riotIdGameName).length,
+          assists: kills.filter((e) => e.Assisters?.includes(p.riotIdGameName)).length,
+          creepScore: Math.floor((now / 60) * csPerMinute),
+        },
       };
     });
   },

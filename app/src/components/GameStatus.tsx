@@ -34,6 +34,10 @@ const GameStatus: React.FC = () => {
   const toggleTracking = () =>
     invoke("set_tracking", { tracking: !tracking }).catch(console.error);
 
+  const showPlayerStats = state?.show_player_stats ?? true;
+  const togglePlayerStats = () =>
+    invoke("set_show_player_stats", { show: !showPlayerStats }).catch(console.error);
+
   const applyTeams = (e: React.FormEvent) => {
     e.preventDefault();
     invoke("set_teams", { teams: { blue, red } }).catch(console.error);
@@ -84,6 +88,22 @@ const GameStatus: React.FC = () => {
         ) : (
           <p className="text-red-600 text-sm">Viewer サーバーを起動できませんでした: {viewer?.error ?? "不明なエラー"}</p>
         )}
+      </div>
+
+      {/* オーバーレイの表示切り替え */}
+      <div className={`${card} flex justify-between items-center`}>
+        <div>
+          <p className="font-semibold">プレイヤースタッツ</p>
+          <p className="text-gray-500 text-sm">オーバーレイの中央下に、両チームの K/D/A・CS・アイテムを表示します</p>
+        </div>
+        <button
+          onClick={togglePlayerStats}
+          className={`px-4 py-2 font-semibold rounded transition ${
+            showPlayerStats ? "bg-green-500 text-white hover:bg-green-600" : "bg-gray-300 text-gray-700 hover:bg-gray-400"
+          }`}
+        >
+          {showPlayerStats ? "表示中" : "非表示"}
+        </button>
       </div>
 
       {/* チーム名 */}

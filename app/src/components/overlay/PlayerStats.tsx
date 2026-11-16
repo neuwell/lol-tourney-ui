@@ -1,0 +1,97 @@
+import React from "react";
+import type { PlayerView } from "../../bindings/PlayerView";
+import { championImage, itemImage, useDataDragonVersion } from "../../hooks/useDataDragonVersion";
+import { PANEL, SIDE, type Side } from "./theme";
+
+const Items: React.FC<{ items: (number | null)[]; side: Side; version: string }> = ({ items, side, version }) => (
+  <div className={`flex gap-0.5 ${side === "red" ? "flex-row-reverse" : ""}`}>
+    {items.map((id, slot) => (
+      <div key={slot} className={`w-6 h-6 bg-white/5 ${slot === 6 ? "ml-1 rounded-full overflow-hidden" : ""}`}>
+        {id !== null && (
+          <img
+            src={itemImage(version, id)}
+            alt=""
+            className="w-full h-full"
+            // Items removed from Data Dragon: leave the slot empty rather than a broken image.
+            onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+          />
+        )}
+      </div>
+    ))}
+  </div>
+);
+
+/** One player's half of a row; the red half is mirrored so both read from the centre outward. */
+const PlayerCells: React.FC<{ player?: PlayerView; side: Side; version: string }> = ({ player, side, version }) => {
+  const red = side === "red";
+  if (!player) return <div className="flex-1" />;
+  const dead = player.is_dead;
+  return (
+    <div className={`flex-1 flex items-center gap-3 ${red ? "" : "flex-row-reverse"}`}>
+      <div className={`relative w-9 h-9 shrink-0 border ${SIDE[side].border}`}>
+        <img
+          src={championImage(version, player.champion_key)}
+          alt={player.champion}
+          className={`w-full h-full object-cover ${dead ? "grayscale brightness-50" : ""}`}
+        />
+        {dead && (
+          <span className="absolute inset-0 flex items-center justify-center text-sm font-black text-white tabular-nums">
+            {Math.ceil(player.respawn_timer)}
+          </span>
+        )}
+        <span
+          className={`absolute -bottom-0.5 ${red ? "-left-0.5" : "-right-0.5"} min-w-4 px-0.5 text-center text-[10px] leading-4 font-bold text-white ${SIDE[side].accent}`}
+        >
+          {player.level}
+        </span>
+      </div>
+      <span className={`w-24 truncate text-xs font-semibold ${red ? "text-left" : "text-right"} ${dead ? "text-white/40" : "text-white"}`}>
+        {player.name}
+      </span>
+      <span className="w-20 text-center text-sm font-semibold text-white tabular-nums">
+        {player.kills}/{player.deaths}/{player.assists}
+      </span>
+      <span className="w-10 text-center text-sm text-white/70 tabular-nums">{player.creep_score}</span>
+      <Items items={player.items} side={side} version={version} />
+    </div>
+  );
+};
+
+/** Bottom-centre panel: both teams' players paired by lane. Toggled from the Control Panel. */
+const PlayerStats: React.FC<{ blue: PlayerView[]; red: PlayerView[] }> = ({ blue, red }) => {
+  const version = useDataDragonVersion();
+  const rows = Math.max(blue.length, red.length);
+  if (rows === 0) return null;
+  return (
+    <div className="absolute bottom-2 left-1/2 -translate-x-1/2">
+      <div className={`${PANEL} rounded-lg px-3 py-2 relative overflow-hidden`}>
+        <div className={`absolute left-0 inset-y-0 w-1 ${SIDE.blue.accent}`} />
+        <div className={`absolute right-0 inset-y-0 w-1 ${SIDE.red.accent}`} />
+        <div className="flex gap-3 text-[10px] uppercase tracking-wider text-white/40 mb-1">
+          <div className="flex-1 flex flex-row-reverse gap-3 pr-12">
+            <span className="w-24" />
+            <span className="w-20 text-center">K/D/A</span>
+            <span className="w-10 text-center">CS</span>
+          </div>
+          <div className="w-px" />
+          <div className="flex-1 flex gap-3 pl-12">
+            <span className="w-24" />
+            <span className="w-20 text-center">K/D/A</span>
+            <span className="w-10 text-center">CS</span>
+          </div>
+        </div>
+        <div className="flex flex-col gap-1">
+          {Array.from({ length: rows }, (_, i) => (
+            <div key={i} className="flex items-center gap-3">
+              <PlayerCells player={blue[i]} side="blue" version={version} />
+              <div className="w-px self-stretch bg-white/10" />
+              <PlayerCells player={red[i]} side="red" version={version} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default PlayerStats;

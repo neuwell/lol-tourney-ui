@@ -17,3 +17,6 @@ export const useDataDragonVersion = () => {
 
 export const championImage = (version: string, key: string) =>
   `https://ddragon.leagueoflegends.com/cdn/${version}/img/champion/${key}.png`;
+
+export const itemImage = (version: string, id: number) =>
+  `https://ddragon.leagueoflegends.com/cdn/${version}/img/item/${id}.png`;

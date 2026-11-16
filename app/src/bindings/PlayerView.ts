@@ -16,4 +16,8 @@ champion_key: string, position: string, level: number, is_dead: boolean,
 /**
  * Seconds until respawn; 0 while alive.
  */
-respawn_timer: number, };
+respawn_timer: number, kills: number, deaths: number, assists: number, creep_score: number, 
+/**
+ * Item ID per slot: 0-5 inventory, 6 trinket; `null` for an empty slot.
+ */
+items: Array<number | null>, };

@@ -216,7 +216,16 @@
       "position": "TOP",
       "level": 18,
       "isDead": false,
-      "respawnTimer": 0.0
+      "respawnTimer": 0.0,
+      "build": [
+        3047,
+        3068,
+        3075,
+        3143,
+        3065,
+        3742
+      ],
+      "trinket": 3340
     },
     {
       "championName": "Vi",
@@ -236,7 +245,16 @@
       "position": "JUNGLE",
       "level": 18,
       "isDead": false,
-      "respawnTimer": 0.0
+      "respawnTimer": 0.0,
+      "build": [
+        3111,
+        3071,
+        3053,
+        6333,
+        3026,
+        3156
+      ],
+      "trinket": 3364
     },
     {
       "championName": "Ahri",
@@ -256,7 +274,16 @@
       "position": "MIDDLE",
       "level": 18,
       "isDead": false,
-      "respawnTimer": 0.0
+      "respawnTimer": 0.0,
+      "build": [
+        3020,
+        3089,
+        3157,
+        3135,
+        3165,
+        4645
+      ],
+      "trinket": 3340
     },
     {
       "championName": "Jinx",
@@ -276,7 +303,16 @@
       "position": "BOTTOM",
       "level": 18,
       "isDead": false,
-      "respawnTimer": 0.0
+      "respawnTimer": 0.0,
+      "build": [
+        3006,
+        6672,
+        3031,
+        3036,
+        3094,
+        3072
+      ],
+      "trinket": 3340
     },
     {
       "championName": "Lulu",
@@ -296,7 +332,16 @@
       "position": "UTILITY",
       "level": 18,
       "isDead": false,
-      "respawnTimer": 0.0
+      "respawnTimer": 0.0,
+      "build": [
+        3117,
+        3190,
+        3107,
+        3050,
+        3109,
+        3222
+      ],
+      "trinket": 3364
     },
     {
       "championName": "Darius",
@@ -316,7 +361,16 @@
       "position": "TOP",
       "level": 18,
       "isDead": false,
-      "respawnTimer": 0.0
+      "respawnTimer": 0.0,
+      "build": [
+        3047,
+        3068,
+        3075,
+        3143,
+        3065,
+        3742
+      ],
+      "trinket": 3340
     },
     {
       "championName": "Lee Sin",
@@ -336,7 +390,16 @@
       "position": "JUNGLE",
       "level": 18,
       "isDead": false,
-      "respawnTimer": 0.0
+      "respawnTimer": 0.0,
+      "build": [
+        3111,
+        3071,
+        3053,
+        6333,
+        3026,
+        3156
+      ],
+      "trinket": 3364
     },
     {
       "championName": "Zed",
@@ -356,7 +419,16 @@
       "position": "MIDDLE",
       "level": 18,
       "isDead": false,
-      "respawnTimer": 0.0
+      "respawnTimer": 0.0,
+      "build": [
+        3020,
+        3089,
+        3157,
+        3135,
+        3165,
+        4645
+      ],
+      "trinket": 3340
     },
     {
       "championName": "Caitlyn",
@@ -376,7 +448,16 @@
       "position": "BOTTOM",
       "level": 18,
       "isDead": false,
-      "respawnTimer": 0.0
+      "respawnTimer": 0.0,
+      "build": [
+        3006,
+        6672,
+        3031,
+        3036,
+        3094,
+        3072
+      ],
+      "trinket": 3340
     },
     {
       "championName": "Thresh",
@@ -396,7 +477,16 @@
       "position": "UTILITY",
       "level": 18,
       "isDead": false,
-      "respawnTimer": 0.0
+      "respawnTimer": 0.0,
+      "build": [
+        3117,
+        3190,
+        3107,
+        3050,
+        3109,
+        3222
+      ],
+      "trinket": 3364
     }
   ]
 }

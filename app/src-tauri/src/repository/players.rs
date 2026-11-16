@@ -33,10 +33,28 @@ pub struct Player {
     pub respawn_timer: f64,
     #[serde(default)]
     pub scores: Scores,
+    #[serde(default)]
+    pub items: Vec<Item>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Scores {
     #[serde(default)]
     pub kills: u32,
+    #[serde(default)]
+    pub deaths: u32,
+    #[serde(default)]
+    pub assists: u32,
+    #[serde(default)]
+    pub creep_score: u32,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    #[serde(rename = "itemID")]
+    pub item_id: u32,
+    /// 0-5 are the inventory, 6 is the trinket.
+    pub slot: u32,
 }

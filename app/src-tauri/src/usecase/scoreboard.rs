@@ -126,7 +126,10 @@ mod tests {
             riot_id_game_name: game_name.to_string(),
             summoner_name: format!("{game_name}#JP1"),
             team: team.to_string(),
-            scores: Scores { kills },
+            scores: Scores {
+                kills,
+                ..Scores::default()
+            },
             ..Player::default()
         }
     }

@@ -1,4 +1,4 @@
-//! Each team's players for the overlay's champion columns, from `playerlist`.
+//! Each team's players for the overlay's player stats panel, from `playerlist`.
 
 use serde::Serialize;
 
@@ -18,6 +18,12 @@ pub struct PlayerView {
     pub is_dead: bool,
     /// Seconds until respawn; 0 while alive.
     pub respawn_timer: f64,
+    pub kills: u32,
+    pub deaths: u32,
+    pub assists: u32,
+    pub creep_score: u32,
+    /// Item ID per slot: 0-5 inventory, 6 trinket; `null` for an empty slot.
+    pub items: Vec<Option<u32>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -64,6 +70,18 @@ fn position_rank(position: &str) -> usize {
         .unwrap_or(usize::MAX)
 }
 
+const ITEM_SLOTS: usize = 7;
+
+fn items_by_slot(p: &Player) -> Vec<Option<u32>> {
+    let mut slots = vec![None; ITEM_SLOTS];
+    for item in &p.items {
+        if let Some(slot) = slots.get_mut(item.slot as usize) {
+            *slot = Some(item.item_id);
+        }
+    }
+    slots
+}
+
 fn view(p: &Player) -> PlayerView {
     PlayerView {
         name: display_name(p),
@@ -77,6 +95,11 @@ fn view(p: &Player) -> PlayerView {
         } else {
             0.0
         },
+        kills: p.scores.kills,
+        deaths: p.scores.deaths,
+        assists: p.scores.assists,
+        creep_score: p.scores.creep_score,
+        items: items_by_slot(p),
     }
 }
 
@@ -144,5 +167,30 @@ mod tests {
         assert_eq!(view(&p).respawn_timer, 0.0);
         p.is_dead = true;
         assert_eq!(view(&p).respawn_timer, 12.0);
+    }
+
+    #[test]
+    fn items_are_placed_by_slot() {
+        use crate::repository::players::Item;
+        let mut p = player("A", "ORDER", "", "");
+        p.items = vec![
+            Item {
+                item_id: 3340,
+                slot: 6,
+            },
+            Item {
+                item_id: 1055,
+                slot: 0,
+            },
+            Item {
+                item_id: 9999,
+                slot: 42,
+            },
+        ];
+        let items = view(&p).items;
+        assert_eq!(items.len(), 7);
+        assert_eq!(items[0], Some(1055));
+        assert_eq!(items[1], None);
+        assert_eq!(items[6], Some(3340));
     }
 }
