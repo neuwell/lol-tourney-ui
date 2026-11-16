@@ -127,6 +127,7 @@ impl WindowsOcr {
         if self.engine.as_ref().map(|(l, _)| *l) != Some(language) {
             let tag = match language {
                 Language::English => "en-US",
+                Language::Japanese => "ja-JP",
             };
             let lang =
                 WinLanguage::CreateLanguage(&HSTRING::from(tag)).map_err(|e| e.to_string())?;

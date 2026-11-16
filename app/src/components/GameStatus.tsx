@@ -244,7 +244,7 @@ const GameStatus: React.FC = () => {
           <div>
             <p className="font-semibold">アナウンスの読み取り(OCR)</p>
             <p className="text-gray-500 text-sm">
-              ゲーム画面中央のアナウンス(「Red team has slain the Hextech Drake!」など)を読み取り、ドラゴン・バロン・ヘラルド・グラブの獲得を記録します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください
+              ゲーム画面中央のアナウンス(「Red team has slain the Hextech Drake!」「レッドチームがへクステックドレイクを倒しました！」など)を読み取り、ドラゴン・バロン・ヘラルド・グラブの獲得を記録します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください
             </p>
           </div>
           <button
@@ -265,9 +265,7 @@ const GameStatus: React.FC = () => {
               className="border rounded px-2 py-1 bg-white"
             >
               <option value="english">English</option>
-              <option value="japanese" disabled>
-                日本語(準備中)
-              </option>
+              <option value="japanese">日本語</option>
             </select>
           </label>
           <span className={`ml-auto ${OCR_STATE[ocr?.state ?? "off"]?.className ?? "text-gray-600"}`}>

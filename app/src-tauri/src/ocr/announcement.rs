@@ -17,6 +17,7 @@ use crate::usecase::side::TeamSide;
 pub enum Language {
     #[default]
     English,
+    Japanese,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -41,6 +42,17 @@ pub struct Announcement {
 
 const ELEMENTS: [&str; 6] = [
     "Infernal", "Ocean", "Mountain", "Cloud", "Hextech", "Chemtech",
+];
+
+/// The Japanese client's names for the elemental drakes (from its string
+/// table). Hextech is written with a hiragana へ there.
+const ELEMENTS_JA: [(&str, &str); 6] = [
+    ("Infernal", "インファーナル"),
+    ("Ocean", "オーシャン"),
+    ("Mountain", "マウンテン"),
+    ("Cloud", "クラウド"),
+    ("Hextech", "へクステック"),
+    ("Chemtech", "ケミテック"),
 ];
 
 /// Every phrase of a language with what it means.
@@ -77,15 +89,48 @@ fn phrases(language: Language) -> Vec<(String, Announcement)> {
             }
             out
         }
+        // From the Japanese client's string table (game_announcement_onkill*_blue/_red).
+        Language::Japanese => {
+            let mut out = Vec::new();
+            for (side, team) in [(TeamSide::Blue, "ブルー"), (TeamSide::Red, "レッド")] {
+                let mut add = |text: String, objective: Objective| {
+                    out.push((text, Announcement { side, objective }));
+                };
+                add(
+                    format!("{team}チームがヴォイドグラブを倒しました！"),
+                    Objective::Voidgrubs,
+                );
+                add(
+                    format!("{team}チームがリフトヘラルドを倒しました！"),
+                    Objective::RiftHerald,
+                );
+                add(
+                    format!("{team}チームがバロンナッシャーを討ち取りました！"),
+                    Objective::Baron,
+                );
+                add(
+                    format!("{team}チームがエルダードラゴンを倒しました！"),
+                    Objective::Elder,
+                );
+                for (element, name) in ELEMENTS_JA {
+                    add(
+                        format!("{team}チームが{name}ドレイクを倒しました！"),
+                        Objective::Dragon(element.to_string()),
+                    );
+                }
+            }
+            out
+        }
     }
 }
-
 /// Lowercase letters and digits only (spaces and punctuation are where OCR
 /// is least reliable, and they carry no meaning here).
 fn normalise(text: &str) -> Vec<char> {
     text.chars()
         .flat_map(char::to_lowercase)
         .filter(|c| c.is_alphanumeric())
+        // Hiragana へ and katakana ヘ look the same on screen.
+        .map(|c| if c == 'へ' { 'ヘ' } else { c })
         .collect()
 }
 
@@ -209,5 +254,57 @@ mod tests {
         assert_eq!(parsed("Ambessa has slain an enemy!"), None);
         assert_eq!(parsed("An ally has been slain!"), None);
         assert_eq!(parsed("Red team has destroyed a turret!"), None);
+    }
+
+    fn parsed_ja(text: &str) -> Option<(TeamSide, Objective)> {
+        parse(text, Language::Japanese).map(|a| (a.side, a.objective))
+    }
+
+    #[test]
+    fn reads_the_japanese_banners() {
+        use Objective::*;
+        use TeamSide::*;
+        assert_eq!(
+            parsed_ja("ブルーチームがヴォイドグラブを倒しました！"),
+            Some((Blue, Voidgrubs))
+        );
+        assert_eq!(
+            parsed_ja("レッドチームがリフトヘラルドを倒しました！"),
+            Some((Red, RiftHerald))
+        );
+        assert_eq!(
+            parsed_ja("レッドチームがバロンナッシャーを討ち取りました！"),
+            Some((Red, Baron))
+        );
+        assert_eq!(
+            parsed_ja("レッドチームがエルダードラゴンを倒しました！"),
+            Some((Red, Elder))
+        );
+        assert_eq!(
+            parsed_ja("ブルーチームがオーシャンドレイクを倒しました！"),
+            Some((Blue, Dragon("Ocean".into())))
+        );
+        assert_eq!(
+            parsed_ja("レッドチームがケミテックドレイクを倒しました！"),
+            Some((Red, Dragon("Chemtech".into())))
+        );
+    }
+
+    #[test]
+    fn japanese_tolerates_ocr_noise() {
+        use Objective::*;
+        use TeamSide::*;
+        // Katakana ヘ for the game's hiragana へ, spaces between words, a misread kana, junk around it.
+        assert_eq!(
+            parsed_ja("© レッド チームが ヘクステックドレイクを倒しました!"),
+            Some((Red, Dragon("Hextech".into())))
+        );
+        assert_eq!(
+            parsed_ja("ブルーチームがインファ一ナルドレイクを倒しました"),
+            Some((Blue, Dragon("Infernal".into())))
+        );
+        assert_eq!(parsed_ja("レッドチームが敵を倒しました！"), None);
+        // English text doesn't match the Japanese table.
+        assert_eq!(parsed_ja("Red team has slain Baron Nashor!"), None);
     }
 }

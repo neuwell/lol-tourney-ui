@@ -3,4 +3,4 @@
 /**
  * Client language of the game, which decides the announcement wording.
  */
-export type Language = "english";
+export type Language = "english" | "japanese";
