@@ -14,72 +14,9 @@
         "EventTime": 0.0
       },
       {
-        "EventID": 2,
-        "EventName": "MinionsSpawning",
-        "EventTime": 10.0
-      },
-      {
-        "EventID": 3,
-        "EventName": "FirstBrick",
-        "EventTime": 60.0,
-        "KillerName": "Riot Tuxedo"
-      },
-      {
-        "EventID": 4,
-        "EventName": "TurretKilled",
-        "EventTime": 80.0,
-        "TurretKilled": "Turret_T2_L_03_A",
-        "KillerName": "Riot Tuxedo",
-        "Assisters": [
-          "Player 1"
-        ]
-      },
-      {
-        "EventID": 5,
-        "EventName": "InhibKilled",
-        "EventTime": 100.0,
-        "InhibKilled": "Barracks_T2_R1",
-        "KillerName": "Riot Tuxedo",
-        "Assisters": [
-          "Player 1"
-        ]
-      },
-      {
-        "EventID": 6,
-        "EventName": "DragonKill",
-        "EventTime": 350.0,
-        "DragonType": "Earth",
-        "Stolen": "False",
-        "KillerName": "Riot Tuxedo",
-        "Assisters": [
-          "Player 1"
-        ]
-      },
-      {
-        "EventID": 7,
-        "EventName": "DragonKill",
-        "EventTime": 1500.0,
-        "DragonType": "Elder",
-        "Stolen": "False",
-        "KillerName": "Riot Tuxedo",
-        "Assisters": [
-          "Player 1"
-        ]
-      },
-      {
         "EventID": 8,
         "EventName": "HeraldKill",
         "EventTime": 0.0,
-        "Stolen": "False",
-        "KillerName": "Riot Tuxedo",
-        "Assisters": [
-          "Player 1"
-        ]
-      },
-      {
-        "EventID": 9,
-        "EventName": "BaronKill",
-        "EventTime": 1530.0,
         "Stolen": "False",
         "KillerName": "Riot Tuxedo",
         "Assisters": [
@@ -132,12 +69,54 @@
         "AcingTeam": "ORDER"
       },
       {
+        "EventID": 2,
+        "EventName": "MinionsSpawning",
+        "EventTime": 10.0
+      },
+      {
+        "EventID": 3,
+        "EventName": "FirstBrick",
+        "EventTime": 60.0,
+        "KillerName": "Riot Tuxedo"
+      },
+      {
+        "EventID": 4,
+        "EventName": "TurretKilled",
+        "EventTime": 80.0,
+        "TurretKilled": "Turret_T2_L_03_A",
+        "KillerName": "Riot Tuxedo",
+        "Assisters": [
+          "Player 1"
+        ]
+      },
+      {
+        "EventID": 5,
+        "EventName": "InhibKilled",
+        "EventTime": 100.0,
+        "InhibKilled": "Barracks_T2_R1",
+        "KillerName": "Riot Tuxedo",
+        "Assisters": [
+          "Player 1"
+        ]
+      },
+      {
         "EventID": 16,
         "EventName": "ChampionKill",
         "EventTime": 195.0,
         "VictimName": "Player 1",
         "KillerName": "Player 6",
         "Assisters": []
+      },
+      {
+        "EventID": 24,
+        "EventName": "DragonKill",
+        "EventTime": 330.0,
+        "DragonType": "Fire",
+        "Stolen": "False",
+        "KillerName": "Player 6",
+        "Assisters": [
+          "Player 7"
+        ]
       },
       {
         "EventID": 17,
@@ -164,12 +143,34 @@
         "Assisters": []
       },
       {
+        "EventID": 25,
+        "EventName": "DragonKill",
+        "EventTime": 650.0,
+        "DragonType": "Earth",
+        "Stolen": "False",
+        "KillerName": "Player 1",
+        "Assisters": [
+          "Player 2"
+        ]
+      },
+      {
         "EventID": 20,
         "EventName": "ChampionKill",
         "EventTime": 900.0,
         "VictimName": "Player 2",
         "KillerName": "Player 7",
         "Assisters": []
+      },
+      {
+        "EventID": 26,
+        "EventName": "DragonKill",
+        "EventTime": 960.0,
+        "DragonType": "Earth",
+        "Stolen": "False",
+        "KillerName": "Riot Tuxedo",
+        "Assisters": [
+          "Player 1"
+        ]
       },
       {
         "EventID": 21,
@@ -188,12 +189,87 @@
         "Assisters": []
       },
       {
+        "EventID": 27,
+        "EventName": "DragonKill",
+        "EventTime": 1290.0,
+        "DragonType": "Earth",
+        "Stolen": "False",
+        "KillerName": "Player 1",
+        "Assisters": [
+          "Player 3"
+        ]
+      },
+      {
         "EventID": 23,
         "EventName": "ChampionKill",
         "EventTime": 1480.0,
         "VictimName": "Player 4",
         "KillerName": "Player 8",
         "Assisters": []
+      },
+      {
+        "EventID": 9,
+        "EventName": "BaronKill",
+        "EventTime": 1530.0,
+        "Stolen": "False",
+        "KillerName": "Riot Tuxedo",
+        "Assisters": [
+          "Player 1"
+        ]
+      },
+      {
+        "EventID": 28,
+        "EventName": "DragonKill",
+        "EventTime": 1610.0,
+        "DragonType": "Earth",
+        "Stolen": "False",
+        "KillerName": "Player 1",
+        "Assisters": [
+          "Player 2",
+          "Player 3"
+        ]
+      },
+      {
+        "EventID": 30,
+        "EventName": "InhibKilled",
+        "EventTime": 1700.0,
+        "InhibKilled": "Barracks_T2_C1",
+        "KillerName": "Player 2",
+        "Assisters": [
+          "Player 1",
+          "Player 3"
+        ]
+      },
+      {
+        "EventID": 31,
+        "EventName": "TurretKilled",
+        "EventTime": 1760.0,
+        "TurretKilled": "Turret_T2_C_01_A",
+        "KillerName": "Player 3",
+        "Assisters": [
+          "Player 2"
+        ]
+      },
+      {
+        "EventID": 32,
+        "EventName": "InhibKilled",
+        "EventTime": 1850.0,
+        "InhibKilled": "Barracks_T1_R1",
+        "KillerName": "Player 8",
+        "Assisters": [
+          "Player 9"
+        ]
+      },
+      {
+        "EventID": 29,
+        "EventName": "DragonKill",
+        "EventTime": 2000.0,
+        "DragonType": "Elder",
+        "Stolen": "False",
+        "KillerName": "Player 6",
+        "Assisters": [
+          "Player 8"
+        ]
       }
     ]
   },

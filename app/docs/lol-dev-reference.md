@@ -64,6 +64,12 @@
 - 重ねて持てるアイテム（コントロールワードなど）は `count` に個数が入る
 - **クールダウンは API にない**。サモナースペル（`summonerSpells`）は名前と説明だけ、アイテムにもクールダウンの項目はない。スキル（`activeplayerabilities`）は操作者本人の分だけで、これもクールダウンは入らない。アプリ側には `cooldown: { remaining, total }` の入れ物だけ用意してあり（`Cooldown`）、今はモックのテストデータだけが値を入れる
 
+### インヒビターとネクサスタワー（`usecase/base.rs`）
+
+- `InhibKilled` の名前（例 `Barracks_T1_L1`）: `T1` が青（ORDER）、`T2` が赤（CHAOS）。`L1` トップ、`C1` ミッド、`R1` ボット
+- ネクサスタワーは `TurretKilled` の `Turret_T1_C_01_A` / `Turret_T1_C_02_A`
+- 復活: インヒビターは 5 分（公式 wiki）。ネクサスタワーは 3 分（公式 wiki の記載。パッチ 26.01 の履歴は「X 秒後に復活」と値が抜けているので、違っていたら `NEXUS_TURRET_RESPAWN_SECS` を直す）
+
 ### チームごとの集計（`usecase/scoreboard.rs`）
 
 API にはチーム単位の数字がないので、自前で集計している。
@@ -72,7 +78,8 @@ API にはチーム単位の数字がないので、自前で集計している�
 - タワー: `TurretKilled` のタワー名で判定。`_T1_` は青チームのタワー（＝赤の得点）、`_T2_` は赤チームのタワー（＝青の得点）。ミニオンが壊しても数える
   - タワー名で判定できないときは、イベントの `KillerName` を `playerlist` の `riotIdGameName` / `riotId` / `summonerName` / `championName` と照らし合わせてチームを判定（`#タグ` の有無は無視）。一致しない名前は数えない
 - ソウルの属性だけは `gamestats.mapTerrain` から分かる（上記）。どちらのチームが何体取ったかは分からない
-- バロン・ドラゴン: 実際の試合では `BaronKill` / `DragonKill` が届かない（2026-11 に確認）ため、オーバーレイでは仮の値のまま。観戦画面からの OCR で取る予定
+- バロン: 実際の試合では `BaronKill` が届かない（2026-11 に確認）ため、オーバーレイでは仮の値のまま。観戦画面からの OCR で取る予定
+- ドラゴン（`usecase/dragons.rs`）: `DragonKill` が届けばそれを使い（倒したプレイヤーからチームを判定、`DragonType` を mapTerrain と同じ属性名に変換）、届かなければ Control Panel の手動入力を使う。2 つは混ぜない。属性ドラゴン 4 体目でソウル確定。手動の場合、1・2 体目は属性不明、3 体目以降はマップの属性、ソウル確定後はエルダー。次の出現時刻も、この獲得記録から計算する
 
 ### Replay API
 
@@ -91,7 +98,7 @@ API にはチーム単位の数字がないので、自前で集計している�
   - `cdn/{ver}/img/spell/{key}.png`
 - 全データの一括ダウンロード: `cdn/dragontail-{ver}.tgz`
 - 言語一覧: https://ddragon.leagueoflegends.com/cdn/languages.json
-- ドラゴンやオブジェクトのアイコンは Data Dragon に含まれていない。このリポジトリでは `public/` に置いている
+- ドラゴンやオブジェクトのアイコンは Data Dragon に含まれていない。このリポジトリでは、フラットな線画の SVG を自作している（`src/components/overlay/icons.tsx`: タワー・ゴールド・グラブ・ヘラルド・バロン・キル、ドラゴン 7 属性と属性不明）
 
 ## その他の API
 

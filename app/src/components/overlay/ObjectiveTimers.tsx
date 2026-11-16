@@ -1,53 +1,80 @@
 import React from "react";
 import type { ViewState } from "../../bindings/ViewState";
 import { formatTime } from "../../lib/time";
-import { PANEL } from "./theme";
+import { PANEL, SIDE } from "./theme";
+import { BaronIcon, ElementIcon, GrubIcon, HeraldIcon } from "./icons";
 
-/** Baron (top-left) and dragon (top-right) respawn timers. Unchanged from the previous overlay. */
+// How long the drake timer says "<team> took it" after a dragon is taken.
+const TAKEN_LABEL_SECS = 20;
+
+/**
+ * Baron (top-left) and dragon (top-right) respawn timers. Right after a
+ * dragon is taken, the drake timer says which team took it. (The soul is
+ * shown by the scoreboard, on the owner's side.)
+ */
 const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
   const game = state?.game;
   const gametime = game?.game_time ?? 0;
-  const drakeTime = (game?.next_drake.respawn_time ?? 300) - gametime;
-  // Known once the rift transforms (after the 2nd dragon); icons are public/Dragon<Element>.png.
-  const soul = game?.next_drake.soul ?? null;
+  const drake = game?.next_drake;
+  const drakeTime = (drake?.respawn_time ?? 300) - gametime;
+  // The rift's element once it transforms (after the 2nd dragon); after a soul, the next dragon is the Elder.
+  const soul = drake?.soul ?? null;
+  const soulOwner = drake?.soul_owner ?? null;
+  const nextDrake = soulOwner ? "Elder" : soul;
+  const teamName = (side: "blue" | "red") => (side === "blue" ? state?.teams.blue : state?.teams.red) ?? side;
+
+  // Right after a take: "<team> 獲得" in the team's colour instead of the dragon's name.
+  const taken = drake?.last_taken;
+  const justTaken = taken && gametime - taken.time < TAKEN_LABEL_SECS ? taken : null;
+
   const baronName = game?.next_baron.name ?? "Grub";
   const baronTime = (game?.next_baron.respawn_time ?? 330) - gametime;
 
   return (
     <>
       {/* バロン(グラブ・ヘラルド)のリスポーンタイマー */}
-      <Timer side="left" image={`${baronName}.jpg`} label={baronName} time={formatTime(baronTime, true)} />
-      {/* ドラゴンのリスポーンタイマー(マップ変化後はソウルの属性) */}
-      <Timer
-        side="right"
-        image={soul ? `Dragon${soul}.png` : "ElderDragon.jpg"}
-        label={soul ?? "Drake"}
-        time={formatTime(drakeTime, true)}
-      />
+      <div className="absolute top-2 left-2">
+        <Timer side="left" icon={<BaronSideIcon name={baronName} />} label={baronName} time={formatTime(baronTime, true)} />
+      </div>
+
+      {/* 右端: ドラゴンのタイマー(ソウルはスコアバーの外側、獲得チームの側に出す) */}
+      <div className="absolute top-2 right-2">
+        <Timer
+          side="right"
+          icon={<ElementIcon element={nextDrake} className="w-7 h-7" />}
+          label={justTaken ? `${teamName(justTaken.side)} 獲得` : (nextDrake ?? "Drake")}
+          labelClass={justTaken ? SIDE[justTaken.side].text : "arcane-gold"}
+          time={formatTime(drakeTime, true)}
+        />
+      </div>
     </>
   );
 };
 
-const Timer: React.FC<{ side: "left" | "right"; image: string; label: string; time: string }> = ({
-  side,
-  image,
-  label,
-  time,
-}) => (
+/** The top-left timer's objective: voidgrubs, then the Herald, then Baron. */
+const BaronSideIcon: React.FC<{ name: string }> = ({ name }) => {
+  const Icon = name === "Grub" ? GrubIcon : name === "Herald" ? HeraldIcon : BaronIcon;
+  return (
+    <span className="arcane-gold inline-flex">
+      <Icon className="w-7 h-7" title={name} />
+    </span>
+  );
+};
+
+const Timer: React.FC<{
+  side: "left" | "right";
+  icon: React.ReactNode;
+  label: string;
+  labelClass?: string;
+  time: string;
+}> = ({ side, icon, label, labelClass = "arcane-gold", time }) => (
   <div
-    className={`${PANEL} absolute top-2 ${side === "left" ? "left-2 flex-row" : "right-2 flex-row-reverse"} flex items-center gap-2 rounded-md p-1.5 pr-3 ${side === "right" ? "pl-3 pr-1.5" : ""}`}
+    className={`${PANEL} ${side === "left" ? "flex-row pr-3" : "flex-row-reverse pl-3"} flex items-center gap-2 rounded-md p-1.5`}
   >
-    <img
-      src={image}
-      alt={label}
-      className="arcane-frame w-11 h-11 rounded-sm object-cover"
-      onError={(e) => {
-        e.currentTarget.src = "ElderDragon.jpg";
-      }}
-    />
+    <div className="arcane-frame w-11 h-11 rounded-sm overlay-bg-well flex items-center justify-center">{icon}</div>
     <div className="flex flex-col items-center min-w-14">
       <span className="arcane-num text-2xl font-bold text-white leading-tight">{time}</span>
-      <span className="arcane-title arcane-gold text-[10px] font-bold uppercase">{label}</span>
+      <span className={`arcane-title text-[10px] font-bold uppercase whitespace-nowrap ${labelClass}`}>{label}</span>
     </div>
   </div>
 );

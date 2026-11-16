@@ -11,6 +11,8 @@
 
 use serde::Serialize;
 
+use super::dragons::Dragons;
+use super::side::{killer_side, side_of_team, TeamSide};
 use crate::repository::{game_events::GameEvent, players::Player};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -37,65 +39,25 @@ pub struct Scoreboard {
     pub red: TeamScore,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Side {
-    Blue,
-    Red,
-}
-
 impl Scoreboard {
-    fn team_mut(&mut self, side: Side) -> &mut TeamScore {
+    fn team_mut(&mut self, side: TeamSide) -> &mut TeamScore {
         match side {
-            Side::Blue => &mut self.blue,
-            Side::Red => &mut self.red,
+            TeamSide::Blue => &mut self.blue,
+            TeamSide::Red => &mut self.red,
         }
     }
 }
 
-fn side_of_team(team: &str) -> Option<Side> {
-    match team {
-        "ORDER" => Some(Side::Blue),
-        "CHAOS" => Some(Side::Red),
-        _ => None,
-    }
-}
-
-/// `Name#TAG` and `Name` both refer to the same player.
-fn base_name(name: &str) -> &str {
-    name.split('#').next().unwrap_or(name)
-}
-
-/// The side of the player who got the kill; `None` for minions, turrets or unknown names.
-fn killer_side(players: &[Player], killer: &str) -> Option<Side> {
-    let killer = base_name(killer);
-    if killer.is_empty() {
-        return None;
-    }
-    players
-        .iter()
-        .find(|p| {
-            [
-                &p.riot_id_game_name,
-                &p.riot_id,
-                &p.summoner_name,
-                &p.champion_name,
-            ]
-            .iter()
-            .any(|n| !n.is_empty() && base_name(n) == killer)
-        })
-        .and_then(|p| side_of_team(&p.team))
-}
-
 /// The side that gets the point for a destroyed turret: the owner's opponent.
-fn turret_side(event: &GameEvent, players: &[Player]) -> Option<Side> {
+fn turret_side(event: &GameEvent, players: &[Player]) -> Option<TeamSide> {
     match event.turret_killed.as_deref() {
-        Some(t) if t.contains("_T1_") => Some(Side::Red),
-        Some(t) if t.contains("_T2_") => Some(Side::Blue),
+        Some(t) if t.contains("_T1_") => Some(TeamSide::Red),
+        Some(t) if t.contains("_T2_") => Some(TeamSide::Blue),
         _ => killer_side(players, event.killer_name.as_deref()?),
     }
 }
 
-pub fn compute(players: &[Player], events: &[GameEvent]) -> Scoreboard {
+pub fn compute(players: &[Player], events: &[GameEvent], dragons: &Dragons) -> Scoreboard {
     let mut board = Scoreboard::default();
 
     for p in players {
@@ -110,6 +72,21 @@ pub fn compute(players: &[Player], events: &[GameEvent]) -> Scoreboard {
         }
     }
 
+    // Dragons each team took, oldest first ("Unknown" when the element isn't known).
+    let mut blue = Vec::new();
+    let mut red = Vec::new();
+    for take in &dragons.takes {
+        let element = take
+            .element
+            .clone()
+            .unwrap_or_else(|| "Unknown".to_string());
+        match take.side {
+            TeamSide::Blue => blue.push(element),
+            TeamSide::Red => red.push(element),
+        }
+    }
+    board.blue.dragons = Some(blue);
+    board.red.dragons = Some(red);
     board
 }
 
@@ -141,6 +118,14 @@ mod tests {
         }
     }
 
+    fn no_dragons() -> Dragons {
+        Dragons {
+            takes: vec![],
+            soul_owner: None,
+            source: crate::usecase::dragons::DragonSource::Events,
+        }
+    }
+
     fn players() -> Vec<Player> {
         vec![
             player("Alice", "ORDER", 3),
@@ -151,9 +136,10 @@ mod tests {
 
     #[test]
     fn sums_kills_per_team() {
-        let board = compute(&players(), &[]);
+        let board = compute(&players(), &[], &no_dragons());
         assert_eq!(board.blue.kills, 5);
         assert_eq!(board.red.kills, 4);
+        assert_eq!(board.blue.dragons, Some(vec![]));
     }
 
     #[test]
@@ -168,7 +154,7 @@ mod tests {
             turret("Turret_T2_C_05_A", "Alice"),
             turret("Turret_T1_R_03_A", "Carol"),
         ];
-        let board = compute(&players(), &events);
+        let board = compute(&players(), &events, &no_dragons());
         assert_eq!(board.blue.towers, 2);
         assert_eq!(board.red.towers, 1);
     }
@@ -186,7 +172,7 @@ mod tests {
             turret("SRU_Baron"),
             turret(""),
         ];
-        let board = compute(&players(), &events);
+        let board = compute(&players(), &events, &no_dragons());
         assert_eq!((board.blue.towers, board.red.towers), (1, 1));
     }
 }

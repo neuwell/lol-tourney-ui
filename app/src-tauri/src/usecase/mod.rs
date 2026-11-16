@@ -1,7 +1,10 @@
 pub mod baron;
+pub mod base;
+pub mod dragons;
 pub mod drake;
 pub mod roster;
 pub mod scoreboard;
+pub mod side;
 
 use crate::repository::game_events::GameEvent;
 
@@ -24,6 +27,8 @@ pub(crate) mod test_util {
             event_time: time,
             killer_name: None,
             turret_killed: None,
+            dragon_type: None,
+            inhib_killed: None,
         }
     }
 }

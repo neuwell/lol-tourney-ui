@@ -41,6 +41,11 @@ const GameStatus: React.FC = () => {
   const setOverlayBackground = (colour: string) =>
     invoke("set_overlay_background", { colour }).catch(console.error);
 
+  const dragons = game?.dragons;
+  const addDragon = (side: "blue" | "red") => invoke("add_dragon", { side }).catch(console.error);
+  const undoDragon = () => invoke("undo_dragon").catch(console.error);
+  const teamLabel = (side: "blue" | "red") => (side === "blue" ? state?.teams.blue : state?.teams.red) ?? side;
+
   const showPlayerStats = state?.show_player_stats ?? true;
   const togglePlayerStats = () =>
     invoke("set_show_player_stats", { show: !showPlayerStats }).catch(console.error);
@@ -111,6 +116,57 @@ const GameStatus: React.FC = () => {
         >
           {showPlayerStats ? "表示中" : "非表示"}
         </button>
+      </div>
+
+      {/* ドラゴンの獲得 */}
+      <div className={card}>
+        <div className="flex justify-between items-start gap-4">
+          <div>
+            <p className="font-semibold">ドラゴンの獲得</p>
+            <p className="text-gray-500 text-sm">
+              ゲームから DragonKill が届けば自動で反映します。届かないときは、獲得した瞬間にボタンを押してください
+            </p>
+          </div>
+          <span
+            className={`shrink-0 text-xs px-2 py-0.5 rounded ${
+              dragons?.source === "manual" ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800"
+            }`}
+          >
+            {dragons?.source === "manual" ? "手動入力" : "自動"}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 mt-3">
+          <button
+            onClick={() => addDragon("blue")}
+            disabled={!game}
+            className="px-4 py-1.5 rounded bg-blue-500 text-white hover:bg-blue-600 disabled:opacity-50"
+          >
+            {teamLabel("blue")} が獲得
+          </button>
+          <button
+            onClick={() => addDragon("red")}
+            disabled={!game}
+            className="px-4 py-1.5 rounded bg-red-500 text-white hover:bg-red-600 disabled:opacity-50"
+          >
+            {teamLabel("red")} が獲得
+          </button>
+          <button onClick={undoDragon} className="px-3 py-1.5 text-sm rounded bg-gray-200 hover:bg-gray-300">
+            取り消し
+          </button>
+          <span className="ml-auto text-sm text-gray-600">
+            {dragons?.soul_owner && `ソウル: ${teamLabel(dragons.soul_owner)}`}
+          </span>
+        </div>
+        {dragons && dragons.takes.length > 0 && (
+          <ol className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm text-gray-700">
+            {dragons.takes.map((t, i) => (
+              <li key={i}>
+                {formatTime(t.time)} <span className={t.side === "blue" ? "text-blue-600" : "text-red-600"}>{teamLabel(t.side)}</span>{" "}
+                {t.element ?? "(属性不明)"}
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
 
       {/* オーバーレイの背景色 */}

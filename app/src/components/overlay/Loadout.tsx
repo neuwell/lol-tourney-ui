@@ -65,6 +65,9 @@ export const SpellsAndKeystone: React.FC<{
   );
 };
 
+// Wards whose count is always worth showing (the API has no trinket charges).
+const WARD_ITEMS = [2055]; // Control Ward
+
 const ItemIcon: React.FC<{ item: ItemView | null; version: string; className: string }> = ({ item, version, className }) => (
   <div className={`relative w-6 h-6 shrink-0 ${className}`}>
     {item && (
@@ -77,8 +80,9 @@ const ItemIcon: React.FC<{ item: ItemView | null; version: string; className: st
       />
     )}
     {item && <CooldownVeil cooldown={item.cooldown} />}
-    {item && item.count > 1 && (
-      <span className="absolute -bottom-1 -right-1 px-0.5 text-[9px] leading-3 font-bold text-white overlay-bg-full rounded-sm tabular-nums">
+    {item && (item.count > 1 || WARD_ITEMS.includes(item.id)) && (
+      // A plain number in the corner (stack size; for Control Wards, always shown).
+      <span className="absolute -bottom-0.5 right-0 text-[11px] leading-none font-bold text-white tabular-nums [paint-order:stroke] [-webkit-text-stroke:2px_rgb(var(--overlay-bg-rgb))]">
         {item.count}
       </span>
     )}

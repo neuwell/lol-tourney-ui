@@ -8,6 +8,7 @@
 //   yarn mock                                   # mock/db.json from 0:00 at 1x
 //   MOCK_START=1450 MOCK_SPEED=10 yarn mock     # start at 24:10, 10x speed
 //   MOCK_SCENARIO=mock/scenarios/foo.json yarn mock
+//   MOCK_HIDE_EPIC_EVENTS=1 yarn mock           # like the real client: no Dragon/Baron/Herald kills
 //
 // Then run the app against it:
 //   DEV_LOL_API_URL=http://localhost:3999/liveclientdata yarn tauri dev
@@ -55,6 +56,12 @@ const load = () => {
 load();
 const startedAt = Date.now();
 
+// The real game client didn't send these when tested; hide them to try the
+// Control Panel's manual dragon entry. (The rift still transforms on the
+// second DragonKill, as mapTerrain does in a real game.)
+const hideEpicEvents = Boolean(process.env.MOCK_HIDE_EPIC_EVENTS);
+const EPIC_EVENTS = ["DragonKill", "BaronKill", "HeraldKill"];
+
 const withDemoCooldown = (obj, now) => {
   if (!obj?.cooldownDemo) return obj;
   const { cooldownDemo, ...rest } = obj;
@@ -84,7 +91,9 @@ const routes = {
         ? scenario.gamestats.mapTerrain
         : "Default",
   }),
-  "/liveclientdata/eventdata": () => ({ Events: eventsSoFar() }),
+  "/liveclientdata/eventdata": () => ({
+    Events: hideEpicEvents ? eventsSoFar().filter((e) => !EPIC_EVENTS.includes(e.EventName)) : eventsSoFar(),
+  }),
   "/liveclientdata/playerlist": () => {
     const now = gameTime();
     const kills = eventsSoFar().filter((e) => e.EventName === "ChampionKill");
@@ -139,4 +148,5 @@ createServer((req, res) => {
 }).listen(port, () => {
   console.log(`mock game client: http://localhost:${port}/liveclientdata`);
   console.log(`scenario: ${scenarioPath}  start: ${start}s  speed: ${speed}x  events: ${allEvents.length}`);
+  if (hideEpicEvents) console.log("Dragon/Baron/Herald kill events hidden (MOCK_HIDE_EPIC_EVENTS)");
 });
