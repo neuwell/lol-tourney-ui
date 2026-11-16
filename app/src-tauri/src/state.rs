@@ -14,6 +14,8 @@ use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
 use crate::repository::{game_events::GameEvent, LiveClient};
+use crate::usecase::barons::{self, BaronTake};
+use crate::usecase::buffs;
 use crate::usecase::dragons::{self, ManualDragon};
 use crate::usecase::side::TeamSide;
 use crate::usecase::{baron, base, drake, roster, scoreboard};
@@ -55,6 +57,9 @@ pub struct GameView {
     pub dragons: dragons::Dragons,
     /// Inhibitors and nexus turrets of each team.
     pub bases: base::Bases,
+    pub barons: barons::Barons,
+    /// Baron and Elder buffs while they last.
+    pub buffs: buffs::Buffs,
     pub roster: roster::Roster,
     pub events: Vec<GameEvent>,
 }
@@ -80,6 +85,8 @@ pub struct Tracker {
     tx: watch::Sender<ViewState>,
     /// Dragon takes entered in the Control Panel (used when no DragonKill events arrive).
     manual_dragons: std::sync::Mutex<Vec<ManualDragon>>,
+    /// Baron takes entered in the Control Panel (used when no BaronKill events arrive).
+    manual_barons: std::sync::Mutex<Vec<BaronTake>>,
 }
 
 /// A game clock this far behind the last one means a new game has started.
@@ -90,6 +97,7 @@ impl Tracker {
         Self {
             client,
             manual_dragons: Default::default(),
+            manual_barons: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
                 overlay_background: DEFAULT_OVERLAY_BACKGROUND.to_string(),
@@ -165,6 +173,38 @@ impl Tracker {
         }
     }
 
+    fn current_game_time(&self) -> Result<f64, String> {
+        self.tx
+            .borrow()
+            .game
+            .as_ref()
+            .map(|g| g.game_time)
+            .ok_or_else(|| "no game in progress".to_string())
+    }
+
+    /// Record that `side` took Baron now (the current game time).
+    pub fn add_manual_baron(&self, side: TeamSide) -> Result<(), String> {
+        let time = self.current_game_time()?;
+        self.manual_barons
+            .lock()
+            .unwrap()
+            .push(BaronTake { side, time });
+        Ok(())
+    }
+
+    /// Remove the most recent manual Baron entry (for a mis-click).
+    pub fn undo_manual_baron(&self) {
+        let mut manual = self.manual_barons.lock().unwrap();
+        if let Some(i) = manual
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.time.total_cmp(&b.1.time))
+            .map(|(i, _)| i)
+        {
+            manual.remove(i);
+        }
+    }
+
     pub fn set_teams(&self, teams: Teams) {
         self.tx.send_modify(|s| s.teams = teams);
     }
@@ -208,6 +248,7 @@ impl Tracker {
         let previous_time = self.tx.borrow().game.as_ref().map(|g| g.game_time);
         if previous_time.is_some_and(|t| stats.game_time + NEW_GAME_REWIND_SECS < t) {
             self.manual_dragons.lock().unwrap().clear();
+            self.manual_barons.lock().unwrap().clear();
         }
         let manual = self.manual_dragons.lock().unwrap().clone();
         let rift_element = drake::soul_from_terrain(&stats.map_terrain);
@@ -217,14 +258,19 @@ impl Tracker {
             &manual,
             rift_element.as_deref(),
         );
+        let manual_barons = self.manual_barons.lock().unwrap().clone();
+        let barons = barons::compute(&players, &events.game_events, &manual_barons);
+        let buffs = buffs::compute(&barons, &dragons, stats.game_time);
 
         Ok(GameView {
             game_time: stats.game_time,
             next_drake: drake::next_status(&dragons, &stats.map_terrain),
-            next_baron: baron::next_status(stats.game_time, &events.game_events),
+            next_baron: baron::next_status(stats.game_time, &barons),
             scoreboard: scoreboard::compute(&players, &events.game_events, &dragons),
             dragons,
             bases: base::compute(&events.game_events, stats.game_time),
+            barons,
+            buffs,
             roster: roster::compute(&players),
             events: events.game_events,
         })

@@ -163,7 +163,12 @@ const ELEMENTS: Record<string, { Icon: React.FC<IconProps>; colour: string }> = 
  * `Hextech`, `Chemtech`, `Elder`, as in mapTerrain); anything else, e.g. an
  * unknown element, is the plain dragon in gold.
  */
-export const ElementIcon: React.FC<IconProps & { element?: string | null }> = ({ element, className, title }) => {
+export const ElementIcon: React.FC<IconProps & { element?: string | null; colourClass?: string }> = ({
+  element,
+  className,
+  title,
+  colourClass,
+}) => {
   const known = element ? ELEMENTS[element] : undefined;
   if (!known) {
     return (
@@ -174,7 +179,7 @@ export const ElementIcon: React.FC<IconProps & { element?: string | null }> = ({
   }
   const { Icon, colour } = known;
   return (
-    <span className={`${colour} inline-flex`}>
+    <span className={`${colourClass ?? colour} inline-flex`}>
       <Icon className={className} title={title ?? element ?? undefined} />
     </span>
   );

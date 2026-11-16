@@ -43,7 +43,9 @@ try {
     console.error(body.error ?? `HTTP ${res.status}`);
     process.exit(1);
   }
-  console.log(`${base}: game time ${fmt(body.gameTime)} (${body.gameTime.toFixed(0)}s), speed ${body.speed}x`);
+  console.log(
+    `${base}: game time ${fmt(body.gameTime)} (${body.gameTime.toFixed(0)}s), speed ${body.speed}x${body.ended ? " (game over)" : ""}`,
+  );
 } catch (e) {
   console.error(`could not reach the mock at ${base} (${e.message}). Is it running? Set MOCK_URL to point elsewhere.`);
   process.exit(1);

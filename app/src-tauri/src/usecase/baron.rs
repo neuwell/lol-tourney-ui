@@ -1,7 +1,6 @@
 use serde::Serialize;
 
-use super::last_event;
-use crate::repository::game_events::GameEvent;
+use super::barons::Barons;
 
 // Patch 26.1: Atakhan removed, Baron back to 20:00 (was 25:00).
 const FIRST_BARON_SPAWN_TIME: f64 = 1200.0;
@@ -24,13 +23,13 @@ impl NextBaronStatus {
 }
 
 /// The next top-side objective (Grub / Herald / Baron) for the given game time.
-pub fn next_status(game_time: f64, events: &[GameEvent]) -> NextBaronStatus {
+pub fn next_status(game_time: f64, barons: &Barons) -> NextBaronStatus {
     match game_time {
         t if (0.0..360.0).contains(&t) => NextBaronStatus::new("Grub", 330.0),
         t if (360.0..900.0).contains(&t) => NextBaronStatus::new("Herald", 900.0),
         _ => {
-            let respawn_time = match last_event(events, "BaronKill") {
-                Some(event) => event.event_time + BARON_RESPAWN_TIME,
+            let respawn_time = match barons.takes.last() {
+                Some(take) => take.time + BARON_RESPAWN_TIME,
                 None => FIRST_BARON_SPAWN_TIME,
             };
             NextBaronStatus::new("Baron", respawn_time)
@@ -41,10 +40,22 @@ pub fn next_status(game_time: f64, events: &[GameEvent]) -> NextBaronStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::usecase::test_util::event;
+    use crate::usecase::barons::BaronTake;
+    use crate::usecase::dragons::DragonSource;
+    use crate::usecase::side::TeamSide;
 
-    fn status(game_time: f64, events: &[GameEvent]) -> (String, f64) {
-        let s = next_status(game_time, events);
+    fn status(game_time: f64, takes: &[f64]) -> (String, f64) {
+        let barons = Barons {
+            takes: takes
+                .iter()
+                .map(|&time| BaronTake {
+                    side: TeamSide::Blue,
+                    time,
+                })
+                .collect(),
+            source: DragonSource::Manual,
+        };
+        let s = next_status(game_time, &barons);
         (s.name, s.respawn_time)
     }
 
@@ -64,7 +75,6 @@ mod tests {
 
     #[test]
     fn baron_respawns_5_minutes_after_last_kill() {
-        let events = [event("BaronKill", 1550.0), event("DragonKill", 1700.0)];
-        assert_eq!(status(1800.0, &events), ("Baron".into(), 1850.0));
+        assert_eq!(status(1800.0, &[1550.0]), ("Baron".into(), 1850.0));
     }
 }

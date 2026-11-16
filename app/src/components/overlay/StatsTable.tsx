@@ -1,4 +1,5 @@
 import React from "react";
+import Clock from "./Clock";
 import type { PlayerView } from "../../bindings/PlayerView";
 import { championImage } from "../../hooks/useDataDragonVersion";
 import { Items, SpellsAndKeystone } from "./Loadout";
@@ -22,7 +23,7 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side } & Assets> = ({ p
         />
         {dead && (
           <span className="absolute inset-0 flex items-center justify-center text-base font-black text-white tabular-nums">
-            {Math.ceil(player.respawn_timer)}
+            <Clock text={String(Math.ceil(player.respawn_timer))} />
           </span>
         )}
         <span

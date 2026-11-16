@@ -7,6 +7,7 @@ import { ElementIcon, GoldIcon, GrubIcon, InhibitorIcon, TowerIcon } from "./ico
 import type { TeamBase } from "../../bindings/TeamBase";
 import type { Structure } from "../../bindings/Structure";
 import SlideDown from "./SlideDown";
+import Clock from "./Clock";
 
 // Shown while a TeamScore field is null, i.e. until the spectator-screen OCR provides it.
 // Voidgrubs: 3 in total per game, so the two teams' counts add up to at most 3.
@@ -28,7 +29,9 @@ const soulDragonIndex = (dragons: string[]) => {
   return dragons.findIndex((kind) => kind !== "Elder" && ++elemental === 4);
 };
 
-const Dragons: React.FC<{ dragons: string[]; side: Side; hasSoul: boolean }> = ({ dragons, side, hasSoul }) => {
+const Dragons: React.FC<{ dragons: string[]; side: Side; hasSoul: boolean }> = ({ dragons: taken, side, hasSoul }) => {
+  // Elders aren't listed here (their buff shows in the drake timer's area).
+  const dragons = taken.filter((kind) => kind !== "Elder");
   const soulAt = hasSoul ? soulDragonIndex(dragons) : -1;
   return (
     <div className={`flex gap-1 ${side === "blue" ? "flex-row-reverse" : ""}`}>
@@ -92,9 +95,10 @@ const StructureCell: React.FC<{ s: Structure; now: number; icon: React.ReactNode
   <div className="flex flex-col items-center w-7">
     {/* Standing: the team's colour; down: grey with the respawn countdown. */}
     <span className={s.destroyed ? "text-white/25" : SIDE[side].text}>{icon}</span>
-    <span className="arcane-num text-[11px] leading-tight text-white/85 h-3.5">
-      {s.destroyed && s.respawn_time !== null ? formatTime(s.respawn_time - now) : ""}
-    </span>
+    <Clock
+      text={s.destroyed && s.respawn_time !== null ? formatTime(s.respawn_time - now) : ""}
+      className="arcane-num text-[11px] leading-tight text-white/85 h-3.5"
+    />
   </div>
 );
 
@@ -145,7 +149,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
             <span className="arcane-star text-sm">✦</span>
             <span className="arcane-num text-4xl font-black text-[#ffd3da]">{red?.kills ?? 0}</span>
           </div>
-          <span className="arcane-num arcane-gold text-sm font-bold">{formatTime(game?.game_time ?? 0)}</span>
+          <Clock text={formatTime(game?.game_time ?? 0)} className="arcane-num arcane-gold text-sm font-bold" />
         </div>
         <div className="arcane-rule-v my-2" />
 

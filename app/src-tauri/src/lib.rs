@@ -48,6 +48,19 @@ fn add_dragon(
 }
 
 #[tauri::command]
+fn add_baron(
+    tracker: State<'_, Arc<Tracker>>,
+    side: usecase::side::TeamSide,
+) -> Result<(), String> {
+    tracker.add_manual_baron(side)
+}
+
+#[tauri::command]
+fn undo_baron(tracker: State<'_, Arc<Tracker>>) {
+    tracker.undo_manual_baron();
+}
+
+#[tauri::command]
 fn undo_dragon(tracker: State<'_, Arc<Tracker>>) {
     tracker.undo_manual_dragon();
 }
@@ -121,6 +134,8 @@ pub fn run() {
             set_overlay_background,
             add_dragon,
             undo_dragon,
+            add_baron,
+            undo_baron,
             set_teams,
             viewer_info
         ])

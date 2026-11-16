@@ -280,6 +280,17 @@
         ]
       },
       {
+        "EventID": 38,
+        "EventName": "BaronKill",
+        "EventTime": 1980.0,
+        "Stolen": "False",
+        "KillerName": "Player 6",
+        "Assisters": [
+          "Player 7",
+          "Player 8"
+        ]
+      },
+      {
         "EventID": 29,
         "EventName": "DragonKill",
         "EventTime": 2000.0,
@@ -289,6 +300,69 @@
         "Assisters": [
           "Player 8"
         ]
+      },
+      {
+        "EventID": 39,
+        "EventName": "DragonKill",
+        "EventTime": 2390.0,
+        "DragonType": "Elder",
+        "Stolen": "False",
+        "KillerName": "Player 1",
+        "Assisters": [
+          "Player 2",
+          "Riot Tuxedo"
+        ]
+      },
+      {
+        "EventID": 40,
+        "EventName": "BaronKill",
+        "EventTime": 2410.0,
+        "Stolen": "False",
+        "KillerName": "Riot Tuxedo",
+        "Assisters": [
+          "Player 1",
+          "Player 3"
+        ]
+      },
+      {
+        "EventID": 41,
+        "EventName": "DragonKill",
+        "EventTime": 2810.0,
+        "DragonType": "Elder",
+        "Stolen": "False",
+        "KillerName": "Player 6",
+        "Assisters": []
+      },
+      {
+        "EventID": 42,
+        "EventName": "BaronKill",
+        "EventTime": 2830.0,
+        "Stolen": "False",
+        "KillerName": "Player 6",
+        "Assisters": []
+      },
+      {
+        "EventID": 43,
+        "EventName": "DragonKill",
+        "EventTime": 3230.0,
+        "DragonType": "Elder",
+        "Stolen": "False",
+        "KillerName": "Player 1",
+        "Assisters": []
+      },
+      {
+        "EventID": 44,
+        "EventName": "BaronKill",
+        "EventTime": 3250.0,
+        "Stolen": "False",
+        "KillerName": "Player 6",
+        "Assisters": []
+      },
+      {
+        "EventID": 45,
+        "EventName": "GameEnd",
+        "EventTime": 3600.0,
+        "Result": "Win"
       }
     ]
   },

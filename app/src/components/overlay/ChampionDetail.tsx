@@ -1,4 +1,5 @@
 import React from "react";
+import Clock from "./Clock";
 import type { PlayerView } from "../../bindings/PlayerView";
 import { championImage, spellImage } from "../../hooks/useDataDragonVersion";
 import { CooldownVeil, Items, formatGold } from "./Loadout";
@@ -53,7 +54,7 @@ const ChampionDetail: React.FC<{
           />
           {dead && (
             <span className="absolute inset-0 flex items-center justify-center text-lg font-black text-white tabular-nums">
-              {Math.ceil(player.respawn_timer)}
+              <Clock text={String(Math.ceil(player.respawn_timer))} />
             </span>
           )}
           <span
@@ -83,8 +84,8 @@ const ChampionDetail: React.FC<{
 
       {/* Build */}
       <div className="flex flex-col items-center gap-1.5">
-        {/* One row, a size up from the stats table: spells side by side, then the
-            keystone and (apart from it) the secondary tree, then the keystone's name. */}
+        {/* One row, a size up from the stats table: spells side by side | the keystone
+            and (apart from it) the secondary tree. */}
         <div className="flex items-center gap-2.5 max-w-full">
           <div className="flex gap-1 shrink-0">
             {player.spells.map((s) => (
@@ -94,6 +95,7 @@ const ChampionDetail: React.FC<{
               </div>
             ))}
           </div>
+          <div className="arcane-rule-v self-stretch" />
           <div className="flex items-center gap-1.5 shrink-0">
             {player.keystone !== null && runeIcons[player.keystone] && (
               <img
@@ -110,7 +112,6 @@ const ChampionDetail: React.FC<{
               />
             )}
           </div>
-          <span className="text-[11px] leading-tight text-white/75 min-w-0 line-clamp-2">{player.keystone_name}</span>
         </div>
         <Items player={player} side="red" version={version} />
       </div>

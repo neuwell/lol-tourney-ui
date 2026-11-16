@@ -3,6 +3,11 @@ import type { ViewState } from "../../bindings/ViewState";
 import { formatTime } from "../../lib/time";
 import { PANEL, SIDE } from "./theme";
 import { BaronIcon, ElementIcon, GrubIcon, HeraldIcon } from "./icons";
+import CrossFade from "./CrossFade";
+import Clock from "./Clock";
+import { useLiveGameTime } from "../../hooks/useLiveGameTime";
+import SlideDown from "./SlideDown";
+import type { Buff } from "../../bindings/Buff";
 
 // How long the drake timer says "<team> took it" after a dragon is taken.
 const TAKEN_LABEL_SECS = 20;
@@ -27,29 +32,108 @@ const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
   const taken = drake?.last_taken;
   const justTaken = taken && gametime - taken.time < TAKEN_LABEL_SECS ? taken : null;
 
+  const baronBuff = game?.buffs?.baron ?? null;
+  const elderBuff = game?.buffs?.elder ?? null;
+  const liveTime = useLiveGameTime(gametime, Boolean(baronBuff || elderBuff));
+  const buffLeft = (b: Buff) => formatBuffTime(b.expires_at - liveTime);
+
   const baronName = game?.next_baron.name ?? "Grub";
   const baronTime = (game?.next_baron.respawn_time ?? 330) - gametime;
 
+  // Each column belongs to a side: left = blue, right = red. A buff shows on its
+  // holder's side: in the objective's own slot when that's the holder's column
+  // (blue Baron, red Elder), otherwise in an extra slot under the holder's
+  // column (blue Elder, red Baron), while the objective's slot keeps its timer.
+  const baronBuffPanel = (b: Buff) => (
+    <Timer
+      side={b.side === "blue" ? "left" : "right"}
+      icon={<BaronIcon className="w-7 h-7" title="Baron buff" />}
+      iconClass={SIDE[b.side].text}
+      // The colour tells whose buff it is; the text says which.
+      label="Baron Buff"
+      labelClass={SIDE[b.side].text}
+      time={buffLeft(b)}
+      buffSide={b.side}
+    />
+  );
+  const elderBuffPanel = (b: Buff) => (
+    <Timer
+      side={b.side === "blue" ? "left" : "right"}
+      icon={<ElementIcon element="Elder" className="w-7 h-7" title="Elder buff" colourClass={SIDE[b.side].text} />}
+      label="Elder Buff"
+      labelClass={SIDE[b.side].text}
+      time={buffLeft(b)}
+      buffSide={b.side}
+    />
+  );
+  const baronInOwnSlot = baronBuff?.side === "blue" ? baronBuff : null;
+  const elderInOwnSlot = elderBuff?.side === "red" ? elderBuff : null;
+  const elderUnderBaron = elderBuff?.side === "blue" ? elderBuff : null;
+  const baronUnderDrake = baronBuff?.side === "red" ? baronBuff : null;
+  // While an objective's buff is shown in the other column, its own slot keeps
+  // its usual look but reads "SLAIN" instead of a respawn time.
+  const baronTimer = (
+    <Timer
+      side="left"
+      icon={<BaronSideIcon name={baronName} />}
+      label={baronName}
+      time={baronUnderDrake ? "SLAIN" : formatTime(baronTime, true)}
+    />
+  );
+
   return (
     <>
-      {/* バロン(グラブ・ヘラルド)のリスポーンタイマー */}
-      <div className="absolute top-2 left-2">
-        <Timer side="left" icon={<BaronSideIcon name={baronName} />} label={baronName} time={formatTime(baronTime, true)} />
+      {/* 左上(青の列): バロン(グラブ・ヘラルド)。青のバロンバフはこの枠に、青のエルダーバフはこの下に。赤がバロンバフ中はタイマーに小さく「SLAIN」 */}
+      <div className="absolute top-2 left-2 flex flex-col items-start gap-1.5">
+        <Slot id={baronInOwnSlot ? "buff" : "timer"}>{baronInOwnSlot ? baronBuffPanel(baronInOwnSlot) : baronTimer}</Slot>
+        <ExtraSlot buff={elderUnderBaron}>{elderUnderBaron && elderBuffPanel(elderUnderBaron)}</ExtraSlot>
       </div>
 
-      {/* 右端: ドラゴンのタイマー(ソウルはスコアバーの外側、獲得チームの側に出す) */}
-      <div className="absolute top-2 right-2">
-        <Timer
-          side="right"
-          icon={<ElementIcon element={nextDrake} className="w-7 h-7" />}
-          label={justTaken ? `${teamName(justTaken.side)} 獲得` : (nextDrake ?? "Drake")}
-          labelClass={justTaken ? SIDE[justTaken.side].text : "arcane-gold"}
-          time={formatTime(drakeTime, true)}
-        />
+      {/* 右上(赤の列): ドラゴン。赤のエルダーバフはこの枠に、赤のバロンバフはこの下に。青がエルダーバフ中はタイマーに小さく「SLAIN」 */}
+      <div className="absolute top-2 right-2 flex flex-col items-end gap-1.5">
+        <Slot id={elderInOwnSlot ? "buff" : "timer"}>
+          {elderInOwnSlot ? (
+            elderBuffPanel(elderInOwnSlot)
+          ) : (
+            <Timer
+              side="right"
+              icon={<ElementIcon element={nextDrake} className="w-7 h-7" />}
+              label={justTaken ? `${teamName(justTaken.side)} 獲得` : (nextDrake ?? "Drake")}
+              labelClass={justTaken ? SIDE[justTaken.side].text : "arcane-gold"}
+              time={elderUnderBaron ? "SLAIN" : formatTime(drakeTime, true)}
+            />
+          )}
+        </Slot>
+        <ExtraSlot buff={baronUnderDrake}>{baronUnderDrake && baronBuffPanel(baronUnderDrake)}</ExtraSlot>
       </div>
     </>
   );
 };
+
+/** A buff shown under the other objective's slot: drops in from behind it, slides away when it ends. */
+const ExtraSlot: React.FC<{ buff: Buff | null; children: React.ReactNode }> = ({ buff, children }) => (
+  <SlideDown show={buff !== null}>
+    <div className={BUFF_SLOT}>{children}</div>
+  </SlideDown>
+);
+
+/** Buff time left in seconds only: whole seconds above 10, one decimal from 10 down. */
+const formatBuffTime = (secs: number) => {
+  const left = Math.max(0, secs);
+  return left > 10 ? String(Math.ceil(left)) : left.toFixed(1);
+};
+
+// One area per objective: its respawn timer, or (while it lasts) the buff it
+// gave, which is 1.2x wider to stand out. The width eases between the two.
+const SLOT = "w-[150px] h-14 transition-[width] duration-500 ease-in-out";
+const BUFF_SLOT = "w-[180px] h-14 transition-[width] duration-500 ease-in-out";
+
+/** Swaps between timer and buff in the same place with a soft fade. */
+const Slot: React.FC<{ id: string; children: React.ReactNode }> = ({ id, children }) => (
+  <CrossFade id={id} className={`${id === "buff" ? BUFF_SLOT : SLOT} z-10`}>
+    {children}
+  </CrossFade>
+);
 
 /** The top-left timer's objective: voidgrubs, then the Herald, then Baron. */
 const BaronSideIcon: React.FC<{ name: string }> = ({ name }) => {
@@ -64,16 +148,24 @@ const BaronSideIcon: React.FC<{ name: string }> = ({ name }) => {
 const Timer: React.FC<{
   side: "left" | "right";
   icon: React.ReactNode;
+  iconClass?: string;
   label: string;
   labelClass?: string;
   time: string;
-}> = ({ side, icon, label, labelClass = "arcane-gold", time }) => (
+  /** Set for a buff: drawn with the holder's colour so it stands out from timers. */
+  buffSide?: "blue" | "red";
+}> = ({ side, icon, iconClass = "", label, labelClass = "arcane-gold", time, buffSide }) => (
   <div
-    className={`${PANEL} ${side === "left" ? "flex-row pr-3" : "flex-row-reverse pl-3"} flex items-center gap-2 rounded-md p-1.5`}
+    // Opaque enough to hide the other layer while the slot cross-fades.
+    className={`${PANEL} overlay-bg-solid relative w-full h-full ${side === "left" ? "flex-row pr-3" : "flex-row-reverse pl-3"} flex items-center gap-2 rounded-md p-1.5 ${
+      buffSide ? SIDE[buffSide].buff : ""
+    }`}
   >
-    <div className="arcane-frame w-11 h-11 rounded-sm overlay-bg-well flex items-center justify-center">{icon}</div>
-    <div className="flex flex-col items-center min-w-14">
-      <span className="arcane-num text-2xl font-bold text-white leading-tight">{time}</span>
+    <div className={`arcane-frame w-11 h-11 shrink-0 rounded-sm overlay-bg-well flex items-center justify-center ${iconClass}`}>
+      {icon}
+    </div>
+    <div className="flex-1 flex flex-col items-center min-w-0">
+      <Clock text={time} className="arcane-num text-2xl font-bold text-white leading-tight" />
       <span className={`arcane-title text-[10px] font-bold uppercase whitespace-nowrap ${labelClass}`}>{label}</span>
     </div>
   </div>

@@ -11,10 +11,14 @@
 //   MOCK_HIDE_EPIC_EVENTS=1 yarn mock           # like the real client: no Dragon/Baron/Herald kills
 //
 // The clock can be changed while it runs (see mock/ctl.mjs, `yarn mock:time`):
-//   GET /mock                 status: { gameTime, speed, start }
+//   GET /mock                 status: { gameTime, speed, start, ended }
 //   GET /mock/time?t=25:00    jump to a game time (seconds or m:ss)
 //   GET /mock/reset           back to the start time
 //   GET /mock/speed?x=10      speed multiplier (0 pauses)
+//
+// A `GameEnd` event (community-documented: { EventName: "GameEnd", Result:
+// "Win" | "Lose" }, from the local player's point of view) ends the game and
+// stops the clock at its time.
 //
 // Then run the app against it:
 //   DEV_LOL_API_URL=http://localhost:3999/liveclientdata yarn tauri dev
@@ -82,7 +86,9 @@ const withDemoCooldown = (obj, now) => {
 const QUEST_SLOT = 7;
 const QUEST_DONE_AT = 900;
 
-const gameTime = () => clock.base + ((Date.now() - clock.anchor) / 1000) * clock.speed;
+// A GameEnd event in the scenario ends the game: the clock stops there.
+const endTime = () => allEvents.find((e) => e.EventName === "GameEnd")?.EventTime ?? Infinity;
+const gameTime = () => Math.min(clock.base + ((Date.now() - clock.anchor) / 1000) * clock.speed, endTime());
 
 /** "1500", "25:00" or "1:02:03" -> seconds; NaN if malformed. */
 const parseTime = (s) => {
@@ -91,7 +97,7 @@ const parseTime = (s) => {
   return parts.some((n) => !Number.isFinite(n) || n < 0) ? NaN : parts.reduce((acc, n) => acc * 60 + n, 0);
 };
 
-const status = () => ({ gameTime: gameTime(), speed: clock.speed, start });
+const status = () => ({ gameTime: gameTime(), speed: clock.speed, start, ended: gameTime() >= endTime() });
 
 // Clock controls; each returns the new status, or an error message.
 const controls = {
