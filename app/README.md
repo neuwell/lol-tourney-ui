@@ -45,6 +45,10 @@ yarn tauri dev        # ゲームを起動中の PC で、本物のゲームに�
 
 `mock/server.mjs` はシナリオ再生型のモックです。ゲーム時間が進み、時刻に達したイベントだけが `eventdata` に現れます。`playerlist` の各プレイヤーのキル数も、それまでに再生された `ChampionKill` に合わせて増えます。`gamestats` の `mapTerrain` は、2 体目の `DragonKill` が再生されるまで `Default` になります。
 
+`mock/db.json` の `playerlist` は、公式の `liveclientdata_sample.json` と同じ形です（アイテムは公式の `playeritems` の形で、名前と価格は Data Dragon の日本語データから取っています）。各プレイヤーの `items` は最終的なビルドで、スロット 0〜5 のアイテムが時間とともに 1 つずつ増えます。トリンケット（スロット 6）と消費アイテムは最初から持っています。
+
+モックは `db.json`（または `MOCK_SCENARIO` のファイル）が変わると自動で読み直すので、デモデータを編集しても再起動は要りません。
+
 ```sh
 yarn mock                                  # 0:00 から等倍で再生
 MOCK_START=1450 MOCK_SPEED=10 yarn mock    # 24:10 から 10 倍速で再生
