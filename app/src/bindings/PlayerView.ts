@@ -50,4 +50,10 @@ secondary_tree: number | null,
 /**
  * Shutdown gold (bounty) on this player; `null` when there is none.
  */
-shutdown_gold: number | null, };
+shutdown_gold: number | null, 
+/**
+ * Total gold earned so far, read from the spectator scoreboard (or the
+ * mock's demo data); `null` when unknown (the overlay then estimates it
+ * from the items held).
+ */
+total_gold: number | null, };

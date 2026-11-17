@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 
+use super::gold::GoldBook;
 use crate::repository::players::{Cooldown, Player};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -39,6 +40,10 @@ pub struct PlayerView {
     pub secondary_tree: Option<u32>,
     /// Shutdown gold (bounty) on this player; `null` when there is none.
     pub shutdown_gold: Option<u32>,
+    /// Total gold earned so far, read from the spectator scoreboard (or the
+    /// mock's demo data); `null` when unknown (the overlay then estimates it
+    /// from the items held).
+    pub total_gold: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -154,8 +159,12 @@ fn inventory(p: &Player) -> Inventory {
     inv
 }
 
-fn view(p: &Player) -> PlayerView {
+fn view(p: &Player, gold: &GoldBook) -> PlayerView {
     let inv = inventory(p);
+    // The scoreboard, once read, wins over what the player list says (the mock's demo data).
+    let shutdown = gold
+        .shutdown(p)
+        .unwrap_or((p.shutdown_gold > 0).then_some(p.shutdown_gold));
     PlayerView {
         name: display_name(p),
         champion: p.champion_name.clone(),
@@ -191,16 +200,26 @@ fn view(p: &Player) -> PlayerView {
         keystone: p.runes.keystone.id,
         keystone_name: p.runes.keystone.display_name.clone(),
         secondary_tree: p.runes.secondary_rune_tree.id,
-        shutdown_gold: (p.shutdown_gold > 0).then_some(p.shutdown_gold),
+        shutdown_gold: shutdown,
+        total_gold: gold.total(p).or(p.total_gold),
     }
 }
 
-pub fn compute(players: &[Player]) -> Roster {
+/// One team's players (`ORDER` or `CHAOS`) in lane order, as the overlay and
+/// the spectator scoreboard list them.
+pub fn lane_order<'a>(players: &'a [Player], team: &str) -> Vec<&'a Player> {
+    let mut list: Vec<&Player> = players.iter().filter(|p| p.team == team).collect();
+    // Stable sort keeps the original order among equal ranks.
+    list.sort_by_key(|p| position_rank(&p.position));
+    list
+}
+
+pub fn compute(players: &[Player], gold: &GoldBook) -> Roster {
     let team = |name: &str| {
-        let mut list: Vec<&Player> = players.iter().filter(|p| p.team == name).collect();
-        // Stable sort keeps the original order among equal ranks.
-        list.sort_by_key(|p| position_rank(&p.position));
-        list.into_iter().map(view).collect()
+        lane_order(players, name)
+            .into_iter()
+            .map(|p| view(p, gold))
+            .collect()
     };
     Roster {
         blue: team("ORDER"),
@@ -233,7 +252,7 @@ mod tests {
             player("Top", "ORDER", "TOP", ""),
             player("Mid", "ORDER", "MIDDLE", ""),
         ];
-        let roster = compute(&players);
+        let roster = compute(&players, &GoldBook::default());
         let names: Vec<_> = roster.blue.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["Top", "Mid", "Sup"]);
         assert_eq!(roster.red.len(), 1);
@@ -256,9 +275,9 @@ mod tests {
     fn respawn_timer_only_while_dead() {
         let mut p = player("A", "ORDER", "", "");
         p.respawn_timer = 12.0;
-        assert_eq!(view(&p).respawn_timer, 0.0);
+        assert_eq!(view(&p, &GoldBook::default()).respawn_timer, 0.0);
         p.is_dead = true;
-        assert_eq!(view(&p).respawn_timer, 12.0);
+        assert_eq!(view(&p, &GoldBook::default()).respawn_timer, 12.0);
     }
 
     #[test]
@@ -277,7 +296,7 @@ mod tests {
             item(3006, 7, 1),
             item(9999, 42, 1),
         ];
-        let v = view(&p);
+        let v = view(&p, &GoldBook::default());
         assert_eq!(v.items.len(), 6);
         assert_eq!(
             v.items[0],
@@ -309,11 +328,41 @@ mod tests {
     #[test]
     fn shutdown_gold_only_when_there_is_one() {
         let p: Player = serde_json::from_str(r#"{"team": "CHAOS", "shutdownGold": 200}"#).unwrap();
-        assert_eq!(view(&p).shutdown_gold, Some(200));
+        assert_eq!(view(&p, &GoldBook::default()).shutdown_gold, Some(200));
         let p: Player = serde_json::from_str(r#"{"team": "CHAOS", "shutdownGold": 0}"#).unwrap();
-        assert_eq!(view(&p).shutdown_gold, None);
+        assert_eq!(view(&p, &GoldBook::default()).shutdown_gold, None);
         let p: Player = serde_json::from_str(r#"{"team": "CHAOS"}"#).unwrap();
-        assert_eq!(view(&p).shutdown_gold, None);
+        assert_eq!(view(&p, &GoldBook::default()).shutdown_gold, None);
+    }
+
+    #[test]
+    fn the_scoreboard_wins_over_demo_data() {
+        use crate::usecase::gold::{RowReading, ScoreboardReading, Shutdown};
+        let p: Player = serde_json::from_str(
+            r#"{"team": "CHAOS", "championName": "Darius", "position": "TOP", "shutdownGold": 200, "totalGold": 9000,
+                "scores": {"kills": 1, "deaths": 2, "assists": 3, "creepScore": 40}}"#,
+        )
+        .unwrap();
+        // Without a scoreboard read, the player list's (demo) values.
+        let v = view(&p, &GoldBook::default());
+        assert_eq!((v.total_gold, v.shutdown_gold), (Some(9000), Some(200)));
+        // Once read, the scoreboard's: here no bounty.
+        let row = RowReading {
+            kda: Some((1, 2, 3)),
+            cs: Some(40),
+            gold: Some((500, 9500)),
+            shutdown: Shutdown::None,
+        };
+        let reading = ScoreboardReading {
+            blue: vec![],
+            red: vec![row],
+        };
+        let mut book = GoldBook::default();
+        let players = [p.clone()];
+        book.record(&reading, &players, 10.0);
+        book.record(&reading, &players, 11.0);
+        let v = view(&p, &book);
+        assert_eq!((v.total_gold, v.shutdown_gold), (Some(9500), None));
     }
 
     #[test]
@@ -346,7 +395,7 @@ mod tests {
             }"#,
         )
         .unwrap();
-        let v = view(&p);
+        let v = view(&p, &GoldBook::default());
         assert_eq!(v.skin_id, 7);
         let keys: Vec<_> = v.spells.iter().map(|s| s.key.as_str()).collect();
         assert_eq!(keys, ["SummonerFlash", "SummonerDot"]);
@@ -369,7 +418,7 @@ mod tests {
             }"#,
         )
         .unwrap();
-        let v = view(&p);
+        let v = view(&p, &GoldBook::default());
         assert_eq!(
             v.spells[0].cooldown,
             Some(Cooldown {

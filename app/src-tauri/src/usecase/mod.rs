@@ -5,6 +5,7 @@ pub mod buffs;
 pub mod camps;
 pub mod dragons;
 pub mod drake;
+pub mod gold;
 pub mod roster;
 pub mod scoreboard;
 pub mod side;

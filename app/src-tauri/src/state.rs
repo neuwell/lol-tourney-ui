@@ -14,11 +14,12 @@ use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
 use crate::ocr::{Announcement, Language, Objective, OcrStatus};
-use crate::repository::{game_events::GameEvent, LiveClient};
+use crate::repository::{game_events::GameEvent, players::Player, LiveClient};
 use crate::usecase::barons::{self, BaronTake};
 use crate::usecase::buffs;
 use crate::usecase::camps::{self, CampTake, GrubCounts};
 use crate::usecase::dragons::{self, ManualDragon};
+use crate::usecase::gold::{GoldBook, ScoreboardReading};
 use crate::usecase::side::TeamSide;
 use crate::usecase::{baron, base, drake, roster, scoreboard};
 
@@ -99,6 +100,18 @@ pub struct Tracker {
     heralds: std::sync::Mutex<Vec<CampTake>>,
     /// The last announcement recorded from the banner, so it can be undone.
     last_recorded: std::sync::Mutex<Option<(Objective, f64)>>,
+    /// Total and shutdown gold read from the spectator scoreboard.
+    gold: std::sync::Mutex<GoldBook>,
+    /// The latest player list, to match scoreboard rows to players.
+    players: std::sync::Mutex<Vec<Player>>,
+}
+
+/// A team's gold: the sum of its players' totals, once every one of them is known.
+fn team_gold(team: &[roster::PlayerView]) -> Option<u32> {
+    if team.is_empty() {
+        return None;
+    }
+    team.iter().map(|p| p.total_gold).sum()
 }
 
 /// A game clock this far behind the last one means a new game has started.
@@ -114,6 +127,8 @@ impl Tracker {
             grubs_before_banner: Default::default(),
             heralds: Default::default(),
             last_recorded: Default::default(),
+            gold: Default::default(),
+            players: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
                 overlay_background: DEFAULT_OVERLAY_BACKGROUND.to_string(),
@@ -340,6 +355,16 @@ impl Tracker {
         }
     }
 
+    /// Take in one read of the spectator scoreboard (total and shutdown gold).
+    /// It shows on the overlay with the next poll.
+    // Called by the scoreboard OCR loop, which comes with the Windows capture.
+    #[allow(dead_code)]
+    pub fn record_scoreboard(&self, reading: &ScoreboardReading) {
+        let now = self.tx.borrow().game.as_ref().map_or(0.0, |g| g.game_time);
+        let players = self.players.lock().unwrap();
+        self.gold.lock().unwrap().record(reading, &players, now);
+    }
+
     pub fn set_teams(&self, teams: Teams) {
         self.tx.send_modify(|s| s.teams = teams);
     }
@@ -388,7 +413,9 @@ impl Tracker {
             *self.grubs_before_banner.lock().unwrap() = GrubCounts::default();
             self.heralds.lock().unwrap().clear();
             *self.last_recorded.lock().unwrap() = None;
+            self.gold.lock().unwrap().clear();
         }
+        *self.players.lock().unwrap() = players.clone();
         let manual = self.manual_dragons.lock().unwrap().clone();
         let rift_element = drake::rift_element(&stats.map_terrain, &manual);
         let dragons = dragons::compute(
@@ -410,6 +437,10 @@ impl Tracker {
             scoreboard.red.heralds = Some(red);
         }
 
+        let roster = roster::compute(&players, &self.gold.lock().unwrap());
+        scoreboard.blue.gold = team_gold(&roster.blue);
+        scoreboard.red.gold = team_gold(&roster.red);
+
         Ok(GameView {
             game_time: stats.game_time,
             next_drake: drake::next_status(&dragons, rift_element),
@@ -426,7 +457,7 @@ impl Tracker {
             bases: base::compute(&events.game_events, stats.game_time),
             barons,
             buffs,
-            roster: roster::compute(&players),
+            roster,
             events: events.game_events,
         })
     }
@@ -438,6 +469,21 @@ mod tests {
 
     fn tracker(base_url: &str) -> Tracker {
         Tracker::new(LiveClient::new(base_url.to_string()).unwrap())
+    }
+
+    #[test]
+    fn team_gold_needs_every_players_total() {
+        let players: Vec<Player> = serde_json::from_str(
+            r#"[{"team": "ORDER", "championName": "A", "totalGold": 1000},
+                {"team": "ORDER", "championName": "B", "totalGold": 2500},
+                {"team": "CHAOS", "championName": "C", "totalGold": 3000},
+                {"team": "CHAOS", "championName": "D"}]"#,
+        )
+        .unwrap();
+        let roster = roster::compute(&players, &GoldBook::default());
+        assert_eq!(team_gold(&roster.blue), Some(3500));
+        assert_eq!(team_gold(&roster.red), None);
+        assert_eq!(team_gold(&[]), None);
     }
 
     #[test]

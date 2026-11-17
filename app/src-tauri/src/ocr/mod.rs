@@ -9,6 +9,7 @@
 //! unavailable.
 
 pub mod announcement;
+pub mod scoreboard;
 #[cfg(windows)]
 mod windows;
 
