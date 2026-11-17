@@ -97,6 +97,57 @@ fn undo_announcement(tracker: State<'_, Arc<Tracker>>) {
     tracker.undo_last_announcement();
 }
 
+/// Turns saving the scoreboard reads (captures, sheets, text) on or off. They
+/// go to `ocr-debug` in the app's data folder.
+#[tauri::command]
+fn set_ocr_debug(
+    app: AppHandle,
+    tracker: State<'_, Arc<Tracker>>,
+    enabled: bool,
+) -> Result<(), String> {
+    let dir = if enabled {
+        let dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("ocr-debug");
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        Some(dir.display().to_string())
+    } else {
+        None
+    };
+    tracker.set_ocr_debug_dir(dir);
+    Ok(())
+}
+
+/// Reads the spectator scoreboard (total and shutdown gold) once a second
+/// while OCR is on, on its own thread with its own OCR engine.
+fn run_scoreboard_ocr(tracker: Arc<Tracker>) {
+    std::thread::spawn(move || {
+        let mut watcher = None;
+        loop {
+            std::thread::sleep(ocr::scoreboard::TICK);
+            let settings = tracker.snapshot().ocr;
+            if !settings.enabled {
+                continue;
+            }
+            if watcher.is_none() {
+                // Where OCR is unavailable the banner thread reports why.
+                let Ok((source, recognizer)) = ocr::platform() else {
+                    continue;
+                };
+                watcher = Some(ocr::scoreboard::ScoreboardWatcher::new(source, recognizer));
+            }
+            let Some(w) = watcher.as_mut() else { continue };
+            let debug = settings.debug_dir.map(std::path::PathBuf::from);
+            match w.tick(debug.as_deref()) {
+                Ok(reading) => tracker.record_scoreboard(reading.as_ref()),
+                Err(e) => log::warn!("scoreboard OCR failed: {e}"),
+            }
+        }
+    });
+}
+
 /// Reads the announcement banner a few times a second while OCR is on, on its
 /// own thread (screen copy and OCR are blocking calls).
 fn run_ocr(tracker: Arc<Tracker>) {
@@ -166,6 +217,7 @@ pub fn run() {
             tauri::async_runtime::spawn(async move { poller.run().await });
             tauri::async_runtime::spawn(emit_state_changes(handle.clone(), tracker.clone()));
             run_ocr(tracker.clone());
+            run_scoreboard_ocr(tracker.clone());
 
             let info = match tauri::async_runtime::block_on(server::bind(&handle)) {
                 Ok(viewer) => {
@@ -202,6 +254,7 @@ pub fn run() {
             set_ocr_enabled,
             set_ocr_language,
             undo_announcement,
+            set_ocr_debug,
             set_grubs,
             set_teams,
             viewer_info

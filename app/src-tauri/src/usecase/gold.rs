@@ -176,8 +176,10 @@ pub struct GoldBook {
 
 impl GoldBook {
     /// Take in one read of the scoreboard. `players` is the latest player
-    /// list, `now` the game time.
-    pub fn record(&mut self, reading: &ScoreboardReading, players: &[Player], now: f64) {
+    /// list, `now` the game time. Returns how many rows were matched to a
+    /// player with their gold read.
+    pub fn record(&mut self, reading: &ScoreboardReading, players: &[Player], now: f64) -> u32 {
+        let mut read = 0;
         for (rows, team) in [(&reading.blue, "ORDER"), (&reading.red, "CHAOS")] {
             let team = super::roster::lane_order(players, team);
             for (row, player) in rows.iter().zip(match_rows(rows, &team)) {
@@ -185,10 +187,12 @@ impl GoldBook {
                 let entry = self.players.entry(key(player)).or_default();
                 if let Some((_, total)) = row.gold {
                     entry.read_total(total, now);
+                    read += 1;
                 }
                 entry.read_shutdown(row.shutdown);
             }
         }
+        read
     }
 
     /// Forget everything (a new game).

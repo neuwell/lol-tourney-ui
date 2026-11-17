@@ -9,7 +9,7 @@
 use windows::core::{w, HSTRING};
 use windows::Globalization::Language as WinLanguage;
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
-use windows::Media::Ocr::OcrEngine;
+use windows::Media::Ocr::{OcrEngine, OcrResult};
 use windows::Security::Cryptography::CryptographicBuffer;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -20,7 +20,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClientRect, IsIconic};
 
-use super::{Frame, FrameSource, Language, Region, TextRecognizer};
+use super::{Frame, FrameSource, Language, Line, Region, TextRecognizer};
 
 /// The game (and spectator) client's window.
 pub struct GameWindow;
@@ -142,8 +142,8 @@ impl WindowsOcr {
     }
 }
 
-impl TextRecognizer for WindowsOcr {
-    fn recognize(&mut self, frame: &Frame, language: Language) -> Result<String, String> {
+impl WindowsOcr {
+    fn run(&mut self, frame: &Frame, language: Language) -> Result<OcrResult, String> {
         let buffer =
             CryptographicBuffer::CreateFromByteArray(&frame.bgra).map_err(|e| e.to_string())?;
         let bitmap = SoftwareBitmap::CreateCopyFromBuffer(
@@ -153,11 +153,39 @@ impl TextRecognizer for WindowsOcr {
             frame.height as i32,
         )
         .map_err(|e| e.to_string())?;
-        let result = self
-            .engine(language)?
+        self.engine(language)?
             .RecognizeAsync(&bitmap)
             .and_then(|op| op.get())
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())
+    }
+}
+
+impl TextRecognizer for WindowsOcr {
+    fn recognize(&mut self, frame: &Frame, language: Language) -> Result<String, String> {
+        let result = self.run(frame, language)?;
         Ok(result.Text().map_err(|e| e.to_string())?.to_string())
+    }
+
+    fn recognize_lines(&mut self, frame: &Frame, language: Language) -> Result<Vec<Line>, String> {
+        let result = self.run(frame, language)?;
+        let mut lines = Vec::new();
+        for line in result.Lines().map_err(|e| e.to_string())? {
+            // A line's extent: from the top of its highest word to the bottom of its lowest.
+            let (mut top, mut bottom) = (f64::MAX, f64::MIN);
+            for word in line.Words().map_err(|e| e.to_string())? {
+                let rect = word.BoundingRect().map_err(|e| e.to_string())?;
+                top = top.min(f64::from(rect.Y));
+                bottom = bottom.max(f64::from(rect.Y + rect.Height));
+            }
+            if top > bottom {
+                continue;
+            }
+            lines.push(Line {
+                text: line.Text().map_err(|e| e.to_string())?.to_string(),
+                top,
+                bottom,
+            });
+        }
+        Ok(lines)
     }
 }

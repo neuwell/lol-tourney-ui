@@ -4,16 +4,22 @@
 //! doesn't report. CS is read too, to tell which player a row is; K/D/A
 //! isn't (the API has it).
 //!
-//! This file is platform independent: where the text is (for a 1920x1080
-//! client area) and how OCR text turns into numbers. Capturing the areas and
-//! running OCR over them is the platform's job (Windows only).
+//! Once a second the whole scoreboard is captured; each team's 20 fields (5
+//! rows of gold, K/D/A, CS and the shutdown band) are cut out, enlarged and
+//! stacked on one sheet, so one OCR call reads a team. Each recognised line
+//! goes to the field whose slot it sits in.
+//!
+//! This file is platform independent; the frame source and the recognizer
+//! are the platform's (Windows only).
 
-// The capture loop that uses this comes with the Windows side; until then
-// only the tests do.
-#![allow(dead_code)]
+use std::path::Path;
 
-use super::Region;
-use crate::usecase::gold::{RowReading, Shutdown};
+use super::sheet::{self, Rect, Sheet};
+use super::{Frame, FrameSource, Language, Region, TextRecognizer};
+use crate::usecase::gold::{RowReading, ScoreboardReading, Shutdown};
+
+/// How often the scoreboard is read.
+pub const TICK: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The client area the layout below was measured on.
 const WIDTH: f64 = 1920.0;
@@ -26,7 +32,7 @@ const FIRST_ROW_TOP: f64 = 866.0;
 const ROW_STEP: f64 = 44.0;
 const ROW_TEXT_HEIGHT: f64 = 22.0;
 /// The shutdown gold sits just above the row's K/D/A.
-const SHUTDOWN_ABOVE: f64 = 15.0;
+const SHUTDOWN_ABOVE: f64 = 11.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -69,6 +75,155 @@ pub fn field_region(side: Side, row: usize, field: Field) -> Region {
         top: top / HEIGHT,
         right: right / WIDTH,
         bottom: bottom / HEIGHT,
+    }
+}
+
+/// The fields of a row, in the order they go on the sheet.
+const FIELDS: [Field; 4] = [Field::Gold, Field::Kda, Field::Cs, Field::Shutdown];
+
+/// The area captured each read: every field of both teams, with a margin.
+pub fn area() -> Region {
+    let fields = [Side::Blue, Side::Red]
+        .into_iter()
+        .flat_map(|side| (0..ROWS).flat_map(move |row| FIELDS.map(|f| field_region(side, row, f))));
+    let margin_x = 4.0 / WIDTH;
+    let margin_y = 4.0 / HEIGHT;
+    fields.fold(
+        Region {
+            left: 1.0,
+            top: 1.0,
+            right: 0.0,
+            bottom: 0.0,
+        },
+        |a, f| Region {
+            left: a.left.min(f.left - margin_x),
+            top: a.top.min(f.top - margin_y),
+            right: a.right.max(f.right + margin_x),
+            bottom: a.bottom.max(f.bottom + margin_y),
+        },
+    )
+}
+
+/// Where `field` (fractions of the client area) is in a capture of `area`.
+fn rect_in(frame: &Frame, area: Region, field: Region) -> Rect {
+    let to_x = |f: f64| {
+        ((f - area.left) / (area.right - area.left) * frame.width as f64)
+            .round()
+            .clamp(0.0, frame.width as f64) as usize
+    };
+    let to_y = |f: f64| {
+        ((f - area.top) / (area.bottom - area.top) * frame.height as f64)
+            .round()
+            .clamp(0.0, frame.height as f64) as usize
+    };
+    let (x, y) = (to_x(field.left), to_y(field.top));
+    Rect {
+        x,
+        y,
+        width: to_x(field.right).saturating_sub(x),
+        height: to_y(field.bottom).saturating_sub(y),
+    }
+}
+
+/// Reads the scoreboard: one capture, one OCR call per team.
+pub struct ScoreboardWatcher<S: FrameSource, R: TextRecognizer> {
+    source: S,
+    recognizer: R,
+    reads: u64,
+}
+
+/// With debugging on, every this many reads is also kept, up to `KEPT_SNAPSHOTS`.
+const SNAPSHOT_EVERY: u64 = 30;
+const KEPT_SNAPSHOTS: u64 = 120;
+
+impl<S: FrameSource, R: TextRecognizer> ScoreboardWatcher<S, R> {
+    pub fn new(source: S, recognizer: R) -> Self {
+        Self {
+            source,
+            recognizer,
+            reads: 0,
+        }
+    }
+
+    /// One read of the scoreboard; `None` when the game window isn't open.
+    /// With `debug`, the capture, the sheets and the text read are saved there
+    /// (the latest overwritten, and every 30th read kept).
+    pub fn tick(&mut self, debug: Option<&Path>) -> Result<Option<ScoreboardReading>, String> {
+        let area = area();
+        let Some(frame) = self.source.grab(area)? else {
+            return Ok(None);
+        };
+        self.reads += 1;
+        let mut reading = ScoreboardReading::default();
+        let mut sheets = Vec::new();
+        let mut log = String::new();
+        for (side, name) in [(Side::Blue, "blue"), (Side::Red, "red")] {
+            let rects: Vec<Rect> = (0..ROWS)
+                .flat_map(|row| FIELDS.map(|f| rect_in(&frame, area, field_region(side, row, f))))
+                .collect();
+            let sheet = Sheet::new(&frame, &rects);
+            // Digits only: the English engine, whatever the game's language.
+            let lines = self
+                .recognizer
+                .recognize_lines(&sheet.frame, Language::English)?;
+            let mut texts = vec![String::new(); rects.len()];
+            for line in &lines {
+                if let Some(slot) = sheet.slot_of(line.top, line.bottom) {
+                    if !texts[slot].is_empty() {
+                        texts[slot].push(' ');
+                    }
+                    texts[slot].push_str(&line.text);
+                }
+            }
+            let rows: Vec<RowReading> = texts
+                .chunks(FIELDS.len())
+                .enumerate()
+                .map(|(row, t)| {
+                    let text = RowText {
+                        gold: t[0].clone(),
+                        kda: t[1].clone(),
+                        cs: t[2].clone(),
+                        shutdown: t[3].clone(),
+                    };
+                    let read = text.read();
+                    log.push_str(&format!("{name} {}: {text:?}\n    -> {read:?}\n", row + 1));
+                    read
+                })
+                .collect();
+            match side {
+                Side::Blue => reading.blue = rows,
+                Side::Red => reading.red = rows,
+            }
+            sheets.push((name, sheet));
+        }
+        if let Some(dir) = debug {
+            if let Err(e) = self.save(dir, &frame, &sheets, &log) {
+                log::warn!("scoreboard debug files not saved in {}: {e}", dir.display());
+            }
+        }
+        Ok(Some(reading))
+    }
+
+    fn save(
+        &self,
+        dir: &Path,
+        frame: &Frame,
+        sheets: &[(&str, Sheet)],
+        log: &str,
+    ) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let mut prefixes = vec![String::new()];
+        if self.reads % SNAPSHOT_EVERY == 1 && self.reads / SNAPSHOT_EVERY < KEPT_SNAPSHOTS {
+            prefixes.push(format!("{:03}-", self.reads / SNAPSHOT_EVERY));
+        }
+        for prefix in prefixes {
+            sheet::save_bmp(&dir.join(format!("{prefix}scoreboard.bmp")), frame)?;
+            for (name, sheet) in sheets {
+                sheet::save_bmp(&dir.join(format!("{prefix}sheet-{name}.bmp")), &sheet.frame)?;
+            }
+            std::fs::write(dir.join(format!("{prefix}scoreboard.txt")), log)?;
+        }
+        Ok(())
     }
 }
 
@@ -202,6 +357,149 @@ mod tests {
         assert_eq!(parse_shutdown("  "), Shutdown::None);
         assert_eq!(parse_shutdown("G"), Shutdown::Unreadable);
         assert_eq!(parse_shutdown("5G"), Shutdown::Unreadable);
+    }
+
+    /// A capture of the scoreboard area at 1920x1080 (all dark).
+    struct Screen;
+    impl FrameSource for Screen {
+        fn grab(&mut self, region: Region) -> Result<Option<Frame>, String> {
+            let width = ((region.right - region.left) * WIDTH).round() as usize;
+            let height = ((region.bottom - region.top) * HEIGHT).round() as usize;
+            Ok(Some(Frame {
+                width,
+                height,
+                bgra: vec![20; width * height * 4],
+            }))
+        }
+    }
+
+    /// Answers each sheet with one line per slot, from a list per team.
+    struct Slots(Vec<Vec<&'static str>>);
+    impl TextRecognizer for Slots {
+        fn recognize(&mut self, _: &Frame, _: Language) -> Result<String, String> {
+            unreachable!()
+        }
+        fn recognize_lines(
+            &mut self,
+            frame: &Frame,
+            _: Language,
+        ) -> Result<Vec<super::super::Line>, String> {
+            let texts = self.0.remove(0);
+            let slot = frame.height as f64 / texts.len() as f64;
+            Ok(texts
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| !t.is_empty())
+                .map(|(i, t)| super::super::Line {
+                    text: t.to_string(),
+                    top: slot * i as f64 + slot * 0.3,
+                    bottom: slot * i as f64 + slot * 0.7,
+                })
+                .collect())
+        }
+    }
+
+    #[test]
+    fn one_read_turns_each_teams_sheet_into_rows() {
+        // Per team: gold, K/D/A, CS, shutdown for each of the 5 rows.
+        let mut blue = vec!["1193(16242)", "8/9/9", "259", ""];
+        blue.extend(["", "", "", ""].repeat(4));
+        let mut red = vec!["3388(16983)", "11/6/14", "238", "200G"];
+        red.extend(["1994(22839)", "22/6/8", "252", ""]);
+        red.extend(["", "", "", ""].repeat(3));
+        let mut watcher = ScoreboardWatcher::new(Screen, Slots(vec![blue, red]));
+        let reading = watcher.tick(None).unwrap().unwrap();
+        assert_eq!(reading.blue.len(), ROWS);
+        assert_eq!(reading.blue[0].gold, Some((1193, 16242)));
+        assert_eq!(reading.blue[0].kda, Some((8, 9, 9)));
+        assert_eq!(reading.blue[0].shutdown, Shutdown::None);
+        assert_eq!(reading.blue[1].gold, None);
+        assert_eq!(reading.red[0].shutdown, Shutdown::Bounty(200));
+        assert_eq!(reading.red[1].gold, Some((1994, 22839)));
+        assert_eq!(reading.red[1].cs, Some(252));
+    }
+
+    #[test]
+    fn debug_files_are_written() {
+        let dir = std::env::temp_dir().join("lol-tourney-ui-scoreboard-debug-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let empty = vec![""; ROWS * FIELDS.len()];
+        let mut watcher = ScoreboardWatcher::new(Screen, Slots(vec![empty.clone(), empty]));
+        watcher.tick(Some(&dir)).unwrap();
+        for name in [
+            "scoreboard.bmp",
+            "sheet-blue.bmp",
+            "sheet-red.bmp",
+            "scoreboard.txt",
+            "000-scoreboard.txt",
+        ] {
+            assert!(dir.join(name).exists(), "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_capture_covers_every_field_and_sheets_fit_ocr() {
+        let a = area();
+        for side in [Side::Blue, Side::Red] {
+            for row in 0..ROWS {
+                for f in FIELDS {
+                    let r = field_region(side, row, f);
+                    assert!(
+                        r.left >= a.left
+                            && r.right <= a.right
+                            && r.top >= a.top
+                            && r.bottom <= a.bottom
+                    );
+                }
+            }
+        }
+        // Windows OCR reads images up to 2600px on a side (OcrEngine.MaxImageDimension).
+        let frame = Screen.grab(a).unwrap().unwrap();
+        let rects: Vec<Rect> = (0..ROWS)
+            .flat_map(|row| FIELDS.map(|f| rect_in(&frame, a, field_region(Side::Red, row, f))))
+            .collect();
+        let sheet = Sheet::new(&frame, &rects);
+        assert!(
+            sheet.frame.height <= 2600 && sheet.frame.width <= 2600,
+            "{}x{}",
+            sheet.frame.width,
+            sheet.frame.height
+        );
+    }
+
+    /// Writes the capture and the sheets for a real 1920x1080 screenshot, to
+    /// check the layout by eye (no OCR here):
+    /// `SCOREBOARD_SAMPLE=shot.bmp SCOREBOARD_OUT=dir cargo test sample_sheets -- --ignored`
+    #[test]
+    #[ignore]
+    fn sample_sheets() {
+        struct Shot(Frame);
+        impl FrameSource for Shot {
+            fn grab(&mut self, r: Region) -> Result<Option<Frame>, String> {
+                let (w, h) = (self.0.width as f64, self.0.height as f64);
+                let (x0, y0) = ((r.left * w) as usize, (r.top * h) as usize);
+                let (x1, y1) = ((r.right * w) as usize, (r.bottom * h) as usize);
+                let mut bgra = Vec::new();
+                for y in y0..y1 {
+                    let start = (y * self.0.width + x0) * 4;
+                    bgra.extend_from_slice(&self.0.bgra[start..start + (x1 - x0) * 4]);
+                }
+                Ok(Some(Frame {
+                    width: x1 - x0,
+                    height: y1 - y0,
+                    bgra,
+                }))
+            }
+        }
+        let shot = sheet::load_bmp(Path::new(
+            &std::env::var("SCOREBOARD_SAMPLE").expect("SCOREBOARD_SAMPLE"),
+        ))
+        .unwrap();
+        let out = std::env::var("SCOREBOARD_OUT").expect("SCOREBOARD_OUT");
+        let empty = vec![""; ROWS * FIELDS.len()];
+        let mut watcher = ScoreboardWatcher::new(Shot(shot), Slots(vec![empty.clone(), empty]));
+        watcher.tick(Some(Path::new(&out))).unwrap();
     }
 
     #[test]
