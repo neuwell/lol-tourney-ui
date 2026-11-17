@@ -286,12 +286,12 @@ const GameStatus: React.FC = () => {
             <label className="flex items-center gap-2 shrink-0">
               <span className="text-gray-500">ゲームの言語</span>
               <select
-                value={ocr?.language ?? "english"}
+                value={ocr?.language ?? "japanese"}
                 onChange={(e) => call("set_ocr_language", { language: e.target.value })}
                 className="h-8 border border-gray-300 rounded px-2 bg-white"
               >
-                <option value="english">English</option>
                 <option value="japanese">日本語</option>
+                <option value="english">English</option>
               </select>
             </label>
             <Line className={`flex-1 min-w-0 text-right ${ocrState.className}`} title={ocr?.error ?? undefined}>

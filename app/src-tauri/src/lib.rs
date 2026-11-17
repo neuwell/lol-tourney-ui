@@ -140,7 +140,7 @@ fn run_scoreboard_ocr(tracker: Arc<Tracker>) {
             }
             let Some(w) = watcher.as_mut() else { continue };
             let debug = settings.debug_dir.map(std::path::PathBuf::from);
-            match w.tick(debug.as_deref()) {
+            match w.tick(settings.language, debug.as_deref()) {
                 Ok(reading) => tracker.record_scoreboard(reading.as_ref()),
                 Err(e) => log::warn!("scoreboard OCR failed: {e}"),
             }

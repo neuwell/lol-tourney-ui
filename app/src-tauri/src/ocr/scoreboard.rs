@@ -146,9 +146,15 @@ impl<S: FrameSource, R: TextRecognizer> ScoreboardWatcher<S, R> {
     }
 
     /// One read of the scoreboard; `None` when the game window isn't open.
+    /// OCR runs in `language` (the Control Panel's), as that is the OCR
+    /// language the PC has installed; the text is digits either way.
     /// With `debug`, the capture, the sheets and the text read are saved there
     /// (the latest overwritten, and every 30th read kept).
-    pub fn tick(&mut self, debug: Option<&Path>) -> Result<Option<ScoreboardReading>, String> {
+    pub fn tick(
+        &mut self,
+        language: Language,
+        debug: Option<&Path>,
+    ) -> Result<Option<ScoreboardReading>, String> {
         let area = area();
         let Some(frame) = self.source.grab(area)? else {
             return Ok(None);
@@ -162,10 +168,7 @@ impl<S: FrameSource, R: TextRecognizer> ScoreboardWatcher<S, R> {
                 .flat_map(|row| FIELDS.map(|f| rect_in(&frame, area, field_region(side, row, f))))
                 .collect();
             let sheet = Sheet::new(&frame, &rects);
-            // Digits only: the English engine, whatever the game's language.
-            let lines = self
-                .recognizer
-                .recognize_lines(&sheet.frame, Language::English)?;
+            let lines = self.recognizer.recognize_lines(&sheet.frame, language)?;
             let mut texts = vec![String::new(); rects.len()];
             for line in &lines {
                 if let Some(slot) = sheet.slot_of(line.top, line.bottom) {
@@ -249,6 +252,11 @@ impl RowText {
 fn normalise(text: &str) -> String {
     text.chars()
         .filter(|c| !c.is_whitespace())
+        // Full-width forms (the Japanese engine may read "１１９３（１６２４２）") to ASCII.
+        .map(|c| match c {
+            '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+            c => c,
+        })
         .map(|c| match c {
             'O' | 'o' | 'D' | 'Q' => '0',
             'l' | 'I' | 'i' | '|' | '!' | ']' => '1',
@@ -325,6 +333,8 @@ mod tests {
         // Common misreads.
         assert_eq!(parse_gold("1l93(l6242)"), Some((1193, 16242)));
         assert_eq!(parse_gold("1193{16242}"), Some((1193, 16242)));
+        // Full-width, as the Japanese engine may read it.
+        assert_eq!(parse_gold("１１９３（１６２４２）"), Some((1193, 16242)));
         // The closing bracket lost.
         assert_eq!(parse_gold("1193(16242"), Some((1193, 16242)));
     }
@@ -348,6 +358,7 @@ mod tests {
     #[test]
     fn shutdown_amount_or_nothing() {
         assert_eq!(parse_shutdown("200G"), Shutdown::Bounty(200));
+        assert_eq!(parse_shutdown("２００Ｇ"), Shutdown::Bounty(200));
         assert_eq!(parse_shutdown("& 200G"), Shutdown::Bounty(200));
         // The coin read as a non-ASCII character.
         assert_eq!(parse_shutdown("💰200G"), Shutdown::Bounty(200));
@@ -407,7 +418,7 @@ mod tests {
         red.extend(["1994(22839)", "252", ""]);
         red.extend(["", "", ""].repeat(3));
         let mut watcher = ScoreboardWatcher::new(Screen, Slots(vec![blue, red]));
-        let reading = watcher.tick(None).unwrap().unwrap();
+        let reading = watcher.tick(Language::Japanese, None).unwrap().unwrap();
         assert_eq!(reading.blue.len(), ROWS);
         assert_eq!(reading.blue[0].gold, Some((1193, 16242)));
         assert_eq!(reading.blue[0].cs, Some(259));
@@ -424,7 +435,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let empty = vec![""; ROWS * FIELDS.len()];
         let mut watcher = ScoreboardWatcher::new(Screen, Slots(vec![empty.clone(), empty]));
-        watcher.tick(Some(&dir)).unwrap();
+        watcher.tick(Language::Japanese, Some(&dir)).unwrap();
         for name in [
             "scoreboard.bmp",
             "sheet-blue.bmp",
@@ -498,7 +509,9 @@ mod tests {
         let out = std::env::var("SCOREBOARD_OUT").expect("SCOREBOARD_OUT");
         let empty = vec![""; ROWS * FIELDS.len()];
         let mut watcher = ScoreboardWatcher::new(Shot(shot), Slots(vec![empty.clone(), empty]));
-        watcher.tick(Some(Path::new(&out))).unwrap();
+        watcher
+            .tick(Language::Japanese, Some(Path::new(&out)))
+            .unwrap();
     }
 
     #[test]
