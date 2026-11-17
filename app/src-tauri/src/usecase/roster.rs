@@ -348,7 +348,6 @@ mod tests {
         assert_eq!((v.total_gold, v.shutdown_gold), (Some(9000), Some(200)));
         // Once read, the scoreboard's: here no bounty.
         let row = RowReading {
-            kda: Some((1, 2, 3)),
             cs: Some(40),
             gold: Some((500, 9500)),
             shutdown: Shutdown::None,

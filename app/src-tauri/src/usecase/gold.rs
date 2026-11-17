@@ -7,14 +7,14 @@
 //! mistakes, so a value that keeps being read for several ticks is taken even
 //! when it breaks those rules (it corrects an earlier misread).
 //!
-//! Rows are matched to players by their K/D/A and CS (both in the game client
-//! API), not by the order of the rows.
+//! Rows are matched to players by their CS (also in the game client API), not
+//! by the order of the rows. K/D/A isn't read: the API has it.
 
 use std::collections::HashMap;
 
 use crate::repository::players::Player;
 
-/// What the shutdown band above a row's K/D/A said.
+/// What the shutdown band (just above a row's K/D/A) said.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shutdown {
     /// Nothing there: no bounty.
@@ -27,7 +27,6 @@ pub enum Shutdown {
 /// One scoreboard row, read. `None` where a field couldn't be read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RowReading {
-    pub kda: Option<(u32, u32, u32)>,
     pub cs: Option<u32>,
     /// (current, total).
     pub gold: Option<(u32, u32)>,
@@ -44,29 +43,24 @@ pub struct ScoreboardReading {
 /// The scoreboard lags the game client by up to a second or so.
 const CS_SLACK: u32 = 5;
 
-fn fits(row: &RowReading, p: &Player) -> bool {
-    let s = &p.scores;
-    row.kda
-        .is_none_or(|kda| kda == (s.kills, s.deaths, s.assists))
-        && row
-            .cs
-            .is_none_or(|cs| cs.abs_diff(s.creep_score) <= CS_SLACK)
+fn fits(cs: u32, p: &Player) -> bool {
+    cs.abs_diff(p.scores.creep_score) <= CS_SLACK
 }
 
 /// The player each row belongs to (`team` in lane order, as the rows are).
-/// A row's K/D/A and CS pick the player; when nothing in a row could be read,
-/// or several players fit, the row's place in the order decides. A player
-/// claimed by two rows is given to neither.
+/// A row's CS picks the player; when it couldn't be read, or several players
+/// are that close, the row's place in the order decides. A player claimed by
+/// two rows is given to neither.
 fn match_rows<'a>(rows: &[RowReading], team: &[&'a Player]) -> Vec<Option<&'a Player>> {
     let mut matched: Vec<Option<&Player>> = rows
         .iter()
         .enumerate()
         .map(|(i, row)| {
             let by_order = team.get(i).copied();
-            if row.kda.is_none() && row.cs.is_none() {
+            let Some(cs) = row.cs else {
                 return by_order;
-            }
-            let fitting: Vec<&Player> = team.iter().copied().filter(|p| fits(row, p)).collect();
+            };
+            let fitting: Vec<&Player> = team.iter().copied().filter(|p| fits(cs, p)).collect();
             match fitting.as_slice() {
                 [only] => Some(*only),
                 [] => None,
@@ -234,9 +228,8 @@ mod tests {
         }
     }
 
-    fn row(kda: (u32, u32, u32), cs: u32, total: u32, shutdown: Shutdown) -> RowReading {
+    fn row(cs: u32, total: u32, shutdown: Shutdown) -> RowReading {
         RowReading {
-            kda: Some(kda),
             cs: Some(cs),
             gold: Some((1000, total)),
             shutdown,
@@ -259,13 +252,13 @@ mod tests {
     }
 
     #[test]
-    fn rows_go_to_players_by_kda_and_cs_not_order() {
+    fn rows_go_to_players_by_cs_not_order() {
         let ps = players();
         let team = super::super::roster::lane_order(&ps, "ORDER");
         // The rows in the "wrong" order: still matched by their numbers.
         let rows = [
-            row((10, 9, 24), 160, 16415, Shutdown::None),
-            row((8, 9, 9), 259, 16242, Shutdown::None),
+            row(160, 16415, Shutdown::None),
+            row(259, 16242, Shutdown::None),
         ];
         let matched: Vec<_> = match_rows(&rows, &team)
             .iter()
@@ -279,12 +272,11 @@ mod tests {
         let ps = players();
         let team = super::super::roster::lane_order(&ps, "ORDER");
         let blank = RowReading {
-            kda: None,
             cs: None,
             gold: Some((0, 500)),
             shutdown: Shutdown::None,
         };
-        let stranger = row((0, 0, 0), 999, 1, Shutdown::None);
+        let stranger = row(999, 1, Shutdown::None);
         let matched: Vec<_> = match_rows(&[blank, stranger], &team)
             .iter()
             .map(|p| p.map(|p| p.champion_name.as_str()))
@@ -297,11 +289,7 @@ mod tests {
         let ps = players();
         let mut book = GoldBook::default();
         let read = |book: &mut GoldBook, total, now| {
-            book.record(
-                &blue_only(vec![row((8, 9, 9), 259, total, Shutdown::None)]),
-                &ps,
-                now,
-            )
+            book.record(&blue_only(vec![row(259, total, Shutdown::None)]), &ps, now)
         };
         read(&mut book, 16242, 100.0);
         assert_eq!(book.total(&ps[0]), None);
@@ -320,11 +308,7 @@ mod tests {
         let ps = players();
         let mut book = GoldBook::default();
         let mut read = |total, now| {
-            book.record(
-                &blue_only(vec![row((8, 9, 9), 259, total, Shutdown::None)]),
-                &ps,
-                now,
-            );
+            book.record(&blue_only(vec![row(259, total, Shutdown::None)]), &ps, now);
             book.total(&ps[0])
         };
         read(16242, 100.0);
@@ -346,11 +330,7 @@ mod tests {
         let ps = players();
         let mut book = GoldBook::default();
         let mut read = |shutdown| {
-            book.record(
-                &blue_only(vec![row((8, 9, 9), 259, 16242, shutdown)]),
-                &ps,
-                100.0,
-            );
+            book.record(&blue_only(vec![row(259, 16242, shutdown)]), &ps, 100.0);
             book.shutdown(&ps[0])
         };
         assert_eq!(read(Shutdown::Bounty(200)), None);
@@ -366,8 +346,8 @@ mod tests {
         let ps = players();
         let mut book = GoldBook::default();
         let reading = ScoreboardReading {
-            blue: vec![row((8, 9, 9), 259, 16242, Shutdown::None)],
-            red: vec![row((11, 6, 14), 238, 16983, Shutdown::Bounty(200))],
+            blue: vec![row(259, 16242, Shutdown::None)],
+            red: vec![row(238, 16983, Shutdown::Bounty(200))],
         };
         book.record(&reading, &ps, 100.0);
         book.record(&reading, &ps, 101.0);

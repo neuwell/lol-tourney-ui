@@ -1,7 +1,8 @@
 //! Reading the spectator HUD's bottom scoreboard: each player's gold
 //! ("1193(16242)": current and, in parentheses, total) and the shutdown gold
 //! shown above their K/D/A ("200G" by a coin), which the game client API
-//! doesn't report. K/D/A and CS are read too, to tell which player a row is.
+//! doesn't report. CS is read too, to tell which player a row is; K/D/A
+//! isn't (the API has it).
 //!
 //! This file is platform independent: where the text is (for a 1920x1080
 //! client area) and how OCR text turns into numbers. Capturing the areas and
@@ -38,7 +39,6 @@ pub enum Side {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Gold,
-    Kda,
     Cs,
     Shutdown,
 }
@@ -48,11 +48,9 @@ pub enum Field {
 fn columns(side: Side, field: Field) -> (f64, f64) {
     match (side, field) {
         (Side::Blue, Field::Gold) => (640.0, 790.0),
-        (Side::Blue, Field::Kda) => (790.0, 875.0),
         (Side::Blue, Field::Cs) => (875.0, 920.0),
         (Side::Blue, Field::Shutdown) => (785.0, 880.0),
         (Side::Red, Field::Cs) => (1014.0, 1058.0),
-        (Side::Red, Field::Kda) => (1058.0, 1145.0),
         (Side::Red, Field::Gold) => (1150.0, 1290.0),
         (Side::Red, Field::Shutdown) => (1050.0, 1150.0),
     }
@@ -78,7 +76,6 @@ pub fn field_region(side: Side, row: usize, field: Field) -> Region {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RowText {
     pub gold: String,
-    pub kda: String,
     pub cs: String,
     pub shutdown: String,
 }
@@ -86,7 +83,6 @@ pub struct RowText {
 impl RowText {
     pub fn read(&self) -> RowReading {
         RowReading {
-            kda: parse_kda(&self.kda),
             cs: parse_number(&self.cs),
             gold: parse_gold(&self.gold),
             shutdown: parse_shutdown(&self.shutdown),
@@ -123,14 +119,6 @@ fn digits(s: &str, max_digits: usize) -> Option<u32> {
 
 pub fn parse_number(text: &str) -> Option<u32> {
     digits(&normalise(text), 4)
-}
-
-/// "8/9/9" -> (8, 9, 9).
-pub fn parse_kda(text: &str) -> Option<(u32, u32, u32)> {
-    let text = normalise(text);
-    let mut parts = text.split('/').map(|p| digits(p, 3));
-    let kda = (parts.next()??, parts.next()??, parts.next()??);
-    parts.next().is_none().then_some(kda)
 }
 
 /// "1193(16242)" -> (current 1193, total 16242). The current gold can't be
@@ -197,12 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn kda_and_cs() {
-        assert_eq!(parse_kda("8/9/9"), Some((8, 9, 9)));
-        assert_eq!(parse_kda("10/9/24"), Some((10, 9, 24)));
-        assert_eq!(parse_kda("1/13/l8"), Some((1, 13, 18)));
-        assert_eq!(parse_kda("8/9"), None);
-        assert_eq!(parse_kda("8/9/9/1"), None);
+    fn cs() {
         assert_eq!(parse_number("259"), Some(259));
         assert_eq!(parse_number("2S9"), Some(259));
         assert_eq!(parse_number(""), None);
@@ -228,9 +211,9 @@ mod tests {
         assert!((second.top - first.top - ROW_STEP / HEIGHT).abs() < 1e-9);
         // The last row stays on screen.
         assert!(field_region(Side::Red, ROWS - 1, Field::Gold).bottom < 1.0);
-        // The shutdown band sits right above the K/D/A.
-        let kda = field_region(Side::Red, 0, Field::Kda);
+        // The shutdown band sits right above the row (over its K/D/A).
+        let gold = field_region(Side::Red, 0, Field::Gold);
         let shutdown = field_region(Side::Red, 0, Field::Shutdown);
-        assert!(shutdown.top < kda.top && shutdown.bottom > kda.top - 0.01);
+        assert!(shutdown.top < gold.top && shutdown.bottom > gold.top - 0.01);
     }
 }
