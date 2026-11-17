@@ -78,11 +78,29 @@ type GoldSource = Parameters<typeof itemGold>[0] & { total_gold: number | null }
 export const playerGold = (player: GoldSource, costs: Record<number, number>): number | null =>
   player.total_gold ?? itemGold(player, costs);
 
-/** A team's gold: its players' gold summed, or null until all of them are known. */
+/**
+ * Two players' gold to compare (a lane): both totals when both were read,
+ * otherwise both item values, never one of each. Null until the item costs
+ * have loaded.
+ */
+export const laneGolds = (a: GoldSource, b: GoldSource, costs: Record<number, number>): [number, number] | null => {
+  if (a.total_gold !== null && b.total_gold !== null) return [a.total_gold, b.total_gold];
+  const [ia, ib] = [itemGold(a, costs), itemGold(b, costs)];
+  return ia === null || ib === null ? null : [ia, ib];
+};
+
+/**
+ * A team's gold when the scoreboard's team total isn't known: the players'
+ * total gold if every one of them has been read, otherwise (some or none
+ * read) the value of the items they hold, so the two teams are always
+ * compared like for like. Null until the item costs have loaded.
+ */
 export const teamGold = (team: GoldSource[], costs: Record<number, number>): number | null => {
   if (team.length === 0) return null;
-  const golds = team.map((p) => playerGold(p, costs));
-  return golds.some((g) => g === null) ? null : golds.reduce<number>((sum, g) => sum + (g ?? 0), 0);
+  const totals = team.map((p) => p.total_gold);
+  if (totals.every((t) => t !== null)) return totals.reduce<number>((sum, t) => sum + (t ?? 0), 0);
+  const items = team.map((p) => itemGold(p, costs));
+  return items.some((g) => g === null) ? null : items.reduce<number>((sum, g) => sum + (g ?? 0), 0);
 };
 
 export const championImage = (version: string, key: string) => `${CDN}/${version}/img/champion/${key}.png`;
