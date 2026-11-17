@@ -68,6 +68,23 @@ export const itemGold = (
   return held.reduce((sum, item) => sum + (item ? (costs[item.id] ?? 0) * item.count : 0), 0);
 };
 
+type GoldSource = Parameters<typeof itemGold>[0] & { total_gold: number | null };
+
+/**
+ * A player's gold: the total read from the spectator scoreboard (or the mock's
+ * demo data) when there is one, otherwise the value of the items held. Null
+ * until either is known.
+ */
+export const playerGold = (player: GoldSource, costs: Record<number, number>): number | null =>
+  player.total_gold ?? itemGold(player, costs);
+
+/** A team's gold: its players' gold summed, or null until all of them are known. */
+export const teamGold = (team: GoldSource[], costs: Record<number, number>): number | null => {
+  if (team.length === 0) return null;
+  const golds = team.map((p) => playerGold(p, costs));
+  return golds.some((g) => g === null) ? null : golds.reduce<number>((sum, g) => sum + (g ?? 0), 0);
+};
+
 export const championImage = (version: string, key: string) => `${CDN}/${version}/img/champion/${key}.png`;
 export const itemImage = (version: string, id: number) => `${CDN}/${version}/img/item/${id}.png`;
 export const spellImage = (version: string, key: string) => `${CDN}/${version}/img/spell/${key}.png`;

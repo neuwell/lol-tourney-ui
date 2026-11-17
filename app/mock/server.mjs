@@ -43,6 +43,10 @@
 // Shutdown gold (the bounty on a player) isn't in the real API either. A player
 // may carry `shutdownGold: <gold>`, served as it is (db.json: Red's top laner
 // always has 200).
+//
+// Total gold isn't in the real API (the app reads it from the spectator
+// scoreboard on Windows). As demo data every player gets `totalGold`: 500 to
+// start, then `mockGoldPerMin` (default by role) plus 300 a kill and 150 an assist.
 
 import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
@@ -92,6 +96,9 @@ const withDemoCooldown = (obj, now) => {
 // a rough time for the quest to be completed.
 const QUEST_SLOT = 7;
 const QUEST_DONE_AT = 900;
+
+// Demo total gold per minute by role (before kills and assists).
+const GOLD_PER_MINUTE = { TOP: 400, JUNGLE: 380, MIDDLE: 420, BOTTOM: 440, UTILITY: 280 };
 
 /** An `upgradeDemo` item as it is at `now` (see the header); the field itself isn't served. */
 const withUpgrade = (item, now) => {
@@ -170,6 +177,9 @@ const routes = {
       const lastDeath = kills.filter((e) => e.VictimName === p.riotIdGameName).at(-1);
       const respawnTimer = lastDeath ? lastDeath.EventTime + deathLength - now : 0;
       const csPerMinute = { JUNGLE: 6, UTILITY: 1.2 }[p.position] ?? 8.5;
+      const goldPerMinute = p.mockGoldPerMin ?? GOLD_PER_MINUTE[p.position] ?? 400;
+      const kills_ = kills.filter((e) => e.KillerName === p.riotIdGameName).length;
+      const assists_ = kills.filter((e) => e.Assisters?.includes(p.riotIdGameName)).length;
       // One finished item every `mockItemEverySec` (default 5 minutes) after 3:00.
       const finished = Math.max(0, Math.floor((now - 180) / (p.mockItemEverySec ?? 300)) + 1);
       const items = (p.items ?? [])
@@ -179,7 +189,7 @@ const routes = {
             : item.upgradeDemo || item.slot === 6 || item.consumable || item.slot < finished,
         )
         .map((item) => withUpgrade(withDemoCooldown(item, now), now));
-      const { mockItemEverySec, ...player } = p;
+      const { mockItemEverySec, mockGoldPerMin, ...player } = p;
       return {
         ...player,
         summonerSpells: p.summonerSpells && {
@@ -190,11 +200,12 @@ const routes = {
         isDead: respawnTimer > 0,
         respawnTimer: Math.max(0, respawnTimer),
         items,
+        totalGold: Math.floor(500 + (now / 60) * goldPerMinute + kills_ * 300 + assists_ * 150),
         scores: {
           ...p.scores,
-          kills: kills.filter((e) => e.KillerName === p.riotIdGameName).length,
+          kills: kills_,
           deaths: kills.filter((e) => e.VictimName === p.riotIdGameName).length,
-          assists: kills.filter((e) => e.Assisters?.includes(p.riotIdGameName)).length,
+          assists: assists_,
           creepScore: Math.floor((now / 60) * csPerMinute),
         },
       };

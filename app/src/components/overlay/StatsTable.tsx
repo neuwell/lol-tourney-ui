@@ -1,7 +1,7 @@
 import React from "react";
 import Clock from "./Clock";
 import type { PlayerView } from "../../bindings/PlayerView";
-import { championImage, itemGold } from "../../hooks/useDataDragonVersion";
+import { championImage, playerGold } from "../../hooks/useDataDragonVersion";
 import { Items, Runes } from "./Loadout";
 import { SIDE, type Side } from "./theme";
 
@@ -81,8 +81,10 @@ const Arrow: React.FC<{ pointing: "left" | "right"; className: string }> = ({ po
   </svg>
 );
 
+const GOLD_TITLE = "Difference in total gold (the value of items held when the total can't be read)";
+
 /**
- * Item gold difference between the two players of a lane, in thousands
+ * Gold difference between the two players of a lane, in thousands
  * without the unit (1.2 = 1,200). The number stays centred; each side has a
  * fixed slot for the arrow, shown only on the side ahead.
  */
@@ -93,13 +95,13 @@ const LaneDiff: React.FC<{
   itemCosts: Record<number, number>;
 }> = ({ blue, red, label, itemCosts }) => {
   if (!blue || !red) return <div className="w-14" />;
-  const blueGold = itemGold(blue, itemCosts);
-  const redGold = itemGold(red, itemCosts);
+  const blueGold = playerGold(blue, itemCosts);
+  const redGold = playerGold(red, itemCosts);
   // Until Data Dragon's item costs have loaded.
   if (blueGold === null || redGold === null) {
     return (
       <div className="relative w-14 text-center arcane-num text-sm font-bold text-white/50">
-        {label && <ColumnCaption text="Item Gold" title="Difference in the value of items held" />}—
+        {label && <ColumnCaption text="Gold" title={GOLD_TITLE} />}—
       </div>
     );
   }
@@ -107,7 +109,7 @@ const LaneDiff: React.FC<{
   const ahead: Side | null = diff > 0 ? "blue" : diff < 0 ? "red" : null;
   return (
     <div className="relative w-14">
-      {label && <ColumnCaption text="Item Gold" title="Difference in the value of items held" />}
+      {label && <ColumnCaption text="Gold" title={GOLD_TITLE} />}
       <div className="w-full flex items-center px-0.5">
         <Arrow pointing="left" className={`${SIDE.blue.text} ${ahead === "blue" ? "" : "invisible"}`} />
         <span className={`flex-1 text-center arcane-num text-sm font-bold ${ahead ? SIDE[ahead].text : "text-white/50"}`}>

@@ -1,7 +1,7 @@
 import React from "react";
 import Clock from "./Clock";
 import type { PlayerView } from "../../bindings/PlayerView";
-import { championImage, itemGold, spellImage } from "../../hooks/useDataDragonVersion";
+import { championImage, playerGold, spellImage } from "../../hooks/useDataDragonVersion";
 import { CooldownVeil, Items, formatGold } from "./Loadout";
 import { SIDE, type Side } from "./theme";
 import Marquee from "./Marquee";
@@ -41,7 +41,8 @@ const ChampionDetail: React.FC<{
   const csPerMin = minutes > 0 ? (player.creep_score / minutes).toFixed(1) : "0.0";
   const kp = teamKills > 0 ? `${Math.round(((player.kills + player.assists) / teamKills) * 100)}%` : "—";
   const dead = player.is_dead;
-  const gold = itemGold(player, itemCosts);
+  // Total gold, or the value of the items held when it can't be read.
+  const gold = playerGold(player, itemCosts);
 
   return (
     // The base colour, almost opaque: calm to look at, and it hides the
@@ -84,7 +85,7 @@ const ChampionDetail: React.FC<{
         <Stat label="Kill Part." value={kp} />
         <Stat label="CS" value={player.creep_score} />
         <Stat label="CS/min" value={csPerMin} />
-        <Stat label="Item Gold" value={gold === null ? "—" : formatGold(gold)} />
+        <Stat label="Gold" value={gold === null ? "—" : formatGold(gold)} />
       </div>
 
       {/* Spells and runes, a size up from the stats table: spells side by side | the keystone
