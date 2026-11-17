@@ -203,6 +203,7 @@ impl Tracker {
             if !enabled {
                 s.ocr.state = "off".to_string();
                 s.ocr.error = None;
+                s.ocr.scoreboard_rows = None;
             }
             changed
         });
@@ -355,14 +356,29 @@ impl Tracker {
         }
     }
 
-    /// Take in one read of the spectator scoreboard (total and shutdown gold).
-    /// It shows on the overlay with the next poll.
-    // Called by the scoreboard OCR loop, which comes with the Windows capture.
-    #[allow(dead_code)]
-    pub fn record_scoreboard(&self, reading: &ScoreboardReading) {
-        let now = self.tx.borrow().game.as_ref().map_or(0.0, |g| g.game_time);
-        let players = self.players.lock().unwrap();
-        self.gold.lock().unwrap().record(reading, &players, now);
+    /// Take in one read of the spectator scoreboard (total and shutdown gold),
+    /// or `None` when the game window isn't open. The gold shows on the
+    /// overlay with the next poll; the Control Panel shows how many rows were read.
+    pub fn record_scoreboard(&self, reading: Option<&ScoreboardReading>) {
+        let rows = reading.map(|reading| {
+            let now = self.tx.borrow().game.as_ref().map_or(0.0, |g| g.game_time);
+            let players = self.players.lock().unwrap();
+            self.gold.lock().unwrap().record(reading, &players, now)
+        });
+        self.tx.send_if_modified(|s| {
+            let changed = s.ocr.scoreboard_rows != rows;
+            s.ocr.scoreboard_rows = rows;
+            changed
+        });
+    }
+
+    /// Where to save the scoreboard reads for tuning; `None` stops saving.
+    pub fn set_ocr_debug_dir(&self, dir: Option<String>) {
+        self.tx.send_if_modified(|s| {
+            let changed = s.ocr.debug_dir != dir;
+            s.ocr.debug_dir = dir;
+            changed
+        });
     }
 
     pub fn set_teams(&self, teams: Teams) {

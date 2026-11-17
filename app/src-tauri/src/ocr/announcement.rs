@@ -15,8 +15,10 @@ use crate::usecase::side::TeamSide;
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum Language {
-    #[default]
     English,
+    /// The default: which OCR languages a PC has depends on what Windows has
+    /// installed, and the broadcast PCs have Japanese.
+    #[default]
     Japanese,
 }
 

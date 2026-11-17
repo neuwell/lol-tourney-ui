@@ -10,6 +10,7 @@
 
 pub mod announcement;
 pub mod scoreboard;
+mod sheet;
 #[cfg(windows)]
 mod windows;
 
@@ -54,8 +55,22 @@ pub trait FrameSource: Send {
     fn grab(&mut self, region: Region) -> Result<Option<Frame>, String>;
 }
 
+/// One line of recognised text and where it is (pixels, top to bottom).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    pub text: String,
+    pub top: f64,
+    pub bottom: f64,
+}
+
 pub trait TextRecognizer: Send {
     fn recognize(&mut self, frame: &Frame, language: Language) -> Result<String, String>;
+
+    /// The text line by line, with where each line is.
+    fn recognize_lines(&mut self, frame: &Frame, language: Language) -> Result<Vec<Line>, String> {
+        let _ = (frame, language);
+        Err("line positions aren't available here".to_string())
+    }
 }
 
 /// What the Control Panel shows about OCR.
@@ -71,6 +86,11 @@ pub struct OcrStatus {
     /// The last text read from the banner, and what it was taken to mean.
     pub last_text: Option<String>,
     pub last_announcement: Option<Announcement>,
+    /// Scoreboard rows (of 10) matched to a player with their gold read, in
+    /// the last read; `null` while the scoreboard isn't being read.
+    pub scoreboard_rows: Option<u32>,
+    /// Where the scoreboard reads are saved for tuning; `null` when off.
+    pub debug_dir: Option<String>,
 }
 
 /// The banner's letters are a light, warm beige (about RGB 220, 210, 180).

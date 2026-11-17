@@ -14,4 +14,13 @@ state: string, error: string | null,
 /**
  * The last text read from the banner, and what it was taken to mean.
  */
-last_text: string | null, last_announcement: Announcement | null, };
+last_text: string | null, last_announcement: Announcement | null, 
+/**
+ * Scoreboard rows (of 10) matched to a player with their gold read, in
+ * the last read; `null` while the scoreboard isn't being read.
+ */
+scoreboard_rows: number | null, 
+/**
+ * Where the scoreboard reads are saved for tuning; `null` when off.
+ */
+debug_dir: string | null, };

@@ -104,6 +104,8 @@ const GameStatus: React.FC = () => {
   const grubs = { blue: game?.scoreboard.blue.grubs ?? 0, red: game?.scoreboard.red.grubs ?? 0 };
   const ocr = state?.ocr;
   const ocrState = OCR_STATE[ocr?.state ?? "off"] ?? { label: ocr?.state ?? "", className: "text-gray-600" };
+  const scoreboardRows = ocr?.scoreboard_rows ?? null;
+  const debugDir = ocr?.debug_dir ?? null;
 
   const connection = !tracking
     ? { text: "取得を停止しています", className: "text-gray-500" }
@@ -277,19 +279,19 @@ const GameStatus: React.FC = () => {
 
       {/* アナウンスの読み取り(OCR) */}
       <section className={card}>
-        <h2 className={sectionTitle}>アナウンスの読み取り(OCR)</h2>
+        <h2 className={sectionTitle}>画面の読み取り(OCR)</h2>
         <div className="grid grid-cols-[6rem_1fr] items-center gap-x-2 gap-y-1.5">
           <Toggle on={ocr?.enabled ?? false} onClick={() => call("set_ocr_enabled", { enabled: !ocr?.enabled })} className="w-24" />
           <div className="flex items-center gap-3 min-w-0">
             <label className="flex items-center gap-2 shrink-0">
               <span className="text-gray-500">ゲームの言語</span>
               <select
-                value={ocr?.language ?? "english"}
+                value={ocr?.language ?? "japanese"}
                 onChange={(e) => call("set_ocr_language", { language: e.target.value })}
                 className="h-8 border border-gray-300 rounded px-2 bg-white"
               >
-                <option value="english">English</option>
                 <option value="japanese">日本語</option>
+                <option value="english">English</option>
               </select>
             </label>
             <Line className={`flex-1 min-w-0 text-right ${ocrState.className}`} title={ocr?.error ?? undefined}>
@@ -319,9 +321,23 @@ const GameStatus: React.FC = () => {
               取り消し
             </button>
           </div>
+
+          <span className="text-gray-500">スコアボード</span>
+          <Line className={scoreboardRows === null ? "text-gray-500" : scoreboardRows === 10 ? "text-green-600" : "text-amber-600"}>
+            {scoreboardRows === null ? "—" : `${scoreboardRows} / 10 人のゴールドを読み取り`}
+          </Line>
+
+          <span className="text-gray-500">デバッグ保存</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <Toggle on={debugDir !== null} onClick={() => call("set_ocr_debug", { enabled: debugDir === null })} labels={["保存中", "OFF"]} />
+            <Line className="flex-1 min-w-0 text-gray-600" title={debugDir ?? undefined}>
+              {debugDir ? <code className="bg-gray-100 rounded px-1">{debugDir}</code> : "スコアボードの読み取り画像と結果をフォルダーに保存します"}
+            </Line>
+          </div>
         </div>
         <p className="mt-2 text-xs text-gray-400">
-          ゲーム画面中央のアナウンスを読み、ドラゴン・バロン・ヘラルド・グラブを記録します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください
+          ゲーム画面中央のアナウンスを読み、ドラゴン・バロン・ヘラルド・グラブを記録します。下部のスコアボードからは、各選手の累計ゴールドとシャットダウンゴールドを読みます（1920×1080
+          のみ）。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください
         </p>
       </section>
 
