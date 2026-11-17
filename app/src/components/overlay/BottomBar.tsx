@@ -24,7 +24,7 @@ const BANNER = `w-[140px] ${MIDDLE_H}`;
  * except the minimap): champion details | blue banner | stats | red banner | minimap.
  * The two ends are squares (286px) standing a little taller than the middle
  * (244px), so the minimap can be bigger; the middle is packed to fit between them.
- * The detail card is opaque; the minimap end is a frame the minimap shows through.
+ * The detail card and the stats are opaque; the minimap end is a frame the minimap shows through.
  */
 const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
   const version = useDataDragonVersion();
@@ -67,7 +67,8 @@ const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
           <ChampionBanner player={blue[lane]} side="blue" />
         </CrossFade>
       </div>
-      <div className={`${PANEL} relative flex-1 min-w-0 ${MIDDLE_H}`}>
+      {/* Opaque, in the overlay's background colour (Control Panel), like the detail card. */}
+      <div className={`${PANEL} overlay-bg-full relative flex-1 min-w-0 ${MIDDLE_H}`}>
         <StatsTable blue={blue} red={red} highlight={lane} version={version} runeIcons={runeIcons} itemCosts={itemCosts} />
       </div>
       <div className={`${BANNER} shrink-0 overlay-bg-soft`}>
