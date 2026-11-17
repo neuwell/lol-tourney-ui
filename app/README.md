@@ -166,17 +166,15 @@ yarn tauri build          # 実行中の OS 向けにローカルでビルド
 
 ## リリース
 
-配布するのは macOS (Apple Silicon) 版と Windows 版です。バージョンのタグを push すると、`.github/workflows/desktop-app-build.yaml` が両方をビルドし、GitHub の下書きリリースに添付します。
+配布するのは macOS (Apple Silicon) 版と Windows 版です。**バージョンを上げた PR を `main` にマージすると、自動でリリースされます**（`.github/workflows/desktop-app-build.yaml`）。
 
-1. バージョンを上げる PR を作ってマージする。`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` の 3 か所を同じ値にする
-2. `main` で、そのバージョンのタグを切って push する
+1. バージョンを上げる PR を作ってマージする。`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`（と `Cargo.lock`）を同じ値にする
+2. あとは自動で進む
+   - そのバージョンがまだリリースされていないことを確かめる（リリース済みなら何もしない）
+   - macOS 版と Windows 版をビルドし、下書きのリリース「LOL TOURNEY UI v0.8.0」に添付する
+   - 両方のビルドが成功したら、マージされた PR の一覧を説明文にして公開する。このときタグ `app-v0.8.0` がマージしたコミットに作られる
 
-   ```sh
-   git tag app-v0.8.0 && git push origin app-v0.8.0
-   ```
-
-3. Actions の `publish` が終わったら、Releases にある下書き「LOL TOURNEY UI v0.8.0」の中身を確認し、Publish release を押す
-
-- タグと `tauri.conf.json` のバージョンが一致しないと、ビルドは失敗します。
-- Actions タブから手動で実行することもできます（workflow_dispatch）。
+- 3 か所のバージョンがそろっていないと、最初の確認で止まります。
+- どちらかのビルドが失敗したときは、下書きのまま残ります（公開されません）。Actions から再実行するか、タグを手で push すると、同じ下書きを使ってやり直します。
+- 手で出すこともできます: `git tag app-v0.8.0 && git push origin app-v0.8.0`、または Actions タブから手動で実行（workflow_dispatch）。タグとアプリのバージョンが一致しないと止まります。
 - コード署名をしていないので、初めて起動するときに OS の警告が出ます。macOS は右クリック →「開く」、Windows は「詳細情報」→「実行」で起動できます。

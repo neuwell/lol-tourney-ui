@@ -1,17 +1,31 @@
 name: 'publish'
 
-# Release builds run when a version tag is pushed (or manually from the Actions tab):
-#   git tag app-v0.8.0 && git push origin app-v0.8.0
-# The builds are attached to a draft GitHub release; publish it after checking.
+# Releases go out on their own when a version bump reaches main: merge a PR
+# that raises the version (package.json, src-tauri/tauri.conf.json,
+# src-tauri/Cargo.toml) and this workflow
+#   1. checks the version hasn't been released yet (otherwise it stops),
+#   2. builds macOS (Apple Silicon) and Windows into a draft release,
+#   3. once both builds succeed, publishes it with notes generated from the
+#      merged PRs. Publishing creates the tag app-v<version> on the merged
+#      commit. If a build fails, the draft stays unpublished; re-run the
+#      workflow (or push the tag) to try again.
+#
+# Pushing a tag by hand still works (git tag app-v0.8.0 && git push origin
+# app-v0.8.0), as does a manual run from the Actions tab.
 on:
   push:
+    branches:
+      - main
+    # Only commits that may change the version (path filters don't apply to tag pushes).
+    paths:
+      - 'app/src-tauri/tauri.conf.json'
     tags:
       - 'app-v*'
   workflow_dispatch:
 
-# Never let two builds upload to the same release at once.
+# Never let two runs upload to the same release at once.
 concurrency:
-  group: publish-${{ github.ref }}
+  group: publish
   cancel-in-progress: false
 
 defaults:
@@ -19,7 +33,56 @@ defaults:
     working-directory: app
 
 jobs:
-  publish-tauri:
+  version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      released: ${{ steps.released.outputs.released }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: read the app version
+        id: version
+        shell: bash
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          package=$(node -p "require('./package.json').version")
+          cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' src-tauri/Cargo.toml | head -1)
+          if [ "$package" != "$version" ] || [ "$cargo" != "$version" ]; then
+            echo "::error::versions differ: tauri.conf.json $version, package.json $package, Cargo.toml $cargo"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "app-v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the app version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=app-v$version" >> "$GITHUB_OUTPUT"
+
+      # A published release for this version means there is nothing to do
+      # (e.g. tauri.conf.json changed without a version bump). A leftover
+      # draft from a failed run is reused.
+      - name: already released?
+        id: released
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$draft" = "false" ]; then
+            echo "::notice::$TAG is already released; nothing to do"
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "released=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: version
+    if: needs.version.outputs.released != 'true'
     permissions:
       contents: write
     strategy:
@@ -35,16 +98,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: tag matches app version
-        if: github.ref_type == 'tag'
-        shell: bash
-        run: |
-          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          if [ "$GITHUB_REF_NAME" != "app-v$version" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match tauri.conf.json version $version"
-            exit 1
-          fi
-
       - name: setup node
         uses: actions/setup-node@v4
         with:
@@ -58,14 +111,37 @@ jobs:
       - name: install frontend dependencies
         run: yarn install --frozen-lockfile
 
+      # Uploads to a draft release; the `release` job publishes it.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: app
-          tagName: app-v__VERSION__ # the action automatically replaces __VERSION__ with the app version.
-          releaseName: 'LOL TOURNEY UI v__VERSION__'
+          tagName: ${{ needs.version.outputs.tag }}
+          releaseName: 'LOL TOURNEY UI v${{ needs.version.outputs.version }}'
           releaseBody: 'See the assets to download this version and install.'
           releaseDraft: true
           prerelease: false
+          # The tag is created on this commit when the release is published.
+          releaseCommitish: ${{ github.sha }}
           args: ${{ matrix.args }}
+
+  release:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: publish with notes from the merged PRs
+        shell: bash
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          # The PRs merged since the previous release, as GitHub writes them.
+          notes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" --jq .body)
+          body=$(printf '%s\n\n%s\n' "Download the installer for your OS from the assets below." "$notes")
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$body" --draft=false --latest
+          echo "::notice::published $TAG"
