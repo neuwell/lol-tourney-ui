@@ -348,7 +348,6 @@ mod tests {
         assert_eq!((v.total_gold, v.shutdown_gold), (Some(9000), Some(200)));
         // Once read, the scoreboard's: here no bounty.
         let row = RowReading {
-            cs: Some(40),
             total: Some(9500),
             shutdown: Shutdown::None,
         };
@@ -358,8 +357,7 @@ mod tests {
         };
         let mut book = GoldBook::default();
         let players = [p.clone()];
-        book.record(&reading, &players, 10.0);
-        book.record(&reading, &players, 11.0);
+        book.record(&reading, &players);
         let v = view(&p, &book);
         assert_eq!((v.total_gold, v.shutdown_gold), (Some(9500), None));
     }
