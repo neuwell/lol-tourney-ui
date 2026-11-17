@@ -37,6 +37,8 @@ pub struct PlayerView {
     pub keystone_name: String,
     /// Secondary rune tree ID, e.g. 8200.
     pub secondary_tree: Option<u32>,
+    /// Shutdown gold (bounty) on this player; `null` when there is none.
+    pub shutdown_gold: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -189,6 +191,7 @@ fn view(p: &Player) -> PlayerView {
         keystone: p.runes.keystone.id,
         keystone_name: p.runes.keystone.display_name.clone(),
         secondary_tree: p.runes.secondary_rune_tree.id,
+        shutdown_gold: (p.shutdown_gold > 0).then_some(p.shutdown_gold),
     }
 }
 
@@ -301,6 +304,16 @@ mod tests {
                 cooldown: None
             })
         );
+    }
+
+    #[test]
+    fn shutdown_gold_only_when_there_is_one() {
+        let p: Player = serde_json::from_str(r#"{"team": "CHAOS", "shutdownGold": 200}"#).unwrap();
+        assert_eq!(view(&p).shutdown_gold, Some(200));
+        let p: Player = serde_json::from_str(r#"{"team": "CHAOS", "shutdownGold": 0}"#).unwrap();
+        assert_eq!(view(&p).shutdown_gold, None);
+        let p: Player = serde_json::from_str(r#"{"team": "CHAOS"}"#).unwrap();
+        assert_eq!(view(&p).shutdown_gold, None);
     }
 
     #[test]

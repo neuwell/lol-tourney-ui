@@ -27,7 +27,7 @@ League of Legends の試合ステータス（ゲーム時間、ドラゴンや�
 2. OBS で「ソース → ブラウザ」を追加し、URL に貼り付けます。幅 1920・高さ 1080 にしてください（オーバーレイはこのサイズで配置しています）。背景は透過されます。
 3. Control Panel の「取得と配信」のボタンを押して「取得中」にすると、取得が始まります。
 
-- チャンピオン・スキン・アイテム・スペル・ルーンの画像は Data Dragon（`ddragon.leagueoflegends.com`）から、フォント（見出しの Cinzel、文字の Noto Sans JP、数字の等幅フォント Roboto Mono）は Google Fonts から読み込むので、配信 PC がインターネットにつながっている必要があります。
+- チャンピオン・スキン・アイテム・スペル・ルーンの画像は Data Dragon（`ddragon.leagueoflegends.com`）から、フォント（見出しの Cinzel、文字の Noto Sans JP、数字の等幅フォント Roboto Mono、指名手配書の Rye）は Google Fonts から読み込むので、配信 PC がインターネットにつながっている必要があります。
 
 ### オーバーレイの構成
 
@@ -82,6 +82,8 @@ yarn tauri dev        # ゲームを起動中の PC で、本物のゲームに�
 `yarn mock:time` などは、`MOCK_URL` があればそこへ、なければ `DEV_LOL_API_URL` の向き先（devcontainer では compose の `mock`）へ、どちらもなければ `http://localhost:3999` へ送ります。時間を 30 秒以上巻き戻すと、アプリは新しい試合が始まったとみなして、手動で入力したドラゴンの記録を消します。
 
 クールダウンは本物の API にはありません。表示を試すため、モックではサモナースペルやアイテムに `cooldownDemo: { total, period, offset }` を書くと、`period` 秒ごとに使ったものとして `cooldown: { remaining, total }` を返します（`db.json` では両チームの TOP のフラッシュに設定済み）。
+
+シャットダウンゴールド（賞金首）も本物の API にはありません。モックではプレイヤーに `shutdownGold: <金額>` を書くと、そのまま返します（`db.json` では赤チームの TOP に常に 200 を設定済み）。値があるプレイヤーは、スタッツ表の左右のチャンピオン画像が茶色い指名手配書風になります（上に WANTED、画像は一回り小さく縁が影でにじみ、下に金額だけ）。
 
 ```sh
 yarn mock                                  # 0:00 から等倍で再生

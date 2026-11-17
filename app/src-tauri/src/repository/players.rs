@@ -42,6 +42,10 @@ pub struct Player {
     pub summoner_spells: SummonerSpells,
     #[serde(default)]
     pub runes: Runes,
+    /// Shutdown gold (bounty) on this player. Not part of the game client API;
+    /// filled by the mock for now (see `Named::cooldown`).
+    #[serde(default)]
+    pub shutdown_gold: u32,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

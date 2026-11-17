@@ -1190,7 +1190,8 @@
         }
       },
       "team": "CHAOS",
-      "mockItemEverySec": 320
+      "mockItemEverySec": 320,
+      "shutdownGold": 200
     },
     {
       "championName": "Lee Sin",

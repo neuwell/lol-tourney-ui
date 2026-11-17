@@ -46,4 +46,8 @@ keystone_name: string,
 /**
  * Secondary rune tree ID, e.g. 8200.
  */
-secondary_tree: number | null, };
+secondary_tree: number | null, 
+/**
+ * Shutdown gold (bounty) on this player; `null` when there is none.
+ */
+shutdown_gold: number | null, };
