@@ -10,8 +10,8 @@ name: 'publish'
 #      commit. If a build fails, the draft stays unpublished; re-run the
 #      workflow (or push the tag) to try again.
 #
-# Pushing a tag by hand still works (git tag app-v0.8.1 && git push origin
-# app-v0.8.1), as does a manual run from the Actions tab.
+# Pushing a tag by hand still works (git tag app-v0.8.2 && git push origin
+# app-v0.8.2), as does a manual run from the Actions tab.
 on:
   push:
     branches:
