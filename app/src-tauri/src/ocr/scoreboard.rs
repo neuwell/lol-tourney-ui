@@ -4,8 +4,8 @@
 //! doesn't report. CS is read too, to tell which player a row is; K/D/A
 //! isn't (the API has it).
 //!
-//! Once a second the whole scoreboard is captured; each team's 20 fields (5
-//! rows of gold, K/D/A, CS and the shutdown band) are cut out, enlarged and
+//! Once a second the whole scoreboard is captured; each team's 15 fields (5
+//! rows of gold, CS and the shutdown band) are cut out, enlarged and
 //! stacked on one sheet, so one OCR call reads a team. Each recognised line
 //! goes to the field whose slot it sits in.
 //!
@@ -79,7 +79,7 @@ pub fn field_region(side: Side, row: usize, field: Field) -> Region {
 }
 
 /// The fields of a row, in the order they go on the sheet.
-const FIELDS: [Field; 4] = [Field::Gold, Field::Kda, Field::Cs, Field::Shutdown];
+const FIELDS: [Field; 3] = [Field::Gold, Field::Cs, Field::Shutdown];
 
 /// The area captured each read: every field of both teams, with a margin.
 pub fn area() -> Region {
@@ -181,9 +181,8 @@ impl<S: FrameSource, R: TextRecognizer> ScoreboardWatcher<S, R> {
                 .map(|(row, t)| {
                     let text = RowText {
                         gold: t[0].clone(),
-                        kda: t[1].clone(),
-                        cs: t[2].clone(),
-                        shutdown: t[3].clone(),
+                        cs: t[1].clone(),
+                        shutdown: t[2].clone(),
                     };
                     let read = text.read();
                     log.push_str(&format!("{name} {}: {text:?}\n    -> {read:?}\n", row + 1));
@@ -401,17 +400,17 @@ mod tests {
 
     #[test]
     fn one_read_turns_each_teams_sheet_into_rows() {
-        // Per team: gold, K/D/A, CS, shutdown for each of the 5 rows.
-        let mut blue = vec!["1193(16242)", "8/9/9", "259", ""];
-        blue.extend(["", "", "", ""].repeat(4));
-        let mut red = vec!["3388(16983)", "11/6/14", "238", "200G"];
-        red.extend(["1994(22839)", "22/6/8", "252", ""]);
-        red.extend(["", "", "", ""].repeat(3));
+        // Per team: gold, CS, shutdown for each of the 5 rows.
+        let mut blue = vec!["1193(16242)", "259", ""];
+        blue.extend(["", "", ""].repeat(4));
+        let mut red = vec!["3388(16983)", "238", "200G"];
+        red.extend(["1994(22839)", "252", ""]);
+        red.extend(["", "", ""].repeat(3));
         let mut watcher = ScoreboardWatcher::new(Screen, Slots(vec![blue, red]));
         let reading = watcher.tick(None).unwrap().unwrap();
         assert_eq!(reading.blue.len(), ROWS);
         assert_eq!(reading.blue[0].gold, Some((1193, 16242)));
-        assert_eq!(reading.blue[0].kda, Some((8, 9, 9)));
+        assert_eq!(reading.blue[0].cs, Some(259));
         assert_eq!(reading.blue[0].shutdown, Shutdown::None);
         assert_eq!(reading.blue[1].gold, None);
         assert_eq!(reading.red[0].shutdown, Shutdown::Bounty(200));
