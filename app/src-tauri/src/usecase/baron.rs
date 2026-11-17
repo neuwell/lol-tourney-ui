@@ -9,7 +9,8 @@ const HERALD_SPAWN_TIME: f64 = 900.0;
 const HERALD_DESPAWN_TIME: f64 = 1185.0;
 // Patch 26.1: Atakhan removed, Baron back to 20:00 (was 25:00).
 const FIRST_BARON_SPAWN_TIME: f64 = 1200.0;
-const BARON_RESPAWN_TIME: f64 = 300.0;
+/// Baron comes back 6 minutes after it was taken.
+const BARON_RESPAWN_TIME: f64 = 360.0;
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -106,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn baron_respawns_5_minutes_after_last_kill() {
-        assert_eq!(status(1800.0, &[1550.0], NOTHING), ("Baron".into(), 1850.0));
+    fn baron_respawns_6_minutes_after_last_kill() {
+        assert_eq!(status(1800.0, &[1550.0], NOTHING), ("Baron".into(), 1910.0));
     }
 }
