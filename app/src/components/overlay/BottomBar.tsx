@@ -14,9 +14,16 @@ import { PANEL } from "./theme";
 // blue's player on one pass through the lanes and red's on the next.
 const ROTATE_MS = 8000;
 
+// The ends (champion details, minimap) are squares; the middle is shorter.
+const END = "w-[286px] h-[286px]";
+const MIDDLE_H = "h-[244px]";
+const BANNER = `w-[140px] ${MIDDLE_H}`;
+
 /**
  * Full-width bottom bar (replaces the spectator HUD; hide the game's own HUD
  * except the minimap): champion details | blue banner | stats | red banner | minimap.
+ * The two ends are squares (286px) standing a little taller than the middle
+ * (244px), so the minimap can be bigger; the middle is packed to fit between them.
  */
 const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
   const version = useDataDragonVersion();
@@ -40,8 +47,8 @@ const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
   const id = (side: string, p?: { name: string; champion_key: string }) => `${side}-${p?.name}-${p?.champion_key}`;
 
   return (
-    <div className="absolute inset-x-0 bottom-0 h-[244px] flex">
-      <div className={`${PANEL} relative w-[260px] shrink-0 overflow-hidden bg-transparent`}>
+    <div className="absolute inset-x-0 bottom-0 h-[286px] flex items-end">
+      <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden bg-transparent`}>
         <CrossFade id={id(detailSide, detailPlayer)} className="h-full">
           <ChampionDetail
             player={detailPlayer}
@@ -54,20 +61,20 @@ const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
           />
         </CrossFade>
       </div>
-      <div className="w-[160px] shrink-0 overlay-bg-soft">
+      <div className={`${BANNER} shrink-0 overlay-bg-soft`}>
         <CrossFade id={id("blue", blue[lane])} className="h-full">
           <ChampionBanner player={blue[lane]} side="blue" />
         </CrossFade>
       </div>
-      <div className={`${PANEL} relative flex-1 min-w-0`}>
+      <div className={`${PANEL} relative flex-1 min-w-0 ${MIDDLE_H}`}>
         <StatsTable blue={blue} red={red} highlight={lane} version={version} runeIcons={runeIcons} itemCosts={itemCosts} />
       </div>
-      <div className="w-[160px] shrink-0 overlay-bg-soft">
+      <div className={`${BANNER} shrink-0 overlay-bg-soft`}>
         <CrossFade id={id("red", red[lane])} className="h-full">
           <ChampionBanner player={red[lane]} side="red" />
         </CrossFade>
       </div>
-      <div className="w-[260px] shrink-0">
+      <div className={`${PANEL} relative ${END} shrink-0 bg-transparent`}>
         <MinimapFrame />
       </div>
     </div>

@@ -92,13 +92,13 @@ const LaneDiff: React.FC<{
   label?: boolean;
   itemCosts: Record<number, number>;
 }> = ({ blue, red, label, itemCosts }) => {
-  if (!blue || !red) return <div className="w-16" />;
+  if (!blue || !red) return <div className="w-14" />;
   const blueGold = itemGold(blue, itemCosts);
   const redGold = itemGold(red, itemCosts);
   // Until Data Dragon's item costs have loaded.
   if (blueGold === null || redGold === null) {
     return (
-      <div className="relative w-16 text-center arcane-num text-sm font-bold text-white/50">
+      <div className="relative w-14 text-center arcane-num text-sm font-bold text-white/50">
         {label && <ColumnCaption text="Item Gold" title="Difference in the value of items held" />}—
       </div>
     );
@@ -106,7 +106,7 @@ const LaneDiff: React.FC<{
   const diff = blueGold - redGold;
   const ahead: Side | null = diff > 0 ? "blue" : diff < 0 ? "red" : null;
   return (
-    <div className="relative w-16">
+    <div className="relative w-14">
       {label && <ColumnCaption text="Item Gold" title="Difference in the value of items held" />}
       <div className="w-full flex items-center px-0.5">
         <Arrow pointing="left" className={`${SIDE.blue.text} ${ahead === "blue" ? "" : "invisible"}`} />
@@ -128,7 +128,7 @@ const StatsTable: React.FC<
     <div className="h-full flex flex-col justify-center px-3 py-1.5">
       <div className="flex flex-col gap-0.5">
         {Array.from({ length: rows }, (_, i) => (
-          <div key={i} className="relative flex items-center gap-2 px-2 py-px">
+          <div key={i} className="relative flex items-center gap-1.5 px-2 py-px">
             {/* The lane shown in the banners: a thin gold bar at each end of the row. */}
             {["left-0", "right-0"].map((edge) => (
               <span
