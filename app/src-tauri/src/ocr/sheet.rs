@@ -66,6 +66,75 @@ fn ink(frame: &Frame, rect: Rect) -> Vec<u8> {
         .collect()
 }
 
+/// Ink at or above this counts as part of a glyph when measuring shapes.
+const SOLID: u8 = 128;
+
+/// One glyph of a field: its columns and how far down it reaches (in rows).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Glyph {
+    left: usize,
+    right: usize,
+    bottom: usize,
+}
+
+/// The glyphs of an ink image, left to right (runs of inked columns).
+fn glyphs(ink: &[u8], width: usize, height: usize) -> Vec<Glyph> {
+    let mut found: Vec<Glyph> = Vec::new();
+    let mut current: Option<Glyph> = None;
+    for x in 0..width {
+        let bottom = (0..height).rev().find(|&y| ink[y * width + x] >= SOLID);
+        match (bottom, current.as_mut()) {
+            (Some(b), Some(g)) => {
+                g.right = x;
+                g.bottom = g.bottom.max(b);
+            }
+            (Some(b), None) => {
+                current = Some(Glyph {
+                    left: x,
+                    right: x,
+                    bottom: b,
+                })
+            }
+            (None, Some(_)) => found.extend(current.take()),
+            (None, None) => {}
+        }
+    }
+    found.extend(current);
+    found
+}
+
+/// The part of a gold field ("423(168)") between its brackets, so that only
+/// the total reaches OCR: the Japanese engine reads "(1" as "い", losing the
+/// bracket and the digit. Brackets are the glyphs reaching below the digits'
+/// baseline (on the broadcast PC's captures by 2px, at 3x by 5-6). Without
+/// an opening bracket the field is left whole; without a closing one the
+/// part runs to the field's end.
+pub fn inside_parentheses(frame: &Frame, rect: Rect) -> Rect {
+    let ink = ink(frame, rect);
+    let found = glyphs(&ink, rect.width, rect.height);
+    let mut bottoms: Vec<usize> = found.iter().map(|g| g.bottom).collect();
+    bottoms.sort_unstable();
+    let Some(&baseline) = bottoms.get(bottoms.len() / 2) else {
+        return rect;
+    };
+    let below = |g: &Glyph| g.bottom > baseline;
+    let Some(open) = found.iter().position(below) else {
+        return rect;
+    };
+    let close = found[open + 1..].iter().find(|g| below(g));
+    // A pixel of white either side, never touching a bracket.
+    let start = found[open].right + 2;
+    let end = close.map_or(rect.width, |g| g.left.saturating_sub(1));
+    if end <= start {
+        return rect;
+    }
+    Rect {
+        x: rect.x + start,
+        width: end - start,
+        ..rect
+    }
+}
+
 /// Bilinear sample of an ink image.
 fn sample(ink: &[u8], width: usize, height: usize, x: f64, y: f64) -> u8 {
     let x = x.clamp(0.0, (width - 1) as f64);
@@ -260,6 +329,51 @@ mod tests {
         assert_eq!(sheet.slot_of(10.0, 30.0), Some(0));
         assert_eq!(sheet.slot_of(h + 10.0, h + 30.0), Some(1));
         assert_eq!(sheet.slot_of(3.0 * h + 1.0, 3.0 * h + 5.0), None);
+    }
+
+    /// A field like "42(168)": bright glyphs on dark, each 2px wide with a
+    /// gap; digits sit on one baseline, brackets reach 2px below it.
+    fn gold_field(glyphs: &str) -> (Frame, Rect) {
+        let (width, height) = (glyphs.len() * 4 + 4, 16);
+        let mut bgra = vec![10u8; width * height * 4];
+        for (i, c) in glyphs.chars().enumerate() {
+            let bottom = if c == '(' || c == ')' { 14 } else { 12 };
+            for y in 3..=bottom {
+                for x in 2 + i * 4..4 + i * 4 {
+                    let p = (y * width + x) * 4;
+                    bgra[p..p + 3].fill(220);
+                }
+            }
+        }
+        let rect = Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        (
+            Frame {
+                width,
+                height,
+                bgra,
+            },
+            rect,
+        )
+    }
+
+    #[test]
+    fn only_the_part_between_the_brackets() {
+        let (frame, rect) = gold_field("42(168)");
+        let inside = inside_parentheses(&frame, rect);
+        // "(" is glyph 2 (columns 10-11), ")" glyph 6 (columns 26-27): the digits are 14-23.
+        assert_eq!((inside.x, inside.x + inside.width), (13, 25));
+        // Without a closing bracket: to the end of the field.
+        let (frame, rect) = gold_field("42(168");
+        let inside = inside_parentheses(&frame, rect);
+        assert_eq!((inside.x, inside.x + inside.width), (13, rect.width));
+        // No brackets at all: the field as it is.
+        let (frame, rect) = gold_field("168");
+        assert_eq!(inside_parentheses(&frame, rect), rect);
     }
 
     #[test]

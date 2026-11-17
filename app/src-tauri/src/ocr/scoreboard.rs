@@ -1,5 +1,6 @@
-//! Reading the spectator HUD's bottom scoreboard: each player's gold
-//! ("1193(16242)": current and, in parentheses, total) and the shutdown gold
+//! Reading the spectator HUD's bottom scoreboard: each player's total gold
+//! (the number in parentheses in "1193(16242)"; only the part between the
+//! brackets is read) and the shutdown gold
 //! shown above their K/D/A ("200G" by a coin), which the game client API
 //! doesn't report. CS is read too, to tell which player a row is; K/D/A
 //! isn't (the API has it).
@@ -165,7 +166,17 @@ impl<S: FrameSource, R: TextRecognizer> ScoreboardWatcher<S, R> {
         let mut log = String::new();
         for (side, name) in [(Side::Blue, "blue"), (Side::Red, "red")] {
             let rects: Vec<Rect> = (0..ROWS)
-                .flat_map(|row| FIELDS.map(|f| rect_in(&frame, area, field_region(side, row, f))))
+                .flat_map(|row| {
+                    FIELDS.map(|f| {
+                        let rect = rect_in(&frame, area, field_region(side, row, f));
+                        // Gold: only the total, between the brackets.
+                        if f == Field::Gold {
+                            sheet::inside_parentheses(&frame, rect)
+                        } else {
+                            rect
+                        }
+                    })
+                })
                 .collect();
             let sheet = Sheet::new(&frame, &rects);
             let lines = self.recognizer.recognize_lines(&sheet.frame, language)?;
@@ -241,7 +252,7 @@ impl RowText {
     pub fn read(&self) -> RowReading {
         RowReading {
             cs: parse_number(&self.cs),
-            gold: parse_gold(&self.gold),
+            total: parse_total(&self.gold),
             shutdown: parse_shutdown(&self.shutdown),
         }
     }
@@ -283,14 +294,17 @@ pub fn parse_number(text: &str) -> Option<u32> {
     digits(&normalise(text), 4)
 }
 
-/// "1193(16242)" -> (current 1193, total 16242). The current gold can't be
-/// more than the total.
-pub fn parse_gold(text: &str) -> Option<(u32, u32)> {
-    let text = normalise(text);
-    let (current, rest) = text.split_once('(')?;
-    let total = rest.strip_suffix(')').unwrap_or(rest);
-    let (current, total) = (digits(current, 5)?, digits(total, 6)?);
-    (current <= total).then_some((current, total))
+/// The total gold: normally just the digits from between the brackets
+/// ("16242"). Should the whole field come through ("1193(16242)"), the part
+/// after the opening bracket counts; the Japanese engine's "い" for "(1" is
+/// undone first ("423い68" -> 168).
+pub fn parse_total(text: &str) -> Option<u32> {
+    let text = normalise(text).replace('い', "(1");
+    let inside = text
+        .rsplit_once('(')
+        .map_or(text.as_str(), |(_, after)| after);
+    let inside = inside.split(')').next().unwrap_or(inside);
+    digits(inside, 6)
 }
 
 /// Shutdown gold is a few hundred, rarely over a thousand.
@@ -326,26 +340,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gold_with_total_in_parentheses() {
-        assert_eq!(parse_gold("1193(16242)"), Some((1193, 16242)));
-        assert_eq!(parse_gold("645(16415)"), Some((645, 16415)));
-        assert_eq!(parse_gold(" 1193 ( 16242 ) "), Some((1193, 16242)));
-        // Common misreads.
-        assert_eq!(parse_gold("1l93(l6242)"), Some((1193, 16242)));
-        assert_eq!(parse_gold("1193{16242}"), Some((1193, 16242)));
-        // Full-width, as the Japanese engine may read it.
-        assert_eq!(parse_gold("１１９３（１６２４２）"), Some((1193, 16242)));
-        // The closing bracket lost.
-        assert_eq!(parse_gold("1193(16242"), Some((1193, 16242)));
+    fn total_gold_from_between_the_brackets() {
+        // What normally comes back: the digits between the brackets.
+        assert_eq!(parse_total("16242"), Some(16242));
+        assert_eq!(parse_total(" 168 "), Some(168));
+        assert_eq!(parse_total("l6242"), Some(16242));
+        assert_eq!(parse_total("１６２４２"), Some(16242));
+        // A bracket left on either side.
+        assert_eq!(parse_total("(168)"), Some(168));
+        assert_eq!(parse_total("168)"), Some(168));
+        // The whole field, should the brackets not be found in the image.
+        assert_eq!(parse_total("1193(16242)"), Some(16242));
+        assert_eq!(parse_total("1193{16242}"), Some(16242));
+        assert_eq!(parse_total("１１９３（１６２４２）"), Some(16242));
+        // The Japanese engine's "い" for "(1" (seen on the broadcast PC).
+        assert_eq!(parse_total("423い68"), Some(168));
+        assert_eq!(parse_total("423い68)"), Some(168));
     }
 
     #[test]
-    fn gold_that_cannot_be_right_is_rejected() {
-        assert_eq!(parse_gold(""), None);
-        assert_eq!(parse_gold("1193"), None);
-        assert_eq!(parse_gold("16242(1193)"), None);
-        assert_eq!(parse_gold("11a3(16242)"), None);
-        assert_eq!(parse_gold("1193(1624200)"), None);
+    fn total_gold_that_cannot_be_right_is_rejected() {
+        assert_eq!(parse_total(""), None);
+        assert_eq!(parse_total("1193("), None);
+        assert_eq!(parse_total("11a3"), None);
+        assert_eq!(parse_total("1624200"), None);
     }
 
     #[test]
@@ -420,12 +438,12 @@ mod tests {
         let mut watcher = ScoreboardWatcher::new(Screen, Slots(vec![blue, red]));
         let reading = watcher.tick(Language::Japanese, None).unwrap().unwrap();
         assert_eq!(reading.blue.len(), ROWS);
-        assert_eq!(reading.blue[0].gold, Some((1193, 16242)));
+        assert_eq!(reading.blue[0].total, Some(16242));
         assert_eq!(reading.blue[0].cs, Some(259));
         assert_eq!(reading.blue[0].shutdown, Shutdown::None);
-        assert_eq!(reading.blue[1].gold, None);
+        assert_eq!(reading.blue[1].total, None);
         assert_eq!(reading.red[0].shutdown, Shutdown::Bounty(200));
-        assert_eq!(reading.red[1].gold, Some((1994, 22839)));
+        assert_eq!(reading.red[1].total, Some(22839));
         assert_eq!(reading.red[1].cs, Some(252));
     }
 
