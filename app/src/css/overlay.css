@@ -68,6 +68,11 @@
     font-variant-numeric: lining-nums tabular-nums;
   }
 
+  /* Wanted poster lettering (ChampionBanner), a Western wood type. */
+  .wanted-type {
+    font-family: "Rye", "Cinzel", serif;
+  }
+
   .arcane-gold {
     color: var(--arcane-gold);
   }

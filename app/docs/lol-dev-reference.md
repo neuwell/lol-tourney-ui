@@ -64,6 +64,7 @@
 - 重ねて持てるアイテム（コントロールワードなど）は `count` に個数が入る
 - **アイテムの `price` は総額ではない**。素材から完成させる最後の合成費で、Data Dragon の `gold.base` と同じ（例: ブラッククリーバー 225、総額は 3000）。ITEM GOLD は、オーバーレイが Data Dragon の `item.json` の `gold.total` から計算する（`useItemCosts` / `itemGold`）。読み込むまでは「—」
 - **クールダウンは API にない**。サモナースペル（`summonerSpells`）は名前と説明だけ、アイテムにもクールダウンの項目はない。スキル（`activeplayerabilities`）は操作者本人の分だけで、これもクールダウンは入らない。アプリ側には `cooldown: { remaining, total }` の入れ物だけ用意してあり（`Cooldown`）、今はモックのテストデータだけが値を入れる
+- **シャットダウンゴールド（賞金首）も API にない**。`playerlist` にも `eventdata` にも項目がない。アプリ側には `Player::shutdown_gold`（JSON では `shutdownGold`）と `PlayerView::shutdown_gold` の入れ物だけ用意してあり、今はモックのテストデータだけが値を入れる
 
 ### インヒビターとネクサスタワー（`usecase/base.rs`）
 

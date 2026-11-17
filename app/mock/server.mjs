@@ -36,6 +36,10 @@
 // Cooldowns aren't in the real API. For testing the display, a spell (or
 // item) may carry `cooldownDemo: { total, period, offset }`: it is "used"
 // every `period` seconds and served as `cooldown: { remaining, total }`.
+//
+// Shutdown gold (the bounty on a player) isn't in the real API either. A player
+// may carry `shutdownGold: <gold>`, served as it is (db.json: Red's top laner
+// always has 200).
 
 import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";

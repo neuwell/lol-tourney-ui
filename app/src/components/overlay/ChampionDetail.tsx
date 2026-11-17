@@ -46,7 +46,8 @@ const ChampionDetail: React.FC<{
   return (
     // The base colour, almost opaque: calm to look at, and it hides the
     // incoming card underneath while the outgoing one fades out.
-    <div className="h-full flex flex-col justify-between px-3 py-2.5 overlay-bg-solid">
+    // Four rows (who | numbers | spells and runes | items), spaced evenly.
+    <div className="h-full flex flex-col justify-evenly px-3 py-1 overlay-bg-solid">
       {/* Who */}
       <div className="flex items-center gap-2.5">
         <div className={`relative w-12 h-12 shrink-0 border ${SIDE[side].border} rounded-sm`}>
@@ -86,10 +87,9 @@ const ChampionDetail: React.FC<{
         <Stat label="Item Gold" value={gold === null ? "—" : formatGold(gold)} />
       </div>
 
-      {/* Build */}
-      <div className="flex flex-col items-center gap-1.5">
-        {/* One row, a size up from the stats table: spells side by side | the keystone
-            and (apart from it) the secondary tree. */}
+      {/* Spells and runes, a size up from the stats table: spells side by side | the keystone
+          and (apart from it) the secondary tree. */}
+      <div className="flex justify-center">
         <div className="flex items-center gap-2.5 max-w-full">
           <div className="flex gap-1 shrink-0">
             {player.spells.map((s) => (
@@ -117,6 +117,10 @@ const ChampionDetail: React.FC<{
             )}
           </div>
         </div>
+      </div>
+
+      {/* Items */}
+      <div className="flex justify-center">
         <Items player={player} side="red" version={version} />
       </div>
     </div>
