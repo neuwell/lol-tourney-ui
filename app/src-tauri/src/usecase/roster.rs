@@ -349,7 +349,7 @@ mod tests {
         // Once read, the scoreboard's: here no bounty.
         let row = RowReading {
             cs: Some(40),
-            gold: Some((500, 9500)),
+            total: Some(9500),
             shutdown: Shutdown::None,
         };
         let reading = ScoreboardReading {
