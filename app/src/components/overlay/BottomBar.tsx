@@ -24,6 +24,7 @@ const BANNER = `w-[140px] ${MIDDLE_H}`;
  * except the minimap): champion details | blue banner | stats | red banner | minimap.
  * The two ends are squares (286px) standing a little taller than the middle
  * (244px), so the minimap can be bigger; the middle is packed to fit between them.
+ * The detail card is opaque; the minimap end is a frame the minimap shows through.
  */
 const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
   const version = useDataDragonVersion();

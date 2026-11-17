@@ -45,10 +45,10 @@ const ChampionDetail: React.FC<{
   const gold = playerGold(player, itemCosts);
 
   return (
-    // The base colour, almost opaque: calm to look at, and it hides the
-    // incoming card underneath while the outgoing one fades out.
+    // The base colour, fully opaque: the game never shows through the card,
+    // and it hides the incoming card underneath while the outgoing one fades out.
     // Four rows (who | numbers | spells and runes | items), spaced evenly.
-    <div className="h-full flex flex-col justify-evenly px-3 py-1 overlay-bg-solid">
+    <div className="h-full flex flex-col justify-evenly px-3 py-1 overlay-bg-full">
       {/* Who */}
       <div className="flex items-center gap-2.5">
         <div className={`relative w-12 h-12 shrink-0 border ${SIDE[side].border} rounded-sm`}>
@@ -73,7 +73,7 @@ const ChampionDetail: React.FC<{
             text={player.name}
             className={`arcane-title text-base font-black uppercase leading-tight ${SIDE[side].text}`}
           />
-          <span className="text-xs text-white/85 truncate">{player.champion}</span>
+          <span className="text-xs text-[#ffffffd9] truncate">{player.champion}</span>
           <span className="arcane-title arcane-gold text-[10px] font-bold uppercase">{ROLE_LABEL[player.position] ?? ""}</span>
         </div>
       </div>

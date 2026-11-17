@@ -51,7 +51,7 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side; label?: boolean }
       {/* K/D/A in the space the player name had (the name is in the banner and the info panel). */}
       <div className="relative w-[88px] flex justify-center">
         {label && <ColumnCaption text="K/D/A" />}
-        <span className={`arcane-num text-lg font-bold leading-tight ${dead ? "text-white/50" : "text-white"}`}>
+        <span className={`arcane-num text-lg font-bold leading-tight ${dead ? "text-[#ffffff80]" : "text-white"}`}>
           {player.kills}/{player.deaths}/{player.assists}
         </span>
       </div>
@@ -67,7 +67,8 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side; label?: boolean }
  */
 const ColumnCaption: React.FC<{ text: string; title?: string }> = ({ text, title }) => (
   <span
-    className="absolute bottom-full left-1/2 -translate-x-1/2 mb-px arcane-title text-[8px] leading-none font-bold uppercase whitespace-nowrap text-[#d9bd82]/70"
+    // Centred with flex, not a translate (see Scoreboard.tsx); it may be wider than its column.
+    className="absolute bottom-full inset-x-0 flex justify-center mb-px arcane-title text-[8px] leading-none font-bold uppercase whitespace-nowrap text-[#d9bd82]/70"
     title={title}
   >
     {text}
@@ -100,7 +101,7 @@ const LaneDiff: React.FC<{
   // Until Data Dragon's item costs have loaded.
   if (blueGold === null || redGold === null) {
     return (
-      <div className="relative w-14 text-center arcane-num text-sm font-bold text-white/50">
+      <div className="relative w-14 text-center arcane-num text-sm font-bold text-[#ffffff80]">
         {label && <ColumnCaption text="Gold" title={GOLD_TITLE} />}—
       </div>
     );
@@ -112,7 +113,7 @@ const LaneDiff: React.FC<{
       {label && <ColumnCaption text="Gold" title={GOLD_TITLE} />}
       <div className="w-full flex items-center px-0.5">
         <Arrow pointing="left" className={`${SIDE.blue.text} ${ahead === "blue" ? "" : "invisible"}`} />
-        <span className={`flex-1 text-center arcane-num text-sm font-bold ${ahead ? SIDE[ahead].text : "text-white/50"}`}>
+        <span className={`flex-1 text-center arcane-num text-sm font-bold ${ahead ? SIDE[ahead].text : "text-[#ffffff80]"}`}>
           {ahead ? (Math.abs(diff) / 1000).toFixed(1) : "±0"}
         </span>
         <Arrow pointing="right" className={`${SIDE.red.text} ${ahead === "red" ? "" : "invisible"}`} />
@@ -135,7 +136,7 @@ const StatsTable: React.FC<
             {["left-0", "right-0"].map((edge) => (
               <span
                 key={edge}
-                className={`absolute ${edge} top-1/2 -translate-y-1/2 w-[3px] h-3/5 rounded-full bg-[#d9bd82] transition-opacity duration-[1200ms] ease-in-out ${
+                className={`absolute ${edge} inset-y-0 my-auto w-[3px] h-3/5 rounded-full bg-[#d9bd82] transition-opacity duration-[1200ms] ease-in-out ${
                   i === highlight ? "opacity-80" : "opacity-0"
                 }`}
               />
