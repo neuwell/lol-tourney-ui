@@ -52,21 +52,22 @@ const ChampionBanner: React.FC<{ player?: PlayerView; side: Side }> = ({ player,
 
 /**
  * A player with shutdown gold on them gets a wanted poster: flat paper
- * (wanted-paper.svg: just the grain) with "WANTED" on top, the portrait a
- * little smaller, fading into the paper through a dark inner shadow, and the
- * bounty under it. The paper margin is kept thin so the portrait stays large.
+ * (wanted-paper.svg: just the grain) as a band above the portrait with
+ * "WANTED", and one below with the bounty. The portrait spans the full width,
+ * so it stays as wide as without a bounty, and fades into the bands through
+ * a dark shadow along its top and bottom edges.
  */
 const WantedPoster: React.FC<{ gold: number; children: React.ReactNode }> = ({ gold, children }) => (
   <div
-    className="relative flex-1 min-h-0 flex flex-col items-center px-2 pt-1 pb-1 text-[#3a2210] bg-[length:100%_100%]"
+    className="relative flex-1 min-h-0 flex flex-col items-center pt-1 pb-1 text-[#3a2210] bg-[length:100%_100%]"
     // Quoted: Vite inlines the small SVG as a data: URL, which isn't valid unquoted.
     style={{ backgroundImage: `url("${wantedPaper}")` }}
   >
-    <span className="wanted-type text-[19px] leading-none tracking-[0.06em]">WANTED</span>
+    <span className="wanted-type text-[15px] leading-none tracking-[0.06em]">WANTED</span>
     <div className="relative w-full flex-1 min-h-0 mt-1 overflow-hidden">
       {children}
-      {/* The portrait's edge darkens into the paper, like an old print. */}
-      <div className="absolute inset-0 shadow-[inset_0_0_12px_5px_rgba(58,34,16,0.85)] pointer-events-none" />
+      {/* The portrait's top and bottom edges darken into the paper bands, like an old print. */}
+      <div className="absolute inset-0 shadow-[inset_0_10px_10px_-4px_rgba(58,34,16,0.85),inset_0_-10px_10px_-4px_rgba(58,34,16,0.85)] pointer-events-none" />
     </div>
     <span className="wanted-type text-lg leading-none mt-1">{gold.toLocaleString("en-US")}G</span>
   </div>
