@@ -32,6 +32,9 @@
 // seconds, default 300; a mock-only field that isn't served), consumables and the trinket
 // (slot 6) are there from the start, and the Role Quest slot (7: Bot's boots,
 // Support's Control Wards) fills once the role quest is done (~15:00 here).
+// An item with `upgradeDemo: { at, from: { itemID, displayName, price } }` is
+// held from the start, served as `from` until game time `at` and as itself
+// after: the support item, World Atlas at first, upgraded at ~15:00.
 //
 // Cooldowns aren't in the real API. For testing the display, a spell (or
 // item) may carry `cooldownDemo: { total, period, offset }`: it is "used"
@@ -96,6 +99,22 @@ const QUEST_DONE_AT = 900;
 
 // Demo total gold per minute by role (before kills and assists).
 const GOLD_PER_MINUTE = { TOP: 400, JUNGLE: 380, MIDDLE: 420, BOTTOM: 440, UTILITY: 280 };
+
+/** An `upgradeDemo` item as it is at `now` (see the header); the field itself isn't served. */
+const withUpgrade = (item, now) => {
+  if (!item?.upgradeDemo) return item;
+  const { upgradeDemo, ...rest } = item;
+  if (now >= upgradeDemo.at) return rest;
+  const { itemID, displayName, price } = upgradeDemo.from;
+  return {
+    ...rest,
+    itemID,
+    displayName,
+    price,
+    rawDescription: `game_item_description_${itemID}`,
+    rawDisplayName: `game_item_displayname_${itemID}`,
+  };
+};
 
 // A GameEnd event in the scenario ends the game: the clock stops there.
 const endTime = () => allEvents.find((e) => e.EventName === "GameEnd")?.EventTime ?? Infinity;
@@ -163,11 +182,13 @@ const routes = {
       const assists_ = kills.filter((e) => e.Assisters?.includes(p.riotIdGameName)).length;
       // One finished item every `mockItemEverySec` (default 5 minutes) after 3:00.
       const finished = Math.max(0, Math.floor((now - 180) / (p.mockItemEverySec ?? 300)) + 1);
-      const items = (p.items ?? []).map((item) => withDemoCooldown(item, now)).filter((item) =>
-        item.slot === QUEST_SLOT
-          ? now >= QUEST_DONE_AT
-          : item.slot === 6 || item.consumable || item.slot < finished,
-      );
+      const items = (p.items ?? [])
+        .filter((item) =>
+          item.slot === QUEST_SLOT
+            ? now >= QUEST_DONE_AT
+            : item.upgradeDemo || item.slot === 6 || item.consumable || item.slot < finished,
+        )
+        .map((item) => withUpgrade(withDemoCooldown(item, now), now));
       const { mockItemEverySec, mockGoldPerMin, ...player } = p;
       return {
         ...player,
