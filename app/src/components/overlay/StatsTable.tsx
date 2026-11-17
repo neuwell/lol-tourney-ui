@@ -1,7 +1,7 @@
 import React from "react";
 import Clock from "./Clock";
 import type { PlayerView } from "../../bindings/PlayerView";
-import { championImage, laneGolds } from "../../hooks/useDataDragonVersion";
+import { championImage, playerGold } from "../../hooks/useDataDragonVersion";
 import { Items, Runes } from "./Loadout";
 import { SIDE, type Side } from "./theme";
 
@@ -96,9 +96,8 @@ const LaneDiff: React.FC<{
   itemCosts: Record<number, number>;
 }> = ({ blue, red, label, itemCosts }) => {
   if (!blue || !red) return <div className="w-14" />;
-  const golds = laneGolds(blue, red, itemCosts);
-  const blueGold = golds?.[0] ?? null;
-  const redGold = golds?.[1] ?? null;
+  const blueGold = playerGold(blue, itemCosts);
+  const redGold = playerGold(red, itemCosts);
   // Until Data Dragon's item costs have loaded.
   if (blueGold === null || redGold === null) {
     return (

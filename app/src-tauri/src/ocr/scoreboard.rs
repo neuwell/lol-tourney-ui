@@ -2,8 +2,9 @@
 //! (the number in parentheses in "1193(16242)"; only the part between the
 //! brackets is read) and the shutdown gold
 //! shown above their K/D/A ("200G" by a coin), which the game client API
-//! doesn't report. CS is read too, to tell which player a row is; K/D/A
-//! isn't (the API has it).
+//! doesn't report, and each player's CS, which the screen shows exactly
+//! while the API's may lag. The rows are the players in lane order; K/D/A
+//! isn't read (the API has it).
 //!
 //! Once a second the whole scoreboard is captured; each team's 15 fields (5
 //! rows of gold, CS and the shutdown band) are cut out, enlarged and
@@ -251,8 +252,8 @@ pub struct RowText {
 impl RowText {
     pub fn read(&self) -> RowReading {
         RowReading {
-            cs: parse_number(&self.cs),
             total: parse_total(&self.gold),
+            cs: parse_cs(&self.cs),
             shutdown: parse_shutdown(&self.shutdown),
         }
     }
@@ -290,14 +291,15 @@ fn digits(s: &str, max_digits: usize) -> Option<u32> {
     s.parse().ok()
 }
 
-pub fn parse_number(text: &str) -> Option<u32> {
-    digits(&normalise(text), 4)
-}
-
 /// The total gold: normally just the digits from between the brackets
 /// ("16242"). Should the whole field come through ("1193(16242)"), the part
 /// after the opening bracket counts; the Japanese engine's "い" for "(1" is
 /// undone first ("423い68" -> 168).
+/// The CS: a plain number ("259").
+pub fn parse_cs(text: &str) -> Option<u32> {
+    digits(&normalise(text), 4)
+}
+
 pub fn parse_total(text: &str) -> Option<u32> {
     let text = normalise(text).replace('い', "(1");
     let inside = text
@@ -368,9 +370,10 @@ mod tests {
 
     #[test]
     fn cs() {
-        assert_eq!(parse_number("259"), Some(259));
-        assert_eq!(parse_number("2S9"), Some(259));
-        assert_eq!(parse_number(""), None);
+        assert_eq!(parse_cs("259"), Some(259));
+        assert_eq!(parse_cs("2S9"), Some(259));
+        assert_eq!(parse_cs("２５９"), Some(259));
+        assert_eq!(parse_cs(""), None);
     }
 
     #[test]
@@ -429,21 +432,21 @@ mod tests {
 
     #[test]
     fn one_read_turns_each_teams_sheet_into_rows() {
-        // Per team: gold, CS, shutdown for each of the 5 rows.
-        let mut blue = vec!["1193(16242)", "259", ""];
+        // Per team: gold, CS and shutdown for each of the 5 rows.
+        let mut blue = vec!["16242", "259", ""];
         blue.extend(["", "", ""].repeat(4));
-        let mut red = vec!["3388(16983)", "238", "200G"];
-        red.extend(["1994(22839)", "252", ""]);
+        let mut red = vec!["16983", "238", "200G"];
+        red.extend(["22839", "252", ""]);
         red.extend(["", "", ""].repeat(3));
         let mut watcher = ScoreboardWatcher::new(Screen, Slots(vec![blue, red]));
         let reading = watcher.tick(Language::Japanese, None).unwrap().unwrap();
         assert_eq!(reading.blue.len(), ROWS);
         assert_eq!(reading.blue[0].total, Some(16242));
-        assert_eq!(reading.blue[0].cs, Some(259));
         assert_eq!(reading.blue[0].shutdown, Shutdown::None);
         assert_eq!(reading.blue[1].total, None);
         assert_eq!(reading.red[0].shutdown, Shutdown::Bounty(200));
         assert_eq!(reading.red[1].total, Some(22839));
+        assert_eq!(reading.blue[0].cs, Some(259));
         assert_eq!(reading.red[1].cs, Some(252));
     }
 

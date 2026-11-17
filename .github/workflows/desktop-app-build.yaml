@@ -5,13 +5,16 @@ name: 'publish'
 # src-tauri/Cargo.toml) and this workflow
 #   1. checks the version hasn't been released yet (otherwise it stops),
 #   2. builds macOS (Apple Silicon) and Windows into a draft release,
-#   3. once both builds succeed, publishes it with notes generated from the
-#      merged PRs. Publishing creates the tag app-v<version> on the merged
-#      commit. If a build fails, the draft stays unpublished; re-run the
-#      workflow (or push the tag) to try again.
+#   3. once the Windows installer is in the draft, publishes it with notes
+#      generated from the merged PRs, even if the macOS build didn't happen
+#      (GitHub's macOS arm64 runners are often too busy to take the job: it
+#      is cancelled without running). The notes then say macOS is missing;
+#      re-running the failed job later adds it to the published release.
+#      Publishing creates the tag app-v<version> on the merged commit.
+#      Without a Windows installer the draft stays unpublished.
 #
-# Pushing a tag by hand still works (git tag app-v0.8.2 && git push origin
-# app-v0.8.2), as does a manual run from the Actions tab.
+# Pushing a tag by hand still works (git tag app-v0.8.3 && git push origin
+# app-v0.8.3), as does a manual run from the Actions tab.
 on:
   push:
     branches:
@@ -42,7 +45,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       released: ${{ steps.released.outputs.released }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: read the app version
         id: version
@@ -96,10 +99,10 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: setup node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
 
@@ -111,8 +114,20 @@ jobs:
       - name: install frontend dependencies
         run: yarn install --frozen-lockfile
 
+      # A re-run (the macOS build after a Windows-only release) uploads to the
+      # release already published; tauri-action v1 fails if told it's a draft.
+      - name: is the release still a draft?
+        id: draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          state=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$state" = "false" ]; then echo "draft=false" >> "$GITHUB_OUTPUT"; else echo "draft=true" >> "$GITHUB_OUTPUT"; fi
+
       # Uploads to a draft release; the `release` job publishes it.
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -120,7 +135,7 @@ jobs:
           tagName: ${{ needs.version.outputs.tag }}
           releaseName: 'LOL TOURNEY UI v${{ needs.version.outputs.version }}'
           releaseBody: 'See the assets to download this version and install.'
-          releaseDraft: true
+          releaseDraft: ${{ steps.draft.outputs.draft }}
           prerelease: false
           # The tag is created on this commit when the release is published.
           releaseCommitish: ${{ github.sha }}
@@ -128,6 +143,8 @@ jobs:
 
   release:
     needs: [version, build]
+    # Also when a build failed or was cancelled: what's in the draft decides.
+    if: always() && needs.version.result == 'success' && needs.version.outputs.released != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -139,9 +156,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
+          # Windows is what the broadcast PCs run: no installer, no release.
+          assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          if ! grep -qiE '\.(msi|exe)$' <<<"$assets"; then
+            echo "::error::no Windows installer in the $TAG draft; not publishing"
+            exit 1
+          fi
+          intro="Download the installer for your OS from the assets below."
+          if ! grep -qiE '\.dmg$' <<<"$assets"; then
+            echo "::warning::the macOS build is missing; publishing $TAG with Windows only"
+            intro="Download the installer from the assets below. The macOS (Apple Silicon) build is not included yet: GitHub's macOS runners couldn't take the job (macOS 版はビルド環境が確保できず、まだ含まれていません)."
+          fi
           # The PRs merged since the previous release, as GitHub writes them.
           notes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
             -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" --jq .body)
-          body=$(printf '%s\n\n%s\n' "Download the installer for your OS from the assets below." "$notes")
+          body=$(printf '%s\n\n%s\n' "$intro" "$notes")
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$body" --draft=false --latest
           echo "::notice::published $TAG"

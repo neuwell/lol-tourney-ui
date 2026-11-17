@@ -361,9 +361,8 @@ impl Tracker {
     /// overlay with the next poll; the Control Panel shows how many rows were read.
     pub fn record_scoreboard(&self, reading: Option<&ScoreboardReading>) {
         let rows = reading.map(|reading| {
-            let now = self.tx.borrow().game.as_ref().map_or(0.0, |g| g.game_time);
             let players = self.players.lock().unwrap();
-            self.gold.lock().unwrap().record(reading, &players, now)
+            self.gold.lock().unwrap().record(reading, &players)
         });
         self.tx.send_if_modified(|s| {
             let changed = s.ocr.scoreboard_rows != rows;
