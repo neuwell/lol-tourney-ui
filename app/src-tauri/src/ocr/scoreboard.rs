@@ -2,11 +2,12 @@
 //! (the number in parentheses in "1193(16242)"; only the part between the
 //! brackets is read) and the shutdown gold
 //! shown above their K/D/A ("200G" by a coin), which the game client API
-//! doesn't report. The rows are the players in lane order; K/D/A and CS
-//! aren't read (the API has them).
+//! doesn't report, and each player's CS, which the screen shows exactly
+//! while the API's may lag. The rows are the players in lane order; K/D/A
+//! isn't read (the API has it).
 //!
-//! Once a second the whole scoreboard is captured; each team's 10 fields (5
-//! rows of gold and the shutdown band) are cut out, enlarged and
+//! Once a second the whole scoreboard is captured; each team's 15 fields (5
+//! rows of gold, CS and the shutdown band) are cut out, enlarged and
 //! stacked on one sheet, so one OCR call reads a team. Each recognised line
 //! goes to the field whose slot it sits in.
 //!
@@ -46,6 +47,7 @@ pub enum Side {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Gold,
+    Cs,
     Shutdown,
 }
 
@@ -54,7 +56,9 @@ pub enum Field {
 fn columns(side: Side, field: Field) -> (f64, f64) {
     match (side, field) {
         (Side::Blue, Field::Gold) => (640.0, 790.0),
+        (Side::Blue, Field::Cs) => (875.0, 920.0),
         (Side::Blue, Field::Shutdown) => (785.0, 880.0),
+        (Side::Red, Field::Cs) => (1014.0, 1058.0),
         (Side::Red, Field::Gold) => (1150.0, 1290.0),
         (Side::Red, Field::Shutdown) => (1050.0, 1150.0),
     }
@@ -77,7 +81,7 @@ pub fn field_region(side: Side, row: usize, field: Field) -> Region {
 }
 
 /// The fields of a row, in the order they go on the sheet.
-const FIELDS: [Field; 2] = [Field::Gold, Field::Shutdown];
+const FIELDS: [Field; 3] = [Field::Gold, Field::Cs, Field::Shutdown];
 
 /// The area captured each read: every field of both teams, with a margin.
 pub fn area() -> Region {
@@ -192,7 +196,8 @@ impl<S: FrameSource, R: TextRecognizer> ScoreboardWatcher<S, R> {
                 .map(|(row, t)| {
                     let text = RowText {
                         gold: t[0].clone(),
-                        shutdown: t[1].clone(),
+                        cs: t[1].clone(),
+                        shutdown: t[2].clone(),
                     };
                     let read = text.read();
                     log.push_str(&format!("{name} {}: {text:?}\n    -> {read:?}\n", row + 1));
@@ -240,6 +245,7 @@ impl<S: FrameSource, R: TextRecognizer> ScoreboardWatcher<S, R> {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RowText {
     pub gold: String,
+    pub cs: String,
     pub shutdown: String,
 }
 
@@ -247,6 +253,7 @@ impl RowText {
     pub fn read(&self) -> RowReading {
         RowReading {
             total: parse_total(&self.gold),
+            cs: parse_cs(&self.cs),
             shutdown: parse_shutdown(&self.shutdown),
         }
     }
@@ -288,6 +295,11 @@ fn digits(s: &str, max_digits: usize) -> Option<u32> {
 /// ("16242"). Should the whole field come through ("1193(16242)"), the part
 /// after the opening bracket counts; the Japanese engine's "い" for "(1" is
 /// undone first ("423い68" -> 168).
+/// The CS: a plain number ("259").
+pub fn parse_cs(text: &str) -> Option<u32> {
+    digits(&normalise(text), 4)
+}
+
 pub fn parse_total(text: &str) -> Option<u32> {
     let text = normalise(text).replace('い', "(1");
     let inside = text
@@ -357,6 +369,14 @@ mod tests {
     }
 
     #[test]
+    fn cs() {
+        assert_eq!(parse_cs("259"), Some(259));
+        assert_eq!(parse_cs("2S9"), Some(259));
+        assert_eq!(parse_cs("２５９"), Some(259));
+        assert_eq!(parse_cs(""), None);
+    }
+
+    #[test]
     fn shutdown_amount_or_nothing() {
         assert_eq!(parse_shutdown("200G"), Shutdown::Bounty(200));
         assert_eq!(parse_shutdown("２００Ｇ"), Shutdown::Bounty(200));
@@ -412,12 +432,12 @@ mod tests {
 
     #[test]
     fn one_read_turns_each_teams_sheet_into_rows() {
-        // Per team: gold and shutdown for each of the 5 rows.
-        let mut blue = vec!["16242", ""];
-        blue.extend(["", ""].repeat(4));
-        let mut red = vec!["16983", "200G"];
-        red.extend(["22839", ""]);
-        red.extend(["", ""].repeat(3));
+        // Per team: gold, CS and shutdown for each of the 5 rows.
+        let mut blue = vec!["16242", "259", ""];
+        blue.extend(["", "", ""].repeat(4));
+        let mut red = vec!["16983", "238", "200G"];
+        red.extend(["22839", "252", ""]);
+        red.extend(["", "", ""].repeat(3));
         let mut watcher = ScoreboardWatcher::new(Screen, Slots(vec![blue, red]));
         let reading = watcher.tick(Language::Japanese, None).unwrap().unwrap();
         assert_eq!(reading.blue.len(), ROWS);
@@ -426,6 +446,8 @@ mod tests {
         assert_eq!(reading.blue[1].total, None);
         assert_eq!(reading.red[0].shutdown, Shutdown::Bounty(200));
         assert_eq!(reading.red[1].total, Some(22839));
+        assert_eq!(reading.blue[0].cs, Some(259));
+        assert_eq!(reading.red[1].cs, Some(252));
     }
 
     #[test]

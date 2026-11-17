@@ -180,7 +180,8 @@ fn view(p: &Player, gold: &GoldBook) -> PlayerView {
         kills: p.scores.kills,
         deaths: p.scores.deaths,
         assists: p.scores.assists,
-        creep_score: p.scores.creep_score,
+        // The screen's CS once read (exact); the API's until then.
+        creep_score: gold.cs(p).unwrap_or(p.scores.creep_score),
         items: inv.items,
         trinket: inv.trinket,
         quest_item: inv.quest_item,
@@ -349,6 +350,7 @@ mod tests {
         // Once read, the scoreboard's: here no bounty.
         let row = RowReading {
             total: Some(9500),
+            cs: Some(44),
             shutdown: Shutdown::None,
         };
         let reading = ScoreboardReading {
@@ -360,6 +362,8 @@ mod tests {
         book.record(&reading, &players);
         let v = view(&p, &book);
         assert_eq!((v.total_gold, v.shutdown_gold), (Some(9500), None));
+        // The screen's CS over the API's (40).
+        assert_eq!(v.creep_score, 44);
     }
 
     #[test]

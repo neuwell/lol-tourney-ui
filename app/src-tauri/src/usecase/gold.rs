@@ -1,8 +1,9 @@
 //! Each player's total gold and shutdown gold, as read from the spectator
-//! scoreboard (see `ocr::scoreboard`). The game client API has neither.
+//! scoreboard (see `ocr::scoreboard`), which the game client API doesn't
+//! have; and their CS, which the screen shows exactly (the API's may lag).
 //!
-//! Whatever is read is used as it is; a row whose total couldn't be read
-//! keeps its last value. Rows are the players in lane order, as the
+//! Whatever is read is used as it is; a row whose total or CS couldn't be
+//! read keeps its last value. Rows are the players in lane order, as the
 //! scoreboard lists them. The shutdown gold shows only while a player has a
 //! bounty, so a band with nothing readable in it means none.
 
@@ -20,11 +21,12 @@ pub enum Shutdown {
     Unreadable,
 }
 
-/// One scoreboard row, read. `None` where the total couldn't be read.
+/// One scoreboard row, read. `None` where a number couldn't be read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RowReading {
     /// Total gold earned so far.
     pub total: Option<u32>,
+    pub cs: Option<u32>,
     pub shutdown: Shutdown,
 }
 
@@ -38,6 +40,7 @@ pub struct ScoreboardReading {
 #[derive(Debug, Clone, Default)]
 struct Entry {
     total: Option<u32>,
+    cs: Option<u32>,
     /// `None` until the band has been read: then whether there's a bounty.
     shutdown: Option<Option<u32>>,
 }
@@ -74,6 +77,9 @@ impl GoldBook {
                     entry.total = Some(total);
                     read += 1;
                 }
+                if let Some(cs) = row.cs {
+                    entry.cs = Some(cs);
+                }
                 entry.shutdown = Some(match row.shutdown {
                     Shutdown::Bounty(gold) => Some(gold),
                     Shutdown::None | Shutdown::Unreadable => None,
@@ -91,6 +97,11 @@ impl GoldBook {
     /// The player's total gold, once read.
     pub fn total(&self, p: &Player) -> Option<u32> {
         self.players.get(&key(p))?.total
+    }
+
+    /// The player's CS as the screen shows it, once read.
+    pub fn cs(&self, p: &Player) -> Option<u32> {
+        self.players.get(&key(p))?.cs
     }
 
     /// The player's shutdown gold: `None` until the scoreboard has been read,
@@ -114,7 +125,11 @@ mod tests {
     }
 
     fn row(total: Option<u32>, shutdown: Shutdown) -> RowReading {
-        RowReading { total, shutdown }
+        RowReading {
+            total,
+            cs: None,
+            shutdown,
+        }
     }
 
     fn players() -> Vec<Player> {
@@ -171,5 +186,28 @@ mod tests {
         book.clear();
         assert_eq!(book.total(ornn), None);
         assert_eq!(book.shutdown(ornn), None);
+    }
+
+    #[test]
+    fn cs_is_used_once_read_and_kept_when_unread() {
+        let ps = players();
+        let ornn = &ps[1];
+        let mut book = GoldBook::default();
+        assert_eq!(book.cs(ornn), None);
+        let read = |book: &mut GoldBook, cs| {
+            let reading = ScoreboardReading {
+                blue: vec![RowReading {
+                    total: None,
+                    cs,
+                    shutdown: Shutdown::None,
+                }],
+                red: vec![],
+            };
+            book.record(&reading, &ps);
+        };
+        read(&mut book, Some(259));
+        assert_eq!(book.cs(ornn), Some(259));
+        read(&mut book, None);
+        assert_eq!(book.cs(ornn), Some(259));
     }
 }
