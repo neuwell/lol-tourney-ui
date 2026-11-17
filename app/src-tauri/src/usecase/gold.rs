@@ -28,8 +28,8 @@ pub enum Shutdown {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RowReading {
     pub cs: Option<u32>,
-    /// (current, total).
-    pub gold: Option<(u32, u32)>,
+    /// Total gold earned so far.
+    pub total: Option<u32>,
     pub shutdown: Shutdown,
 }
 
@@ -185,7 +185,7 @@ impl GoldBook {
             for (row, player) in rows.iter().zip(match_rows(rows, &team)) {
                 let Some(player) = player else { continue };
                 let entry = self.players.entry(key(player)).or_default();
-                if let Some((_, total)) = row.gold {
+                if let Some(total) = row.total {
                     entry.read_total(total, now);
                     read += 1;
                 }
@@ -235,7 +235,7 @@ mod tests {
     fn row(cs: u32, total: u32, shutdown: Shutdown) -> RowReading {
         RowReading {
             cs: Some(cs),
-            gold: Some((1000, total)),
+            total: Some(total),
             shutdown,
         }
     }
@@ -277,7 +277,7 @@ mod tests {
         let team = super::super::roster::lane_order(&ps, "ORDER");
         let blank = RowReading {
             cs: None,
-            gold: Some((0, 500)),
+            total: Some(500),
             shutdown: Shutdown::None,
         };
         let stranger = row(999, 1, Shutdown::None);
