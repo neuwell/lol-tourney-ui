@@ -2,7 +2,7 @@ import React from "react";
 import Clock from "./Clock";
 import type { PlayerView } from "../../bindings/PlayerView";
 import { championImage, itemGold } from "../../hooks/useDataDragonVersion";
-import { Items, SpellsAndKeystone } from "./Loadout";
+import { Items, Runes } from "./Loadout";
 import { SIDE, type Side } from "./theme";
 
 type Assets = { version: string; runeIcons: Record<number, string> };
@@ -20,7 +20,8 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side; label?: boolean }
   const dead = player.is_dead;
   return (
     // Every part has a fixed width and doesn't shrink, so the columns line up on every row.
-    <div className={`flex-1 flex items-center gap-2 [&>*]:shrink-0 ${red ? "" : "flex-row-reverse"}`}>
+    // The widths are tight: both halves and the diff column only just fit the panel.
+    <div className={`flex-1 flex items-center gap-1.5 [&>*]:shrink-0 ${red ? "" : "flex-row-reverse"}`}>
       <div className={`relative w-[42px] h-[42px] shrink-0 border ${SIDE[side].border} rounded-sm`}>
         <img
           src={championImage(version, player.champion_key)}
@@ -39,19 +40,23 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side; label?: boolean }
         </span>
       </div>
       {/* CS matters most for reading a lane, so it sits right by the champion, a size up. */}
-      <div className="relative w-11 flex justify-center">
+      <div className="relative w-10 flex justify-center">
         {label && <ColumnCaption text="CS" />}
         <span className="arcane-num text-lg font-bold text-white leading-tight">{player.creep_score}</span>
       </div>
-      <SpellsAndKeystone player={player} version={version} runeIcons={runeIcons} />
+      {/* Runes only: the summoner spells are left out to give the items more room. */}
+      <div className="w-7">
+        <Runes player={player} runeIcons={runeIcons} />
+      </div>
       {/* K/D/A in the space the player name had (the name is in the banner and the info panel). */}
-      <div className="relative w-[104px] flex justify-center">
+      <div className="relative w-[88px] flex justify-center">
         {label && <ColumnCaption text="K/D/A" />}
         <span className={`arcane-num text-lg font-bold leading-tight ${dead ? "text-white/50" : "text-white"}`}>
           {player.kills}/{player.deaths}/{player.assists}
         </span>
       </div>
-      <Items player={player} side={side} version={version} />
+      {/* Items larger than in the detail card, to read at a glance. */}
+      <Items player={player} side={side} version={version} size="md" />
     </div>
   );
 };

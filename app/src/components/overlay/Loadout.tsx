@@ -2,7 +2,7 @@ import React from "react";
 import type { PlayerView } from "../../bindings/PlayerView";
 import type { ItemView } from "../../bindings/ItemView";
 import type { Cooldown } from "../../bindings/Cooldown";
-import { itemImage, spellImage } from "../../hooks/useDataDragonVersion";
+import { itemImage } from "../../hooks/useDataDragonVersion";
 import type { Side } from "./theme";
 
 /** Main rune (keystone) large, with the secondary rune tree small on its lower-right corner. */
@@ -42,40 +42,24 @@ export const CooldownVeil: React.FC<{ cooldown: Cooldown | null }> = ({ cooldown
   return <div className="cooldown-veil" style={{ height: `${left * 100}%` }} />;
 };
 
-/** Summoner spells stacked, with the runes (main large, secondary small) beside them. */
-export const SpellsAndKeystone: React.FC<{
-  player: PlayerView;
-  version: string;
-  runeIcons: Record<number, string>;
-  size?: "sm" | "md";
-}> = ({ player, version, runeIcons, size = "sm" }) => {
-  const spell = size === "sm" ? "w-[18px] h-[18px]" : "w-6 h-6";
-  return (
-    <div className="flex items-center gap-1">
-      <div className="flex flex-col gap-0.5">
-        {player.spells.map((s) => (
-          <div key={s.key} className={`relative ${spell} rounded-sm arcane-frame overflow-hidden`}>
-            <img src={spellImage(version, s.key)} alt={s.key} className="w-full h-full" />
-            <CooldownVeil cooldown={s.cooldown} />
-          </div>
-        ))}
-      </div>
-      <Runes player={player} runeIcons={runeIcons} size={size} />
-    </div>
-  );
-};
-
 // Wards whose count is always shown: Control Ward (held), Stealth Ward trinket
 // (charges, as reported in `count`; Oracle Lens / Farsight have none).
 const WARD_ITEMS = [2055, 3340];
 
-const ItemIcon: React.FC<{ item: ItemView | null; version: string; className: string; round?: boolean }> = ({
+// Item slot sizes: "sm" (24px) in the detail card, "md" (30px) in the stats table.
+const ITEM_BOX = { sm: "w-6 h-6", md: "w-[30px] h-[30px]" } as const;
+// Space between the inventory and the pockets (tighter in the stats table, where every pixel counts).
+const POCKET_GAP = { sm: "gap-1.5", md: "gap-1" } as const;
+type ItemSize = keyof typeof ITEM_BOX;
+
+const ItemIcon: React.FC<{ item: ItemView | null; version: string; className: string; round?: boolean; size: ItemSize }> = ({
   item,
   version,
   className,
   round,
+  size,
 }) => (
-  <div className={`relative w-6 h-6 shrink-0 ${className}`}>
+  <div className={`relative ${ITEM_BOX[size]} shrink-0 ${className}`}>
     {item && (
       <img
         src={itemImage(version, item.id)}
@@ -104,7 +88,12 @@ const QUEST_POCKET_ROLES = ["BOTTOM", "UTILITY"];
  * Inventory slots 0-5 left to right, then the special pockets on the outer
  * edge: the Role Quest slot, and outermost the trinket (only one can be held).
  */
-export const Items: React.FC<{ player: PlayerView; side: Side; version: string }> = ({ player, side, version }) => {
+export const Items: React.FC<{ player: PlayerView; side: Side; version: string; size?: ItemSize }> = ({
+  player,
+  side,
+  version,
+  size = "sm",
+}) => {
   const showQuest = player.quest_item !== null || QUEST_POCKET_ROLES.includes(player.position);
   const pockets = [
     // Space is kept even when hidden, so the inventory columns line up across rows.
@@ -112,24 +101,25 @@ export const Items: React.FC<{ player: PlayerView; side: Side; version: string }
       key="quest"
       item={player.quest_item}
       version={version}
+      size={size}
       className={showQuest ? "overlay-bg-well ring-1 ring-[#d9bd82]/70" : "invisible"}
     />,
-    <ItemIcon key="trinket" item={player.trinket} version={version} className="overlay-bg-well rounded-full" round />,
+    <ItemIcon key="trinket" item={player.trinket} version={version} size={size} className="overlay-bg-well rounded-full" round />,
   ];
   const inventory = (
     <div className="flex gap-0.5">
       {player.items.map((item, slot) => (
-        <ItemIcon key={slot} item={item} version={version} className="overlay-bg-well ring-1 ring-[#d9bd82]/15" />
+        <ItemIcon key={slot} item={item} version={version} size={size} className="overlay-bg-well ring-1 ring-[#d9bd82]/15" />
       ))}
     </div>
   );
   return side === "blue" ? (
-    <div className="flex items-center gap-1.5">
+    <div className={`flex items-center ${POCKET_GAP[size]}`}>
       {[...pockets].reverse()}
       {inventory}
     </div>
   ) : (
-    <div className="flex items-center gap-1.5">
+    <div className={`flex items-center ${POCKET_GAP[size]}`}>
       {inventory}
       {pockets}
     </div>
