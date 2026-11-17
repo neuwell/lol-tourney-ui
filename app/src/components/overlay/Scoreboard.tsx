@@ -91,10 +91,10 @@ const StructureCell: React.FC<{ s: Structure; now: number; icon: React.ReactNode
 }) => (
   <div className="flex flex-col items-center w-7">
     {/* Standing: the team's colour; down: grey with the respawn countdown. */}
-    <span className={s.destroyed ? "text-white/25" : SIDE[side].text}>{icon}</span>
+    <span className={s.destroyed ? "text-[#ffffff40]" : SIDE[side].text}>{icon}</span>
     <Clock
       text={s.destroyed && s.respawn_time !== null ? formatTime(s.respawn_time - now) : ""}
-      className="arcane-num text-[11px] leading-tight text-white/85 h-3.5"
+      className="arcane-num text-[11px] leading-tight text-[#ffffffd9] h-3.5"
     />
   </div>
 );
@@ -132,7 +132,10 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const fallbackGold = (side: Side) => teamGold(game?.roster[side] ?? [], itemCosts);
 
   return (
-    <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[820px]">
+    // Centred by left/right 0 and auto margins rather than a translate: OBS's
+    // built-in browser can be an older Chromium that ignores Tailwind 4's
+    // `translate` property, which left the bar shifted right.
+    <div className="absolute top-0 left-0 right-0 mx-auto w-[820px]">
       <div className={`relative flex items-stretch ${PANEL} rounded-b-lg overflow-hidden`}>
         {/* Side colour bars that fade out top and bottom. */}
         <div className={`absolute left-0 inset-y-2 w-1 rounded-full ${SIDE.blue.accent}`} />
