@@ -80,6 +80,17 @@ pub fn field_region(side: Side, row: usize, field: Field) -> Region {
     }
 }
 
+/// How many times a field is laid out side by side on the sheet: the CS
+/// twice, as a CS of one digit alone on a line is often not found by OCR
+/// ("5   5" is; the first number counts).
+fn copies(field: Field) -> usize {
+    if field == Field::Cs {
+        2
+    } else {
+        1
+    }
+}
+
 /// The fields of a row, in the order they go on the sheet.
 const FIELDS: [Field; 3] = [Field::Gold, Field::Cs, Field::Shutdown];
 
@@ -166,22 +177,23 @@ impl<S: FrameSource, R: TextRecognizer> ScoreboardWatcher<S, R> {
         let mut sheets = Vec::new();
         let mut log = String::new();
         for (side, name) in [(Side::Blue, "blue"), (Side::Red, "red")] {
-            let rects: Vec<Rect> = (0..ROWS)
+            let fields: Vec<(Rect, usize)> = (0..ROWS)
                 .flat_map(|row| {
                     FIELDS.map(|f| {
                         let rect = rect_in(&frame, area, field_region(side, row, f));
                         // Gold: only the total, between the brackets.
-                        if f == Field::Gold {
+                        let rect = if f == Field::Gold {
                             sheet::inside_parentheses(&frame, rect)
                         } else {
                             rect
-                        }
+                        };
+                        (rect, copies(f))
                     })
                 })
                 .collect();
-            let sheet = Sheet::new(&frame, &rects);
+            let sheet = Sheet::new(&frame, &fields);
             let lines = self.recognizer.recognize_lines(&sheet.frame, language)?;
-            let mut texts = vec![String::new(); rects.len()];
+            let mut texts = vec![String::new(); fields.len()];
             for line in &lines {
                 if let Some(slot) = sheet.slot_of(line.top, line.bottom) {
                     if !texts[slot].is_empty() {
@@ -295,9 +307,11 @@ fn digits(s: &str, max_digits: usize) -> Option<u32> {
 /// ("16242"). Should the whole field come through ("1193(16242)"), the part
 /// after the opening bracket counts; the Japanese engine's "い" for "(1" is
 /// undone first ("423い68" -> 168).
-/// The CS: a plain number ("259").
+/// The CS (0 up to a few hundred): the first number in the text, as the
+/// field is laid out twice ("5 5", "259 259"); one copy alone also works.
 pub fn parse_cs(text: &str) -> Option<u32> {
-    digits(&normalise(text), 4)
+    text.split_whitespace()
+        .find_map(|word| digits(&normalise(word), 4))
 }
 
 pub fn parse_total(text: &str) -> Option<u32> {
@@ -371,6 +385,14 @@ mod tests {
     #[test]
     fn cs() {
         assert_eq!(parse_cs("259"), Some(259));
+        // Laid out twice: the first number counts, one digit or three.
+        assert_eq!(parse_cs("5 5"), Some(5));
+        assert_eq!(parse_cs("0  0"), Some(0));
+        assert_eq!(parse_cs("O O"), Some(0));
+        assert_eq!(parse_cs("483 483"), Some(483));
+        // One copy missed or garbled: the other is enough.
+        assert_eq!(parse_cs("7"), Some(7));
+        assert_eq!(parse_cs("? 7"), Some(7));
         assert_eq!(parse_cs("2S9"), Some(259));
         assert_eq!(parse_cs("２５９"), Some(259));
         assert_eq!(parse_cs(""), None);
@@ -487,10 +509,17 @@ mod tests {
         }
         // Windows OCR reads images up to 2600px on a side (OcrEngine.MaxImageDimension).
         let frame = Screen.grab(a).unwrap().unwrap();
-        let rects: Vec<Rect> = (0..ROWS)
-            .flat_map(|row| FIELDS.map(|f| rect_in(&frame, a, field_region(Side::Red, row, f))))
+        let fields: Vec<(Rect, usize)> = (0..ROWS)
+            .flat_map(|row| {
+                FIELDS.map(|f| {
+                    (
+                        rect_in(&frame, a, field_region(Side::Red, row, f)),
+                        copies(f),
+                    )
+                })
+            })
             .collect();
-        let sheet = Sheet::new(&frame, &rects);
+        let sheet = Sheet::new(&frame, &fields);
         assert!(
             sheet.frame.height <= 2600 && sheet.frame.width <= 2600,
             "{}x{}",

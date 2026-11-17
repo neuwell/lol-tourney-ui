@@ -4,7 +4,11 @@ use super::dragons::{DragonTake, Dragons, ManualDragon, DRAGONS_BEFORE_TRANSFORM
 use super::side::TeamSide;
 
 const FIRST_DRAGON_SPAWN_TIME: f64 = 300.0;
+/// An elemental dragon comes back 5 minutes after the last one was taken.
 const DRAGON_RESPAWN_TIME: f64 = 300.0;
+/// Once a team has the soul the next dragon is the Elder, 6 minutes after
+/// the soul dragon or the last Elder was taken.
+const ELDER_RESPAWN_TIME: f64 = 360.0;
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -49,6 +53,7 @@ pub fn rift_element(map_terrain: &str, manual: &[ManualDragon]) -> Option<String
 pub fn next_status(dragons: &Dragons, rift_element: Option<String>) -> NextDrakeStatus {
     let last_taken = dragons.takes.last().cloned();
     let respawn_time = match &last_taken {
+        Some(take) if dragons.soul_owner.is_some() => take.time + ELDER_RESPAWN_TIME,
         Some(take) => take.time + DRAGON_RESPAWN_TIME,
         None => FIRST_DRAGON_SPAWN_TIME,
     };
@@ -91,6 +96,20 @@ mod tests {
         let status = next_status(&dragons(&[350.0, 900.0]), None);
         assert_eq!(status.respawn_time, 1200.0);
         assert_eq!(status.last_taken.map(|t| t.time), Some(900.0));
+    }
+
+    #[test]
+    fn the_elder_comes_6_minutes_after_the_soul_or_the_last_elder() {
+        let mut d = dragons(&[300.0, 900.0, 1500.0, 2100.0]);
+        d.soul_owner = Some(TeamSide::Blue);
+        assert_eq!(next_status(&d, None).respawn_time, 2460.0);
+        // And again after an Elder.
+        d.takes.push(DragonTake {
+            side: TeamSide::Red,
+            element: Some("Elder".to_string()),
+            time: 2500.0,
+        });
+        assert_eq!(next_status(&d, None).respawn_time, 2860.0);
     }
 
     #[test]

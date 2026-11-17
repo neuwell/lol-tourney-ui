@@ -359,7 +359,7 @@ mod tests {
         };
         let mut book = GoldBook::default();
         let players = [p.clone()];
-        book.record(&reading, &players);
+        book.record(&reading, &players, Some(600.0));
         let v = view(&p, &book);
         assert_eq!((v.total_gold, v.shutdown_gold), (Some(9500), None));
         // The screen's CS over the API's (40).
