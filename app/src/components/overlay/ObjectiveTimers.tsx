@@ -45,25 +45,24 @@ const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
   // (blue Baron, red Elder), otherwise in an extra slot under the holder's
   // column (blue Elder, red Baron), while the objective's slot keeps its timer.
   const baronBuffPanel = (b: Buff) => (
-    <Timer
-      side={b.side === "blue" ? "left" : "right"}
-      icon={<BaronIcon className="w-7 h-7" title="Baron buff" />}
-      iconClass={SIDE[b.side].text}
+    <BuffPanel
+      buffSide={b.side}
+      icon={
+        <span className={`${SIDE[b.side].text} inline-flex`}>
+          <BaronIcon className="w-7 h-7" title="Baron buff" />
+        </span>
+      }
       // The colour tells whose buff it is; the text says which.
       label="Baron Buff"
-      labelClass={SIDE[b.side].text}
       time={buffLeft(b)}
-      buffSide={b.side}
     />
   );
   const elderBuffPanel = (b: Buff) => (
-    <Timer
-      side={b.side === "blue" ? "left" : "right"}
+    <BuffPanel
+      buffSide={b.side}
       icon={<ElementIcon element="Elder" className="w-7 h-7" title="Elder buff" colourClass={SIDE[b.side].text} />}
       label="Elder Buff"
-      labelClass={SIDE[b.side].text}
       time={buffLeft(b)}
-      buffSide={b.side}
     />
   );
   const baronInOwnSlot = baronBuff?.side === "blue" ? baronBuff : null;
@@ -126,9 +125,10 @@ const formatBuffTime = (secs: number) => {
 };
 
 // One area per objective: its respawn timer, or (while it lasts) the buff it
-// gave, which is 1.2x wider to stand out. The width eases between the two.
+// gave, which lays its parts out in one row and so is wider (about 1.5x) and
+// stands out. The width eases between the two.
 const SLOT = "w-[150px] h-14 transition-[width] duration-500 ease-in-out";
-const BUFF_SLOT = "w-[180px] h-14 transition-[width] duration-500 ease-in-out";
+const BUFF_SLOT = "w-[230px] h-14 transition-[width] duration-500 ease-in-out";
 
 /** Swaps between timer and buff in the same place with a soft fade. */
 const Slot: React.FC<{ id: string; children: React.ReactNode }> = ({ id, children }) => (
@@ -150,6 +150,41 @@ const BaronSideIcon: React.FC<{ name: string }> = ({ name }) => {
   );
 };
 
+/** The objective's icon in its framed well. */
+const IconWell: React.FC<{ icon: React.ReactNode; className?: string }> = ({ icon, className = "" }) => (
+  <div
+    className={`arcane-frame w-11 h-11 shrink-0 rounded-sm overlay-bg-well flex items-center justify-center overflow-hidden ${className}`}
+  >
+    {icon}
+  </div>
+);
+
+/**
+ * A buff, in one row from the screen's centre outwards: time left, buff name,
+ * icon. Drawn in the holder's colour so it stands out from the timers; it sits
+ * in the holder's column (blue left, red right).
+ */
+const BuffPanel: React.FC<{ buffSide: "blue" | "red"; icon: React.ReactNode; label: string; time: string }> = ({
+  buffSide,
+  icon,
+  label,
+  time,
+}) => (
+  <div
+    // Opaque enough to hide the other layer while the slot cross-fades.
+    className={`${PANEL} overlay-bg-solid relative w-full h-full flex items-center gap-2.5 rounded-md p-1.5 ${
+      buffSide === "blue" ? "flex-row pr-3" : "flex-row-reverse pl-3"
+    } ${SIDE[buffSide].buff}`}
+  >
+    <IconWell icon={icon} />
+    <span className={`arcane-title flex-1 min-w-0 text-xs font-bold uppercase whitespace-nowrap text-center ${SIDE[buffSide].text}`}>
+      {label}
+    </span>
+    {/* Fixed width so the name doesn't shift as the seconds tick down. */}
+    <Clock text={time} className="arcane-num w-14 shrink-0 text-2xl font-bold text-white leading-tight" />
+  </div>
+);
+
 const Timer: React.FC<{
   side: "left" | "right";
   icon: React.ReactNode;
@@ -157,18 +192,12 @@ const Timer: React.FC<{
   label: string;
   labelClass?: string;
   time: string;
-  /** Set for a buff: drawn with the holder's colour so it stands out from timers. */
-  buffSide?: "blue" | "red";
-}> = ({ side, icon, iconClass = "", label, labelClass = "arcane-gold", time, buffSide }) => (
+}> = ({ side, icon, iconClass = "", label, labelClass = "arcane-gold", time }) => (
   <div
     // Opaque enough to hide the other layer while the slot cross-fades.
-    className={`${PANEL} overlay-bg-solid relative w-full h-full ${side === "left" ? "flex-row pr-3" : "flex-row-reverse pl-3"} flex items-center gap-2 rounded-md p-1.5 ${
-      buffSide ? SIDE[buffSide].buff : ""
-    }`}
+    className={`${PANEL} overlay-bg-solid relative w-full h-full ${side === "left" ? "flex-row pr-3" : "flex-row-reverse pl-3"} flex items-center gap-2 rounded-md p-1.5`}
   >
-    <div className={`arcane-frame w-11 h-11 shrink-0 rounded-sm overlay-bg-well flex items-center justify-center overflow-hidden ${iconClass}`}>
-      {icon}
-    </div>
+    <IconWell icon={icon} className={iconClass} />
     <div className="flex-1 flex flex-col items-center min-w-0">
       <Clock text={time} className="arcane-num text-2xl font-bold text-white leading-tight" />
       <span className={`arcane-title text-[10px] font-bold uppercase whitespace-nowrap ${labelClass}`}>{label}</span>
