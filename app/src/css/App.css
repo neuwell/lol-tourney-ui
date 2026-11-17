@@ -9,8 +9,11 @@
     line-height: 24px;
     font-weight: 400;
 
-    color: #0f0f0f;
-    background-color: #f6f6f6;
+    /* Dark, like the overlay it controls; native controls (select, colour
+       picker, scrollbars) follow. */
+    color-scheme: dark;
+    color: #e6e8ee;
+    background-color: #121318;
 
     font-synthesis: none;
     text-rendering: optimizeLegibility;
@@ -30,7 +33,7 @@
   input:focus-visible,
   select:focus-visible,
   button:focus-visible {
-    outline: 2px solid #396cd8;
+    outline: 2px solid #d9bd82;
     outline-offset: 1px;
   }
 }
