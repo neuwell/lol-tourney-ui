@@ -45,7 +45,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       released: ${{ steps.released.outputs.released }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: read the app version
         id: version
@@ -99,10 +99,10 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: setup node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
 
@@ -114,8 +114,20 @@ jobs:
       - name: install frontend dependencies
         run: yarn install --frozen-lockfile
 
+      # A re-run (the macOS build after a Windows-only release) uploads to the
+      # release already published; tauri-action v1 fails if told it's a draft.
+      - name: is the release still a draft?
+        id: draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          state=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$state" = "false" ]; then echo "draft=false" >> "$GITHUB_OUTPUT"; else echo "draft=true" >> "$GITHUB_OUTPUT"; fi
+
       # Uploads to a draft release; the `release` job publishes it.
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -123,7 +135,7 @@ jobs:
           tagName: ${{ needs.version.outputs.tag }}
           releaseName: 'LOL TOURNEY UI v${{ needs.version.outputs.version }}'
           releaseBody: 'See the assets to download this version and install.'
-          releaseDraft: true
+          releaseDraft: ${{ steps.draft.outputs.draft }}
           prerelease: false
           # The tag is created on this commit when the release is published.
           releaseCommitish: ${{ github.sha }}
