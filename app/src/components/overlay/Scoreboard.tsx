@@ -8,6 +8,7 @@ import type { TeamBase } from "../../bindings/TeamBase";
 import type { Structure } from "../../bindings/Structure";
 import SlideDown from "./SlideDown";
 import Clock from "./Clock";
+import { teamGold, useDataDragonVersion, useItemCosts } from "../../hooks/useDataDragonVersion";
 
 const Stat: React.FC<{ icon: React.ReactNode; value: React.ReactNode; large?: boolean }> = ({ icon, value, large }) => (
   <div className="flex items-center gap-1.5">
@@ -46,15 +47,17 @@ const Dragons: React.FC<{ dragons: string[]; side: Side; hasSoul: boolean }> = (
 };
 
 /** One team's half: name and stats, mirrored for red so both read outward-in. */
-const TeamHalf: React.FC<{ side: Side; name: string; score?: TeamScore; hasSoul: boolean }> = ({
+const TeamHalf: React.FC<{ side: Side; name: string; score?: TeamScore; hasSoul: boolean; fallbackGold: number | null }> = ({
   side,
   name,
   score,
   hasSoul,
+  fallbackGold,
 }) => {
-  // A TeamScore field is null until something provides it (gold: not yet;
-  // voidgrubs: the announcement OCR); it starts from 0 like a fresh game.
-  const gold = (score?.gold ?? 0) / 1000;
+  // A TeamScore field is null until something provides it (gold: the
+  // scoreboard OCR, or else the players' item values; voidgrubs: the
+  // announcement OCR); it starts from 0 like a fresh game.
+  const gold = (score?.gold ?? fallbackGold ?? 0) / 1000;
   // Outer edge -> centre: name, towers, gold (gold is the most important, so larger and next to the kills).
   const stats = [
     <Stat key="towers" icon={<TowerIcon title="Towers" />} value={score?.towers ?? 0} />,
@@ -124,6 +127,9 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const blue = game?.scoreboard.blue;
   const red = game?.scoreboard.red;
   const soulOwner = game?.next_drake.soul_owner ?? null;
+  // Team gold when the scoreboard couldn't be read: the players' gold as the stats table shows it.
+  const itemCosts = useItemCosts(useDataDragonVersion());
+  const fallbackGold = (side: Side) => teamGold(game?.roster[side] ?? [], itemCosts);
 
   return (
     <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[820px]">
@@ -133,7 +139,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent}`} />
 
         <div className="flex-1 pl-6 pr-4">
-          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} />
+          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} fallbackGold={fallbackGold("blue")} />
         </div>
 
         <div className="arcane-rule-v my-2" />
@@ -148,7 +154,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className="arcane-rule-v my-2" />
 
         <div className="flex-1 pl-4 pr-6">
-          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} />
+          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} fallbackGold={fallbackGold("red")} />
         </div>
       </div>
 
