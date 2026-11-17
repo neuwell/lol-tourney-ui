@@ -1,12 +1,33 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { getVersion } from "@tauri-apps/api/app";
+import appIcon from "../../src-tauri/icons/icon.svg";
 import type { ViewerInfo } from "../bindings/ViewerInfo";
 import { useViewState } from "../hooks/useViewState";
 import { formatTime } from "../lib/time";
 import type { Objective } from "../bindings/Objective";
+import { BaronIcon, ElementIcon, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
 
-const card = "bg-white shadow-md rounded-lg p-4";
+/*
+ * Every control keeps its size whatever it shows (ON/OFF, "コピーしました",
+ * a status message, an empty history), so nothing shifts when a button is
+ * pressed or the state changes: buttons have fixed widths and one height,
+ * and every status line is always there, with "—" when there is nothing.
+ */
+
+type Side = "blue" | "red";
+
+const card = "bg-white shadow-sm rounded-lg px-4 py-3";
+const sectionTitle = "text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2";
+const button =
+  "h-8 shrink-0 px-2 rounded text-sm font-medium whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
+const grey = `${button} bg-gray-200 text-gray-800 hover:bg-gray-300`;
+const sideButton: Record<Side, string> = {
+  blue: `${button} bg-blue-600 text-white hover:bg-blue-700`,
+  red: `${button} bg-red-600 text-white hover:bg-red-700`,
+};
+const sideText: Record<Side, string> = { blue: "text-blue-600", red: "text-red-600" };
 
 const OCR_STATE: Record<string, { label: string; className: string }> = {
   off: { label: "停止中", className: "text-gray-500" },
@@ -23,6 +44,30 @@ const objectiveLabel = (objective: Objective) =>
 
 // Same as DEFAULT_OVERLAY_BACKGROUND in src-tauri/src/state.rs (deep dark grey).
 const DEFAULT_OVERLAY_BACKGROUND = "#1c1d22";
+const GRUBS_PER_GAME = 3;
+
+/** An on/off button whose two states have the same size. */
+const Toggle: React.FC<{ on: boolean; onClick: () => void; labels?: [string, string]; className?: string }> = ({
+  on,
+  onClick,
+  labels = ["ON", "OFF"],
+  className = "w-20",
+}) => (
+  <button
+    onClick={onClick}
+    aria-pressed={on}
+    className={`${button} ${className} ${on ? "bg-green-600 text-white hover:bg-green-700" : "bg-gray-200 text-gray-700 hover:bg-gray-300"}`}
+  >
+    {on ? labels[0] : labels[1]}
+  </button>
+);
+
+/** One line of text that never wraps or changes the layout's height; the full text is in the tooltip. */
+const Line: React.FC<{ children: React.ReactNode; title?: string; className?: string }> = ({ children, title, className = "" }) => (
+  <span className={`block h-5 leading-5 truncate ${className}`} title={title}>
+    {children}
+  </span>
+);
 
 const GameStatus: React.FC = () => {
   const state = useViewState();
@@ -30,9 +75,12 @@ const GameStatus: React.FC = () => {
   const [blue, setBlue] = useState("");
   const [red, setRed] = useState("");
   const [copied, setCopied] = useState(false);
+  const [version, setVersion] = useState<string>();
 
   useEffect(() => {
     invoke<ViewerInfo>("viewer_info").then(setViewer).catch(console.error);
+    // The app's version (tauri.conf.json), so it always matches the build.
+    getVersion().then(setVersion).catch(console.error);
   }, []);
 
   // Fill the inputs from the stored team names once the first state arrives.
@@ -46,35 +94,26 @@ const GameStatus: React.FC = () => {
 
   const tracking = state?.tracking ?? false;
   const game = state?.game;
-  const gameTime = game?.game_time ?? 0;
-
-  const toggleTracking = () =>
-    invoke("set_tracking", { tracking: !tracking }).catch(console.error);
+  const teamLabel = (side: Side) => (side === "blue" ? state?.teams.blue : state?.teams.red) || (side === "blue" ? "Blue" : "Red");
+  const call = (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args).catch(console.error);
 
   const overlayBackground = state?.overlay_background ?? DEFAULT_OVERLAY_BACKGROUND;
-  const setOverlayBackground = (colour: string) =>
-    invoke("set_overlay_background", { colour }).catch(console.error);
-
+  const showPlayerStats = state?.show_player_stats ?? true;
   const dragons = game?.dragons;
   const barons = game?.barons;
-  const addBaron = (side: "blue" | "red") => invoke("add_baron", { side }).catch(console.error);
-  const undoBaron = () => invoke("undo_baron").catch(console.error);
-  const addDragon = (side: "blue" | "red") => invoke("add_dragon", { side }).catch(console.error);
-  const undoDragon = () => invoke("undo_dragon").catch(console.error);
-  const teamLabel = (side: "blue" | "red") => (side === "blue" ? state?.teams.blue : state?.teams.red) ?? side;
-
+  const grubs = { blue: game?.scoreboard.blue.grubs ?? 0, red: game?.scoreboard.red.grubs ?? 0 };
   const ocr = state?.ocr;
-  const setOcrEnabled = (enabled: boolean) => invoke("set_ocr_enabled", { enabled }).catch(console.error);
-  const setOcrLanguage = (language: string) => invoke("set_ocr_language", { language }).catch(console.error);
-  const undoAnnouncement = () => invoke("undo_announcement").catch(console.error);
+  const ocrState = OCR_STATE[ocr?.state ?? "off"] ?? { label: ocr?.state ?? "", className: "text-gray-600" };
 
-  const showPlayerStats = state?.show_player_stats ?? true;
-  const togglePlayerStats = () =>
-    invoke("set_show_player_stats", { show: !showPlayerStats }).catch(console.error);
+  const connection = !tracking
+    ? { text: "取得を停止しています", className: "text-gray-500" }
+    : state?.connected
+      ? { text: "ゲームに接続中", className: "text-green-600" }
+      : { text: `ゲームに未接続: ${state?.last_error ?? "待機中"}`, className: "text-red-600" };
 
   const applyTeams = (e: React.FormEvent) => {
     e.preventDefault();
-    invoke("set_teams", { teams: { blue, red } }).catch(console.error);
+    call("set_teams", { teams: { blue, red } });
   };
 
   const copyUrl = async () => {
@@ -85,313 +124,329 @@ const GameStatus: React.FC = () => {
   };
 
   return (
-    <div className="p-6 max-w-4xl mx-auto bg-gray-100 min-h-screen space-y-4">
-      {/* 取得の開始・停止と接続状態 */}
-      <div className={`${card} flex justify-between items-center`}>
-        <button
-          onClick={toggleTracking}
-          className={`px-4 py-2 font-semibold rounded transition ${
-            tracking ? "bg-green-500 text-white hover:bg-green-600" : "bg-gray-300 text-gray-700 hover:bg-gray-400"
-          }`}
-        >
-          Auto Switch
-        </button>
-        <div className="text-right">
-          <span className="text-lg font-semibold">{tracking ? "ON" : "OFF"}</span>
-          {tracking && (
-            <p className={`text-sm ${state?.connected ? "text-green-600" : "text-red-600"}`}>
-              {state?.connected ? "ゲームに接続中" : `ゲームに未接続: ${state?.last_error ?? "待機中"}`}
-            </p>
+    <div className="p-4 max-w-4xl mx-auto bg-gray-100 min-h-screen space-y-3 text-sm text-gray-900">
+      <header className="flex items-center gap-2.5 px-1">
+        <img src={appIcon} alt="" className="w-8 h-8" />
+        <h1 className="text-base font-bold tracking-wide">LOL TOURNEY UI</h1>
+        <span className="ml-auto text-xs text-gray-500 tabular-nums">{version ? `v${version}` : ""}</span>
+      </header>
+      {/* 取得と配信 */}
+      <section className={card}>
+        <h2 className={sectionTitle}>取得と配信</h2>
+        <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2">
+          <Toggle on={tracking} onClick={() => call("set_tracking", { tracking: !tracking })} labels={["取得中", "停止中"]} className="w-24" />
+          <Line className={connection.className} title={connection.text}>
+            {connection.text}
+          </Line>
+
+          <span className="w-24 text-gray-500">Viewer URL</span>
+          {viewer?.url ? (
+            <div className="flex items-center gap-2 min-w-0">
+              <code className="flex-1 min-w-0 h-8 leading-8 px-2 rounded bg-gray-100 truncate" title={viewer.url}>
+                {viewer.url}
+              </code>
+              <button onClick={copyUrl} className={`${grey} w-32`}>
+                {copied ? "コピーしました" : "コピー"}
+              </button>
+              <button onClick={() => openUrl(viewer.url!)} className={`${grey} w-32`}>
+                ブラウザで開く
+              </button>
+            </div>
+          ) : (
+            <Line className="text-red-600">Viewer サーバーを起動できませんでした: {viewer?.error ?? "不明なエラー"}</Line>
           )}
         </div>
-      </div>
+      </section>
 
-      {/* OBS 用 Viewer の URL */}
-      <div className={card}>
-        <p className="text-gray-500 text-sm mb-1">Viewer URL（OBS のブラウザソースに設定）</p>
-        {viewer?.url ? (
+      {/* オーバーレイ */}
+      <section className={card}>
+        <h2 className={sectionTitle}>オーバーレイ</h2>
+        <div className="space-y-2">
+          <form onSubmit={applyTeams} className="flex items-center gap-2">
+            <span className="w-24 shrink-0 text-gray-500">チーム名</span>
+            <label className="flex-1 flex items-center gap-1.5 min-w-0">
+              <span className={`w-8 shrink-0 font-semibold ${sideText.blue}`}>Blue</span>
+              <input value={blue} onChange={(e) => setBlue(e.target.value)} className="flex-1 min-w-0 h-8 border border-gray-300 rounded px-2" />
+            </label>
+            <label className="flex-1 flex items-center gap-1.5 min-w-0">
+              <span className={`w-8 shrink-0 font-semibold ${sideText.red}`}>Red</span>
+              <input value={red} onChange={(e) => setRed(e.target.value)} className="flex-1 min-w-0 h-8 border border-gray-300 rounded px-2" />
+            </label>
+            <button type="submit" className={`${grey} w-20`}>
+              反映
+            </button>
+          </form>
+
           <div className="flex items-center gap-2">
-            <code className="flex-1 bg-gray-100 rounded px-2 py-1 text-sm">{viewer.url}</code>
-            <button onClick={copyUrl} className="px-3 py-1 text-sm rounded bg-gray-200 hover:bg-gray-300">
-              {copied ? "コピーしました" : "コピー"}
-            </button>
-            <button onClick={() => openUrl(viewer.url!)} className="px-3 py-1 text-sm rounded bg-gray-200 hover:bg-gray-300">
-              ブラウザで開く
+            <span className="w-24 shrink-0 text-gray-500">スタッツ</span>
+            <Toggle
+              on={showPlayerStats}
+              onClick={() => call("set_show_player_stats", { show: !showPlayerStats })}
+              labels={["表示中", "非表示"]}
+              className="w-20"
+            />
+            <span className="w-20 shrink-0 ml-6 text-gray-500">背景色</span>
+            {/* A swatch of the current colour; the (invisible) native picker on top opens on click. */}
+            <label className="relative block w-12 h-8 shrink-0 rounded border border-gray-300 cursor-pointer" style={{ backgroundColor: overlayBackground }}>
+              <input
+                type="color"
+                value={overlayBackground}
+                onChange={(e) => call("set_overlay_background", { colour: e.target.value })}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                aria-label="オーバーレイの背景色"
+              />
+            </label>
+            <code className="w-16 shrink-0 text-gray-600">{overlayBackground}</code>
+            <button
+              onClick={() => call("set_overlay_background", { colour: DEFAULT_OVERLAY_BACKGROUND })}
+              disabled={overlayBackground === DEFAULT_OVERLAY_BACKGROUND}
+              className={`${grey} w-32`}
+            >
+              デフォルトに戻す
             </button>
           </div>
-        ) : (
-          <p className="text-red-600 text-sm">Viewer サーバーを起動できませんでした: {viewer?.error ?? "不明なエラー"}</p>
-        )}
-      </div>
-
-      {/* オーバーレイの表示切り替え */}
-      <div className={`${card} flex justify-between items-center`}>
-        <div>
-          <p className="font-semibold">プレイヤースタッツ</p>
-          <p className="text-gray-500 text-sm">オーバーレイの中央下に、両チームの K/D/A・CS・アイテムを表示します</p>
         </div>
-        <button
-          onClick={togglePlayerStats}
-          className={`px-4 py-2 font-semibold rounded transition ${
-            showPlayerStats ? "bg-green-500 text-white hover:bg-green-600" : "bg-gray-300 text-gray-700 hover:bg-gray-400"
-          }`}
-        >
-          {showPlayerStats ? "表示中" : "非表示"}
-        </button>
-      </div>
+      </section>
 
-      {/* ドラゴンの獲得 */}
-      <div className={card}>
-        <div className="flex justify-between items-start gap-4">
-          <div>
-            <p className="font-semibold">ドラゴンの獲得</p>
-            <p className="text-gray-500 text-sm">
-              ゲームから DragonKill が届けば自動で反映します。届かないときは、獲得した瞬間にボタンを押してください
-            </p>
-          </div>
-          <span
-            className={`shrink-0 text-xs px-2 py-0.5 rounded ${
-              dragons?.source === "manual" ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800"
-            }`}
-          >
-            {dragons?.source === "manual" ? "手動入力" : "自動"}
-          </span>
+      {/* オブジェクト */}
+      <section className={card}>
+        <div className="flex items-baseline justify-between">
+          <h2 className={sectionTitle}>オブジェクト</h2>
+          <span className="text-xs text-gray-400">OCR で読めなかったときや誤読したときに、手で直します</span>
         </div>
-        <div className="flex items-center gap-2 mt-3">
+        <div className="grid grid-cols-[6rem_auto_auto_auto_1fr] items-center gap-x-2 gap-y-1">
+          {/* ドラゴン */}
+          <span className="font-medium">ドラゴン</span>
+          {(["blue", "red"] as const).map((side) => (
+            <button key={side} onClick={() => call("add_dragon", { side })} disabled={!game} className={`${sideButton[side]} w-28 truncate px-2`}>
+              {teamLabel(side)} +1
+            </button>
+          ))}
           <button
-            onClick={() => addDragon("blue")}
-            disabled={!game}
-            className="px-4 py-1.5 rounded bg-blue-500 text-white hover:bg-blue-600 disabled:opacity-50"
+            onClick={() => call("undo_dragon")}
+            disabled={dragons?.source !== "manual" || !dragons.takes.length}
+            className={`${grey} w-20`}
           >
-            {teamLabel("blue")} が獲得
-          </button>
-          <button
-            onClick={() => addDragon("red")}
-            disabled={!game}
-            className="px-4 py-1.5 rounded bg-red-500 text-white hover:bg-red-600 disabled:opacity-50"
-          >
-            {teamLabel("red")} が獲得
-          </button>
-          <button onClick={undoDragon} className="px-3 py-1.5 text-sm rounded bg-gray-200 hover:bg-gray-300">
             取り消し
           </button>
-          <span className="ml-auto text-sm text-gray-600">
-            {dragons?.soul_owner && `ソウル: ${teamLabel(dragons.soul_owner)}`}
-          </span>
-        </div>
-        {dragons && dragons.takes.length > 0 && (
-          <ol className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm text-gray-700">
-            {dragons.takes.map((t, i) => (
-              <li key={i}>
-                {formatTime(t.time)} <span className={t.side === "blue" ? "text-blue-600" : "text-red-600"}>{teamLabel(t.side)}</span>{" "}
-                {t.element ?? "(属性不明)"}
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
+          <Line className="text-gray-600">{dragons?.soul_owner ? `ソウル: ${teamLabel(dragons.soul_owner)}` : ""}</Line>
+          <span />
+          <History
+            className="col-span-4"
+            items={(dragons?.takes ?? []).map((t) => ({ time: t.time, side: t.side, text: t.element ?? "属性不明" }))}
+            teamLabel={teamLabel}
+          />
 
-      {/* バロンの獲得 */}
-      <div className={card}>
-        <div className="flex justify-between items-start gap-4">
-          <div>
-            <p className="font-semibold">バロンの獲得</p>
-            <p className="text-gray-500 text-sm">
-              ゲームから BaronKill が届けば自動で反映します。届かないときは、獲得した瞬間にボタンを押してください(バロンバフの残り時間とバロンのタイマーに使います)
-            </p>
-          </div>
-          <span
-            className={`shrink-0 text-xs px-2 py-0.5 rounded ${
-              barons?.source === "manual" ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800"
-            }`}
-          >
-            {barons?.source === "manual" ? "手動入力" : "自動"}
-          </span>
-        </div>
-        <div className="flex items-center gap-2 mt-3">
+          {/* バロン */}
+          <span className="font-medium mt-1">バロン</span>
+          {(["blue", "red"] as const).map((side) => (
+            <button key={side} onClick={() => call("add_baron", { side })} disabled={!game} className={`${sideButton[side]} w-28 truncate px-2 mt-1`}>
+              {teamLabel(side)} +1
+            </button>
+          ))}
           <button
-            onClick={() => addBaron("blue")}
-            disabled={!game}
-            className="px-4 py-1.5 rounded bg-blue-500 text-white hover:bg-blue-600 disabled:opacity-50"
+            onClick={() => call("undo_baron")}
+            disabled={barons?.source !== "manual" || !barons.takes.length}
+            className={`${grey} w-20 mt-1`}
           >
-            {teamLabel("blue")} が獲得
-          </button>
-          <button
-            onClick={() => addBaron("red")}
-            disabled={!game}
-            className="px-4 py-1.5 rounded bg-red-500 text-white hover:bg-red-600 disabled:opacity-50"
-          >
-            {teamLabel("red")} が獲得
-          </button>
-          <button onClick={undoBaron} className="px-3 py-1.5 text-sm rounded bg-gray-200 hover:bg-gray-300">
             取り消し
           </button>
+          <span />
+          <span />
+          <History className="col-span-4" items={(barons?.takes ?? []).map((t) => ({ time: t.time, side: t.side }))} teamLabel={teamLabel} />
+
+          {/* グラブ */}
+          <span className="font-medium mt-1">グラブ</span>
+          {(["blue", "red"] as const).map((side) => (
+            <Stepper
+              key={side}
+              side={side}
+              label={teamLabel(side)}
+              value={grubs[side]}
+              disabled={!game}
+              canIncrease={grubs.blue + grubs.red < GRUBS_PER_GAME}
+              onChange={(count) => call("set_grubs", { side, count })}
+            />
+          ))}
+          <span className="mt-1 text-gray-500 text-xs">
+            計 {grubs.blue + grubs.red} / {GRUBS_PER_GAME}
+          </span>
+          <span />
         </div>
-        {barons && barons.takes.length > 0 && (
-          <ol className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm text-gray-700">
-            {barons.takes.map((t, i) => (
-              <li key={i}>
-                {formatTime(t.time)} <span className={t.side === "blue" ? "text-blue-600" : "text-red-600"}>{teamLabel(t.side)}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
+      </section>
 
       {/* アナウンスの読み取り(OCR) */}
-      <div className={card}>
-        <div className="flex justify-between items-start gap-4">
-          <div>
-            <p className="font-semibold">アナウンスの読み取り(OCR)</p>
-            <p className="text-gray-500 text-sm">
-              ゲーム画面中央のアナウンス(「Red team has slain the Hextech Drake!」「レッドチームがへクステックドレイクを倒しました！」など)を読み取り、ドラゴン・バロン・ヘラルド・グラブの獲得を記録します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください
-            </p>
+      <section className={card}>
+        <h2 className={sectionTitle}>アナウンスの読み取り(OCR)</h2>
+        <div className="grid grid-cols-[6rem_1fr] items-center gap-x-2 gap-y-1.5">
+          <Toggle on={ocr?.enabled ?? false} onClick={() => call("set_ocr_enabled", { enabled: !ocr?.enabled })} className="w-24" />
+          <div className="flex items-center gap-3 min-w-0">
+            <label className="flex items-center gap-2 shrink-0">
+              <span className="text-gray-500">ゲームの言語</span>
+              <select
+                value={ocr?.language ?? "english"}
+                onChange={(e) => call("set_ocr_language", { language: e.target.value })}
+                className="h-8 border border-gray-300 rounded px-2 bg-white"
+              >
+                <option value="english">English</option>
+                <option value="japanese">日本語</option>
+              </select>
+            </label>
+            <Line className={`flex-1 min-w-0 text-right ${ocrState.className}`} title={ocr?.error ?? undefined}>
+              {ocrState.label}
+              {ocr?.error && `: ${ocr.error}`}
+            </Line>
           </div>
-          <button
-            onClick={() => setOcrEnabled(!ocr?.enabled)}
-            className={`shrink-0 px-4 py-2 font-semibold rounded transition ${
-              ocr?.enabled ? "bg-green-500 text-white hover:bg-green-600" : "bg-gray-300 text-gray-700 hover:bg-gray-400"
-            }`}
-          >
-            {ocr?.enabled ? "ON" : "OFF"}
-          </button>
-        </div>
-        <div className="flex items-center gap-3 mt-3 text-sm">
-          <label className="flex items-center gap-2">
-            ゲームの言語
-            <select
-              value={ocr?.language ?? "english"}
-              onChange={(e) => setOcrLanguage(e.target.value)}
-              className="border rounded px-2 py-1 bg-white"
-            >
-              <option value="english">English</option>
-              <option value="japanese">日本語</option>
-            </select>
-          </label>
-          <span className={`ml-auto ${OCR_STATE[ocr?.state ?? "off"]?.className ?? "text-gray-600"}`}>
-            {OCR_STATE[ocr?.state ?? "off"]?.label ?? ocr?.state}
-            {ocr?.error && `: ${ocr.error}`}
-          </span>
-        </div>
-        {ocr?.enabled && (
-          <div className="mt-2 text-sm text-gray-700 space-y-1">
-            <p>
-              最後に読んだ文字: <code className="bg-gray-100 rounded px-1">{ocr.last_text ?? "—"}</code>
-            </p>
-            <div className="flex items-center gap-2">
-              <span>
-                最後に記録したもの:{" "}
-                {ocr.last_announcement ? (
-                  <>
-                    <span className={ocr.last_announcement.side === "blue" ? "text-blue-600" : "text-red-600"}>
-                      {teamLabel(ocr.last_announcement.side)}
-                    </span>{" "}
-                    {objectiveLabel(ocr.last_announcement.objective)}
-                  </>
-                ) : (
-                  "—"
-                )}
-              </span>
-              {ocr.last_announcement && (
-                <button onClick={undoAnnouncement} className="px-2 py-0.5 text-xs rounded bg-gray-200 hover:bg-gray-300">
-                  取り消し
-                </button>
+
+          <span className="text-gray-500">読んだ文字</span>
+          <Line title={ocr?.last_text ?? undefined}>
+            <code className="bg-gray-100 rounded px-1">{ocr?.last_text ?? "—"}</code>
+          </Line>
+
+          <span className="text-gray-500">記録したもの</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <Line className="flex-1 min-w-0">
+              {ocr?.last_announcement ? (
+                <>
+                  <span className={sideText[ocr.last_announcement.side]}>{teamLabel(ocr.last_announcement.side)}</span>{" "}
+                  {objectiveLabel(ocr.last_announcement.objective)}
+                </>
+              ) : (
+                "—"
               )}
-            </div>
+            </Line>
+            <button onClick={() => call("undo_announcement")} disabled={!ocr?.last_announcement} className={`${grey} w-20`}>
+              取り消し
+            </button>
           </div>
-        )}
-      </div>
-
-      {/* オーバーレイの背景色 */}
-      <div className={`${card} flex justify-between items-center gap-4`}>
-        <div>
-          <p className="font-semibold">オーバーレイの背景色</p>
-          <p className="text-gray-500 text-sm">パネルの基準の色です。半透明で重ねるので、実際は少し薄く見えます</p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {/* A swatch of the current colour; the (invisible) native picker on top opens on click. */}
-          <label
-            className="relative block w-12 h-9 rounded border border-gray-300 cursor-pointer"
-            style={{ backgroundColor: overlayBackground }}
-          >
-            <input
-              type="color"
-              value={overlayBackground}
-              onChange={(e) => setOverlayBackground(e.target.value)}
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-              aria-label="オーバーレイの背景色"
-            />
-          </label>
-          <code className="text-sm text-gray-600 w-16">{overlayBackground}</code>
-          <button
-            onClick={() => setOverlayBackground(DEFAULT_OVERLAY_BACKGROUND)}
-            disabled={overlayBackground === DEFAULT_OVERLAY_BACKGROUND}
-            className="px-3 py-1 text-sm rounded bg-gray-200 hover:bg-gray-300 disabled:opacity-50"
-          >
-            デフォルトに戻す
-          </button>
-        </div>
-      </div>
+        <p className="mt-2 text-xs text-gray-400">
+          ゲーム画面中央のアナウンスを読み、ドラゴン・バロン・ヘラルド・グラブを記録します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください
+        </p>
+      </section>
 
-      {/* チーム名 */}
-      <form onSubmit={applyTeams} className={`${card} flex items-end gap-2`}>
-        <label className="flex-1 text-sm text-gray-500">
-          Blue
-          <input value={blue} onChange={(e) => setBlue(e.target.value)} className="block w-full border rounded px-2 py-1 text-gray-900" />
-        </label>
-        <label className="flex-1 text-sm text-gray-500">
-          Red
-          <input value={red} onChange={(e) => setRed(e.target.value)} className="block w-full border rounded px-2 py-1 text-gray-900" />
-        </label>
-        <button type="submit" className="px-4 py-1 rounded bg-blue-500 text-white hover:bg-blue-600">反映</button>
-      </form>
-
-      {/* ゲームタイマー */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className={`${card} text-center`}>
-          <p className="text-gray-500 text-sm">Game Time</p>
-          <p className="text-xl font-bold">{formatTime(gameTime)}</p>
-        </div>
-
-        <div className={`${card} text-center`}>
-          <p className="text-gray-500 text-sm">Next Drake Status{game?.next_drake.soul ? ` (${game.next_drake.soul} Soul)` : ""}</p>
-          <p className="text-xl font-bold">{formatTime((game?.next_drake.respawn_time ?? 300) - gameTime)}</p>
-        </div>
-
-        <div className={`${card} text-center`}>
-          <p className="text-gray-500 text-sm">Next Baron Status</p>
-          <p className="text-xl font-bold">
-            {game?.next_baron.name ?? "Grub"} / {formatTime((game?.next_baron.respawn_time ?? 330) - gameTime)}
-          </p>
-        </div>
-      </div>
-
-      {/* イベントログテーブル */}
-      <div className={card}>
-        <h2 className="text-lg font-bold mb-2">Event Log</h2>
-        <div className="max-h-64 overflow-y-auto">
-          <table className="w-full border-collapse border border-gray-300">
-            <thead className="bg-gray-200 text-gray-600 sticky top-0 z-10">
+      {/* イベントログ */}
+      <section className={card}>
+        <h2 className={sectionTitle}>イベントログ</h2>
+        <div className="h-40 overflow-y-auto border border-gray-200 rounded">
+          <table className="w-full">
+            <thead className="bg-gray-100 text-gray-600 sticky top-0">
               <tr>
-                <th className="border border-gray-300 px-4 py-2 text-left">ID</th>
-                <th className="border border-gray-300 px-4 py-2 text-left">イベント名</th>
-                <th className="border border-gray-300 px-4 py-2 text-left">発生時間</th>
+                <th className="px-3 py-1 text-left font-medium w-16">ID</th>
+                <th className="px-3 py-1 text-left font-medium">イベント</th>
+                <th className="px-3 py-1 text-left font-medium w-24">時間</th>
               </tr>
             </thead>
             <tbody>
               {game?.events.map((e, index) => (
-                <tr key={e.eventID} className={index % 2 === 0 ? "bg-gray-50" : "bg-white"}>
-                  <td className="border border-gray-300 px-4 py-2">{e.eventID}</td>
-                  <td className="border border-gray-300 px-4 py-2">{e.eventName}</td>
-                  <td className="border border-gray-300 px-4 py-2">{formatTime(e.eventTime)}</td>
+                <tr key={e.eventID} className={index % 2 === 0 ? "bg-white" : "bg-gray-50"}>
+                  <td className="px-3 py-0.5 tabular-nums">{e.eventID}</td>
+                  <td className="px-3 py-0.5">{e.eventName}</td>
+                  <td className="px-3 py-0.5 tabular-nums">{formatTime(e.eventTime)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
+
+      {/* アイコン一覧 */}
+      <section className={card}>
+        <div className="flex items-baseline justify-between">
+          <h2 className={sectionTitle}>アイコン一覧</h2>
+          <span className="text-xs text-gray-400">オーバーレイの背景色で、大きいサイズと実際のサイズを並べています</span>
+        </div>
+        <div className="grid grid-cols-8 gap-2">
+          {ICONS.map(({ label, icon }, i) => (
+            // The drakes start their own row.
+            <figure key={label} className={`m-0 flex flex-col items-center gap-1 ${i === FIRST_DRAKE ? "col-start-1" : ""}`}>
+              <div
+                className="w-full h-16 rounded flex items-center justify-center gap-3"
+                style={{ backgroundColor: overlayBackground, color: ICON_GOLD }}
+              >
+                {icon("w-9 h-9")}
+                {icon("w-5 h-5")}
+              </div>
+              <figcaption className="text-xs text-gray-600">{label}</figcaption>
+            </figure>
+          ))}
+        </div>
+      </section>
     </div>
   );
 };
+
+// The overlay's gold (--arcane-gold in css/overlay.css), for the icons drawn in the text colour.
+const ICON_GOLD = "#d9bd82";
+
+/** Every icon in overlay/icons.tsx, for checking how they look: objectives and stats, then the drakes. */
+const ICONS: { label: string; icon: (className: string) => React.ReactNode }[] = [
+  { label: "タワー", icon: (c) => <TowerIcon className={c} /> },
+  { label: "インヒビター", icon: (c) => <InhibitorIcon className={c} /> },
+  { label: "ゴールド", icon: (c) => <GoldIcon className={c} /> },
+  { label: "キル", icon: (c) => <KillsIcon className={c} /> },
+  { label: "ヴォイドグラブ", icon: (c) => <GrubIcon className={c} /> },
+  { label: "リフトヘラルド", icon: (c) => <HeraldIcon className={c} /> },
+  { label: "バロン", icon: (c) => <BaronIcon className={c} /> },
+  { label: "属性不明", icon: (c) => <ElementIcon className={c} /> },
+  ...(
+    [
+      ["Infernal", "インファーナル"],
+      ["Ocean", "オーシャン"],
+      ["Mountain", "マウンテン"],
+      ["Cloud", "クラウド"],
+      ["Hextech", "ヘクステック"],
+      ["Chemtech", "ケミテック"],
+      ["Elder", "エルダー"],
+    ] as const
+  ).map(([element, label]) => ({ label, icon: (c: string) => <ElementIcon element={element} className={c} /> })),
+];
+const FIRST_DRAKE = ICONS.findIndex(({ label }) => label === "属性不明");
+
+/** The takes so far on one fixed-height line, newest last; scrolls sideways when long. */
+const History: React.FC<{
+  items: { time: number; side: Side; text?: string }[];
+  teamLabel: (side: Side) => string;
+  className?: string;
+}> = ({ items, teamLabel, className = "" }) => (
+  <div className={`h-5 leading-5 overflow-x-auto overflow-y-hidden whitespace-nowrap text-xs text-gray-600 ${className}`}>
+    {items.length === 0
+      ? "—"
+      : items.map((t, i) => (
+          <span key={i} className="mr-3">
+            <span className="tabular-nums">{formatTime(t.time)}</span> <span className={sideText[t.side]}>{teamLabel(t.side)}</span>
+            {t.text && ` ${t.text}`}
+          </span>
+        ))}
+  </div>
+);
+
+/** − n + for one team's count. */
+const Stepper: React.FC<{
+  side: Side;
+  label: string;
+  value: number;
+  disabled: boolean;
+  canIncrease: boolean;
+  onChange: (value: number) => void;
+}> = ({ side, label, value, disabled, canIncrease, onChange }) => (
+  <div className="w-28 h-8 mt-1 flex items-center rounded border border-gray-300 bg-white overflow-hidden">
+    <button onClick={() => onChange(value - 1)} disabled={disabled || value <= 0} className={`${grey} w-7 h-full px-0 rounded-none`} aria-label={`${label} を 1 減らす`}>
+      −
+    </button>
+    <span className={`flex-1 min-w-0 text-center truncate ${sideText[side]}`} title={label}>
+      <span className="tabular-nums font-semibold">{value}</span>
+      <span className="ml-1 text-xs">{label}</span>
+    </span>
+    <button
+      onClick={() => onChange(value + 1)}
+      disabled={disabled || !canIncrease}
+      className={`${grey} w-7 h-full px-0 rounded-none`}
+      aria-label={`${label} を 1 増やす`}
+    >
+      +
+    </button>
+  </div>
+);
 
 export default GameStatus;

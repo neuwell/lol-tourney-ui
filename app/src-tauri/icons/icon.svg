@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- LOL TOURNEY UI app icon (source for `yarn tauri icon`): a geometric "L"
+       split along its corner into the blue and red team colours, with the
+       score bar's gold diamond, on the overlay's dark base. Kept apart from
+       League of Legends' own icon on purpose: no gold letter, no ring, no
+       serifs, a rounded square instead of a circle. -->
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="#1c1d22"/>
+  <g transform="translate(-18 0)">
+    <!-- vertical stroke (blue) -->
+    <path d="M300 248 A48 48 0 0 1 348 200 H404 A48 48 0 0 1 452 248 V660 L300 812 Z" fill="#4f97f0"/>
+    <!-- foot (red) -->
+    <path d="M300 812 L452 660 H712 A48 48 0 0 1 760 708 V764 A48 48 0 0 1 712 812 Z" fill="#ec5068"/>
+    <!-- the seam between the two -->
+    <path d="M290 822 L462 650" stroke="#1c1d22" stroke-width="20"/>
+    <!-- gold diamond -->
+    <path d="M640 364 L696 420 L640 476 L584 420 Z" fill="#d9bd82"/>
+  </g>
+</svg>

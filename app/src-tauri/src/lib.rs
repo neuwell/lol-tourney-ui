@@ -67,6 +67,11 @@ fn undo_dragon(tracker: State<'_, Arc<Tracker>>) {
 }
 
 #[tauri::command]
+fn set_grubs(tracker: State<'_, Arc<Tracker>>, side: usecase::side::TeamSide, count: u32) {
+    tracker.set_grubs(side, count);
+}
+
+#[tauri::command]
 fn set_teams(tracker: State<'_, Arc<Tracker>>, teams: Teams) {
     tracker.set_teams(teams);
 }
@@ -197,6 +202,7 @@ pub fn run() {
             set_ocr_enabled,
             set_ocr_language,
             undo_announcement,
+            set_grubs,
             set_teams,
             viewer_info
         ])

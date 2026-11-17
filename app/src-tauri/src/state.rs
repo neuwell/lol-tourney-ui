@@ -17,7 +17,7 @@ use crate::ocr::{Announcement, Language, Objective, OcrStatus};
 use crate::repository::{game_events::GameEvent, LiveClient};
 use crate::usecase::barons::{self, BaronTake};
 use crate::usecase::buffs;
-use crate::usecase::camps::{self, CampTake};
+use crate::usecase::camps::{self, CampTake, GrubCounts};
 use crate::usecase::dragons::{self, ManualDragon};
 use crate::usecase::side::TeamSide;
 use crate::usecase::{baron, base, drake, roster, scoreboard};
@@ -91,8 +91,11 @@ pub struct Tracker {
     manual_dragons: std::sync::Mutex<Vec<ManualDragon>>,
     /// Baron takes entered in the Control Panel (used when no BaronKill events arrive).
     manual_barons: std::sync::Mutex<Vec<BaronTake>>,
-    /// Voidgrub and Rift Herald takes read from the announcement banner.
-    grubs: std::sync::Mutex<Vec<CampTake>>,
+    /// Voidgrubs per team: from the announcement banner, or set in the Control Panel.
+    grubs: std::sync::Mutex<GrubCounts>,
+    /// The counts before the last voidgrub banner, to undo it.
+    grubs_before_banner: std::sync::Mutex<GrubCounts>,
+    /// Rift Herald takes read from the announcement banner.
     heralds: std::sync::Mutex<Vec<CampTake>>,
     /// The last announcement recorded from the banner, so it can be undone.
     last_recorded: std::sync::Mutex<Option<(Objective, f64)>>,
@@ -108,6 +111,7 @@ impl Tracker {
             manual_dragons: Default::default(),
             manual_barons: Default::default(),
             grubs: Default::default(),
+            grubs_before_banner: Default::default(),
             heralds: Default::default(),
             last_recorded: Default::default(),
             tx: watch::Sender::new(ViewState {
@@ -231,7 +235,11 @@ impl Tracker {
                 .lock()
                 .unwrap()
                 .push(BaronTake { side, time }),
-            Objective::Voidgrubs => self.grubs.lock().unwrap().push(CampTake { side, time }),
+            Objective::Voidgrubs => {
+                let mut grubs = self.grubs.lock().unwrap();
+                *self.grubs_before_banner.lock().unwrap() = *grubs;
+                *grubs = grubs.after_banner(side);
+            }
             Objective::RiftHerald => self.heralds.lock().unwrap().push(CampTake { side, time }),
         }
         *self.last_recorded.lock().unwrap() = Some((announcement.objective.clone(), time));
@@ -259,18 +267,32 @@ impl Tracker {
                     list.remove(i);
                 }
             }
-            Objective::Voidgrubs | Objective::RiftHerald => {
-                let mut list = if matches!(objective, Objective::Voidgrubs) {
-                    self.grubs.lock().unwrap()
-                } else {
-                    self.heralds.lock().unwrap()
-                };
+            Objective::Voidgrubs => {
+                *self.grubs.lock().unwrap() = *self.grubs_before_banner.lock().unwrap();
+            }
+            Objective::RiftHerald => {
+                let mut list = self.heralds.lock().unwrap();
                 if let Some(i) = remove_at(list.iter().map(|c| c.time).collect()) {
                     list.remove(i);
                 }
             }
         }
         self.tx.send_modify(|s| s.ocr.last_announcement = None);
+    }
+
+    /// Set a team's voidgrubs by hand (both teams add up to at most 3).
+    pub fn set_grubs(&self, side: TeamSide, count: u32) {
+        let mut grubs = self.grubs.lock().unwrap();
+        *grubs = grubs.with(side, count);
+        let counts = *grubs;
+        drop(grubs);
+        // Show it right away rather than at the next poll.
+        self.tx.send_modify(|s| {
+            if let Some(game) = s.game.as_mut() {
+                game.scoreboard.blue.grubs = Some(counts.blue);
+                game.scoreboard.red.grubs = Some(counts.red);
+            }
+        });
     }
 
     /// Remove the most recent manual entry (for a mis-click).
@@ -362,7 +384,8 @@ impl Tracker {
         if previous_time.is_some_and(|t| stats.game_time + NEW_GAME_REWIND_SECS < t) {
             self.manual_dragons.lock().unwrap().clear();
             self.manual_barons.lock().unwrap().clear();
-            self.grubs.lock().unwrap().clear();
+            *self.grubs.lock().unwrap() = GrubCounts::default();
+            *self.grubs_before_banner.lock().unwrap() = GrubCounts::default();
             self.heralds.lock().unwrap().clear();
             *self.last_recorded.lock().unwrap() = None;
         }
@@ -379,10 +402,9 @@ impl Tracker {
         let buffs = buffs::compute(&barons, &dragons, stats.game_time);
 
         let mut scoreboard = scoreboard::compute(&players, &events.game_events, &dragons);
-        if let Some((blue, red)) = camps::grubs(&self.grubs.lock().unwrap()) {
-            scoreboard.blue.grubs = Some(blue);
-            scoreboard.red.grubs = Some(red);
-        }
+        let grubs = *self.grubs.lock().unwrap();
+        scoreboard.blue.grubs = Some(grubs.blue);
+        scoreboard.red.grubs = Some(grubs.red);
         if let Some((blue, red)) = camps::heralds(&self.heralds.lock().unwrap()) {
             scoreboard.blue.heralds = Some(blue);
             scoreboard.red.heralds = Some(red);
@@ -395,7 +417,7 @@ impl Tracker {
                 stats.game_time,
                 &barons,
                 baron::TopSideTaken {
-                    grubs: !self.grubs.lock().unwrap().is_empty(),
+                    grubs: grubs.total() > 0,
                     herald: !self.heralds.lock().unwrap().is_empty(),
                 },
             ),

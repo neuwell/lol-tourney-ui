@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "lol-tourney-ui-desktop",
+  "productName": "LOL TOURNEY UI",
   "version": "0.7.0",
-  "identifier": "com.lol-tourney-ui-desktop.app",
+  "identifier": "com.neuwell.loltourneyui",
   "build": {
     "beforeDevCommand": "yarn dev",
     "devUrl": "http://localhost:1420",
@@ -13,9 +13,12 @@
     "windows": [
       {
         "label": "main",
-        "title": "LoL-tourney-UI: Control Panel",
-        "width": 800,
-        "height": 600
+        "title": "LOL TOURNEY UI",
+        "width": 820,
+        "height": 880,
+        "minWidth": 720,
+        "minHeight": 480,
+        "center": true
       }
     ],
     "security": {
@@ -31,6 +34,30 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "publisher": "neuwell",
+    "copyright": "© 2026 neuwell",
+    "category": "Utility",
+    "shortDescription": "League of Legends 大会配信用オーバーレイ",
+    "longDescription": "League of Legends の観戦画面に重ねる大会配信用オーバーレイ(OBS のブラウザソース)と、その操作用の Control Panel。",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "Japanese",
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico"
+      },
+      "wix": {
+        "language": [
+          "ja-JP"
+        ]
+      }
+    }
   }
 }
