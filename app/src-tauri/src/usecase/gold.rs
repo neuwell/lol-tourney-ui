@@ -1,14 +1,17 @@
 //! Each player's total gold and shutdown gold, as read from the spectator
 //! scoreboard (see `ocr::scoreboard`). The game client API has neither.
 //!
-//! A read is only trusted once it holds still: a value is taken when two reads
-//! in a row agree, a total never goes down, and it can't jump further than a
-//! player could earn in the time. OCR of an unchanged screen repeats its
-//! mistakes, so a value that keeps being read for several ticks is taken even
-//! when it breaks those rules (it corrects an earlier misread).
+//! What can be read is used straight away: a total that goes up by an amount
+//! the player could have earned is taken from a single read, and a row that
+//! couldn't be read keeps its last value. Only a total that goes down, or
+//! leaps further than could be earned, waits until it is read the same three
+//! times in a row (OCR of an unchanged screen repeats its mistakes, so that
+//! corrects an earlier misread). The shutdown gold shows only while a player
+//! has a bounty, so a band with nothing readable in it means none.
 //!
-//! Rows are matched to players by their CS (also in the game client API), not
-//! by the order of the rows. K/D/A isn't read: the API has it.
+//! Rows are taken in lane order, as the scoreboard lists them; a row's CS
+//! (also in the game client API) moves it to another player only when it
+//! clearly belongs to them. K/D/A isn't read: the API has it.
 
 use std::collections::HashMap;
 
@@ -48,48 +51,52 @@ fn fits(cs: u32, p: &Player) -> bool {
 }
 
 /// The player each row belongs to (`team` in lane order, as the rows are).
-/// A row's CS picks the player; when it couldn't be read, or several players
-/// are that close, the row's place in the order decides. A player claimed by
-/// two rows is given to neither.
+/// The row's place in the order decides, unless its CS clearly belongs to
+/// one other player (the rows were shuffled); a CS that fits no one, or
+/// several, changes nothing. Should two rows end up with the same player,
+/// both go back to their place in the order.
 fn match_rows<'a>(rows: &[RowReading], team: &[&'a Player]) -> Vec<Option<&'a Player>> {
+    let by_order = |i: usize| team.get(i).copied();
     let mut matched: Vec<Option<&Player>> = rows
         .iter()
         .enumerate()
         .map(|(i, row)| {
-            let by_order = team.get(i).copied();
             let Some(cs) = row.cs else {
-                return by_order;
+                return by_order(i);
             };
-            let fitting: Vec<&Player> = team.iter().copied().filter(|p| fits(cs, p)).collect();
-            match fitting.as_slice() {
+            if by_order(i).is_some_and(|p| fits(cs, p)) {
+                return by_order(i);
+            }
+            match team
+                .iter()
+                .copied()
+                .filter(|p| fits(cs, p))
+                .collect::<Vec<_>>()
+                .as_slice()
+            {
                 [only] => Some(*only),
-                [] => None,
-                _ => by_order.filter(|p| fitting.iter().any(|f| std::ptr::eq(*f, *p))),
+                _ => by_order(i),
             }
         })
         .collect();
+    let same = |a: Option<&Player>, b: Option<&Player>| matches!((a, b), (Some(a), Some(b)) if std::ptr::eq(a, b));
     for i in 0..matched.len() {
-        let Some(p) = matched[i] else { continue };
-        let claimed = matched
-            .iter()
-            .filter(|m| m.is_some_and(|q| std::ptr::eq(p, q)))
-            .count();
-        if claimed > 1 {
-            for m in matched
-                .iter_mut()
-                .filter(|m| m.is_some_and(|q| std::ptr::eq(p, q)))
-            {
-                *m = None;
+        if matched.iter().filter(|m| same(**m, matched[i])).count() > 1 {
+            let taken = matched[i];
+            for (j, m) in matched.iter_mut().enumerate() {
+                if same(*m, taken) {
+                    *m = by_order(j);
+                }
             }
         }
     }
     matched
 }
 
-/// Two agreeing reads in a row make a value.
-const AGREEING_READS: u32 = 2;
-/// A value that breaks the rules is taken after this many reads in a row.
-const STUBBORN_READS: u32 = 5;
+/// A total that breaks the rules (lower than the last, or more than could be
+/// earned since) is taken once read the same this many times in a row: OCR
+/// of an unchanged screen repeats its mistakes, so it corrects an earlier misread.
+const STUBBORN_READS: u32 = 3;
 
 /// The most gold a player could plausibly gain in `secs` seconds (kills,
 /// bounties and objectives included).
@@ -97,7 +104,7 @@ fn max_gain(secs: f64) -> u32 {
     (3000.0 + 200.0 * secs.max(0.0)) as u32
 }
 
-/// A value that has to be read the same a few times in a row before it counts.
+/// How many times in a row the same value has been read.
 #[derive(Debug, Clone, Default)]
 struct Streak<T> {
     value: Option<T>,
@@ -124,34 +131,34 @@ struct Entry {
     total: Option<u32>,
     /// Game time the total was last taken.
     total_at: f64,
-    total_reads: Streak<u32>,
+    /// Reads that broke the rules, until one is taken.
+    doubtful: Streak<u32>,
     /// `None` until the band has been read: then whether there's a bounty.
     shutdown: Option<Option<u32>>,
-    shutdown_reads: Streak<Option<u32>>,
 }
 
 impl Entry {
+    /// A plausible total (the first, or a gain the player could have made)
+    /// is taken at once; anything else waits until it keeps being read.
     fn read_total(&mut self, total: u32, now: f64) {
-        let count = self.total_reads.push(total);
         let plausible = match self.total {
             None => true,
-            Some(current) => total >= current && total - current <= max_gain(now - self.total_at),
+            Some(last) => total >= last && total - last <= max_gain(now - self.total_at),
         };
-        if (plausible && count >= AGREEING_READS) || count >= STUBBORN_READS {
+        if plausible || self.doubtful.push(total) >= STUBBORN_READS {
             self.total = Some(total);
             self.total_at = now;
+            self.doubtful = Streak::default();
         }
     }
 
+    /// The bounty shows only while a player has one: an empty band, or one
+    /// that can't be read, means none.
     fn read_shutdown(&mut self, shutdown: Shutdown) {
-        let value = match shutdown {
-            Shutdown::None => None,
+        self.shutdown = Some(match shutdown {
             Shutdown::Bounty(gold) => Some(gold),
-            Shutdown::Unreadable => return,
-        };
-        if self.shutdown_reads.push(value) >= AGREEING_READS {
-            self.shutdown = Some(value);
-        }
+            Shutdown::None | Shutdown::Unreadable => None,
+        });
     }
 }
 
@@ -272,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn unreadable_rows_fall_back_to_order_and_strangers_are_left_out() {
+    fn rows_without_a_clear_cs_go_by_their_place() {
         let ps = players();
         let team = super::super::roster::lane_order(&ps, "ORDER");
         let blank = RowReading {
@@ -280,31 +287,42 @@ mod tests {
             total: Some(500),
             shutdown: Shutdown::None,
         };
+        // A CS that fits no one (a misread) no longer loses the row.
         let stranger = row(999, 1, Shutdown::None);
         let matched: Vec<_> = match_rows(&[blank, stranger], &team)
             .iter()
             .map(|p| p.map(|p| p.champion_name.as_str()))
             .collect();
-        assert_eq!(matched, [Some("Ornn"), None]);
+        assert_eq!(matched, [Some("Ornn"), Some("Vi")]);
+        // Two rows pointing at one player both go back to their place.
+        let both_ornn = [row(259, 1, Shutdown::None), row(258, 1, Shutdown::None)];
+        let matched: Vec<_> = match_rows(&both_ornn, &team)
+            .iter()
+            .map(|p| p.map(|p| p.champion_name.as_str()))
+            .collect();
+        assert_eq!(matched, [Some("Ornn"), Some("Vi")]);
     }
 
     #[test]
-    fn a_total_counts_after_two_agreeing_reads() {
+    fn a_plausible_total_counts_from_one_read() {
         let ps = players();
         let mut book = GoldBook::default();
         let read = |book: &mut GoldBook, total, now| {
-            book.record(&blue_only(vec![row(259, total, Shutdown::None)]), &ps, now)
+            book.record(&blue_only(vec![row(259, total, Shutdown::None)]), &ps, now);
+            book.total(&ps[0])
         };
-        read(&mut book, 16242, 100.0);
-        assert_eq!(book.total(&ps[0]), None);
-        read(&mut book, 16242, 101.0);
-        assert_eq!(book.total(&ps[0]), Some(16242));
-        // A one-off misread doesn't stick.
-        read(&mut book, 18242, 102.0);
-        read(&mut book, 16250, 103.0);
-        assert_eq!(book.total(&ps[0]), Some(16242));
-        read(&mut book, 16250, 104.0);
+        assert_eq!(read(&mut book, 16242, 100.0), Some(16242));
+        assert_eq!(read(&mut book, 16250, 101.0), Some(16250));
+        // A row that can't be read keeps the last value.
+        let unread = RowReading {
+            cs: Some(259),
+            total: None,
+            shutdown: Shutdown::None,
+        };
+        book.record(&blue_only(vec![unread]), &ps, 102.0);
         assert_eq!(book.total(&ps[0]), Some(16250));
+        // A kill and a bounty in a few seconds: still plausible.
+        assert_eq!(read(&mut book, 17400, 104.0), Some(17400));
     }
 
     #[test]
@@ -315,33 +333,32 @@ mod tests {
             book.record(&blue_only(vec![row(259, total, Shutdown::None)]), &ps, now);
             book.total(&ps[0])
         };
-        read(16242, 100.0);
-        assert_eq!(read(16242, 101.0), Some(16242));
-        // Lower: ignored at first...
+        assert_eq!(read(16242, 100.0), Some(16242));
+        // Lower: held back twice, taken the third time (an earlier misread corrected).
+        assert_eq!(read(15242, 101.0), Some(16242));
         assert_eq!(read(15242, 102.0), Some(16242));
-        assert_eq!(read(15242, 103.0), Some(16242));
-        // ...but taken when it keeps coming (an earlier misread being corrected).
-        read(15242, 104.0);
-        read(15242, 105.0);
-        assert_eq!(read(15242, 106.0), Some(15242));
-        // A leap no one could earn in two seconds is held back the same way.
-        assert_eq!(read(45242, 107.0), Some(15242));
-        assert_eq!(read(45242, 108.0), Some(15242));
+        assert_eq!(read(15242, 103.0), Some(15242));
+        // A leap no one could earn in a second is held back the same way.
+        assert_eq!(read(45242, 104.0), Some(15242));
+        assert_eq!(read(45242, 105.0), Some(15242));
+        // A plausible read in between starts the count again.
+        assert_eq!(read(15300, 106.0), Some(15300));
+        assert_eq!(read(45242, 107.0), Some(15300));
     }
 
     #[test]
-    fn shutdown_appears_and_clears_after_two_reads() {
+    fn shutdown_shows_when_read_and_none_otherwise() {
         let ps = players();
         let mut book = GoldBook::default();
         let mut read = |shutdown| {
             book.record(&blue_only(vec![row(259, 16242, shutdown)]), &ps, 100.0);
             book.shutdown(&ps[0])
         };
-        assert_eq!(read(Shutdown::Bounty(200)), None);
         assert_eq!(read(Shutdown::Bounty(200)), Some(Some(200)));
-        // Garbage in the band changes nothing.
-        assert_eq!(read(Shutdown::Unreadable), Some(Some(200)));
-        assert_eq!(read(Shutdown::None), Some(Some(200)));
+        assert_eq!(read(Shutdown::Bounty(450)), Some(Some(450)));
+        // Nothing there, or nothing readable: no bounty.
+        assert_eq!(read(Shutdown::Unreadable), Some(None));
+        assert_eq!(read(Shutdown::Bounty(300)), Some(Some(300)));
         assert_eq!(read(Shutdown::None), Some(None));
     }
 
