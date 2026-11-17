@@ -149,6 +149,9 @@ fn sample(ink: &[u8], width: usize, height: usize, x: f64, y: f64) -> u8 {
 }
 
 /// Many fields stacked one per slot on white paper, dark text, enlarged.
+/// A field can be laid out more than once side by side in its slot: Windows
+/// OCR finds text a line at a time and tends to miss a line that is a single
+/// small character (a CS of 0-9), but reads "5   5" as two words.
 pub struct Sheet {
     pub frame: Frame,
     /// Height of each slot; slot `i` spans `i * slot_height .. (i + 1) * slot_height`.
@@ -157,27 +160,37 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    /// Builds a sheet from `rects` of `frame`, in order.
-    pub fn new(frame: &Frame, rects: &[Rect]) -> Self {
-        let max_w = rects.iter().map(|r| r.width).max().unwrap_or(0);
-        let max_h = rects.iter().map(|r| r.height).max().unwrap_or(0);
-        let width = max_w * SCALE + 2 * PAD;
+    /// Builds a sheet from `fields` of `frame`, in order: each a rectangle
+    /// and how many times to lay it out side by side (1 for most fields).
+    pub fn new(frame: &Frame, fields: &[(Rect, usize)]) -> Self {
+        // Between copies: as wide as the field is tall, so they read as separate words.
+        let gap = |rect: &Rect| rect.height * SCALE;
+        let row_width = |(rect, copies): &(Rect, usize)| {
+            let copies = (*copies).max(1);
+            copies * rect.width * SCALE + (copies - 1) * gap(rect)
+        };
+        let max_w = fields.iter().map(row_width).max().unwrap_or(0);
+        let max_h = fields.iter().map(|(r, _)| r.height).max().unwrap_or(0);
+        let width = max_w + 2 * PAD;
         let slot_height = max_h * SCALE + 2 * PAD;
-        let height = slot_height * rects.len();
+        let height = slot_height * fields.len();
         let mut bgra = vec![255u8; width * height * 4];
-        for (slot, rect) in rects.iter().enumerate() {
+        for (slot, (rect, copies)) in fields.iter().enumerate() {
             if rect.width == 0 || rect.height == 0 {
                 continue;
             }
             let ink = ink(frame, *rect);
-            for y in 0..rect.height * SCALE {
-                for x in 0..rect.width * SCALE {
-                    let source_x = (x as f64 + 0.5) / SCALE as f64 - 0.5;
-                    let source_y = (y as f64 + 0.5) / SCALE as f64 - 0.5;
-                    let paper = 255 - sample(&ink, rect.width, rect.height, source_x, source_y);
-                    let (px, py) = (PAD + x, slot * slot_height + PAD + y);
-                    let i = (py * width + px) * 4;
-                    bgra[i..i + 3].fill(paper);
+            for copy in 0..(*copies).max(1) {
+                let left = PAD + copy * (rect.width * SCALE + gap(rect));
+                for y in 0..rect.height * SCALE {
+                    for x in 0..rect.width * SCALE {
+                        let source_x = (x as f64 + 0.5) / SCALE as f64 - 0.5;
+                        let source_y = (y as f64 + 0.5) / SCALE as f64 - 0.5;
+                        let paper = 255 - sample(&ink, rect.width, rect.height, source_x, source_y);
+                        let (px, py) = (left + x, slot * slot_height + PAD + y);
+                        let i = (py * width + px) * 4;
+                        bgra[i..i + 3].fill(paper);
+                    }
                 }
             }
         }
@@ -188,7 +201,7 @@ impl Sheet {
                 bgra,
             },
             slot_height,
-            slots: rects.len(),
+            slots: fields.len(),
         }
     }
 
@@ -301,7 +314,7 @@ mod tests {
                 height: 10,
             },
         ];
-        let sheet = Sheet::new(&frame, &rects);
+        let sheet = Sheet::new(&frame, &rects.map(|r| (r, 1)));
         assert_eq!(sheet.slot_height, 10 * SCALE + 2 * PAD);
         assert_eq!(sheet.frame.height, sheet.slot_height * 2);
         let pixel = |x: usize, y: usize| sheet.frame.bgra[(y * sheet.frame.width + x) * 4];
@@ -316,6 +329,26 @@ mod tests {
     }
 
     #[test]
+    fn a_field_can_be_laid_out_twice_with_a_gap() {
+        let frame = frame_with_text(40, 20, 5, 5);
+        let rect = Rect {
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+        };
+        let sheet = Sheet::new(&frame, &[(rect, 2)]);
+        let gap = 10 * SCALE;
+        assert_eq!(sheet.frame.width, 2 * 10 * SCALE + gap + 2 * PAD);
+        let pixel = |x: usize, y: usize| sheet.frame.bgra[(y * sheet.frame.width + x) * 4];
+        let at = PAD + 5 * SCALE + 1;
+        // The bright block, once in each copy; white in the gap between.
+        assert_eq!(pixel(at, at), 0);
+        assert_eq!(pixel(at + 10 * SCALE + gap, at), 0);
+        assert_eq!(pixel(PAD + 10 * SCALE + gap / 2, at), 255);
+    }
+
+    #[test]
     fn lines_go_to_the_slot_they_sit_in() {
         let frame = frame_with_text(40, 20, 5, 5);
         let rect = Rect {
@@ -324,7 +357,7 @@ mod tests {
             width: 10,
             height: 10,
         };
-        let sheet = Sheet::new(&frame, &[rect, rect, rect]);
+        let sheet = Sheet::new(&frame, &[(rect, 1), (rect, 1), (rect, 1)]);
         let h = sheet.slot_height as f64;
         assert_eq!(sheet.slot_of(10.0, 30.0), Some(0));
         assert_eq!(sheet.slot_of(h + 10.0, h + 30.0), Some(1));
