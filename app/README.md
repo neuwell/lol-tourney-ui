@@ -135,8 +135,9 @@ MOCK_DRAFT_STEP=4 yarn mock                # 1 手 4 秒で再生
 curl localhost:3999/mock/draft/reset       # バンピックを最初からやり直す
 curl "localhost:3999/mock/draft/step?n=12" # 13 手目（0 始まり。20 でファイナライズ）に移動
 
-# アプリをモックの LCU につなぐ。DEV_AUTO_TRACK=1 で起動時から「データ取得」を ON にする
-DEV_LCU_URL=http://localhost:3999/lcu DEV_LOL_API_URL=http://localhost:3999/liveclientdata DEV_AUTO_TRACK=1 yarn tauri dev
+# DEV_LOL_API_URL をモックに向けると、バンピック（LCU）も同じモックの /lcu を使う
+# （別の場所にしたいときだけ DEV_LCU_URL を指定）。DEV_AUTO_TRACK=1 で起動時から「データ取得」を ON にする
+DEV_LOL_API_URL=http://localhost:3999/liveclientdata DEV_AUTO_TRACK=1 yarn tauri dev
 ```
 
 バンピック画面は `http://localhost:1420/draft.html` で開けます。

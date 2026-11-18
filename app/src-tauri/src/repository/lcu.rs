@@ -6,7 +6,8 @@
 //! listens and its password change on every client start; they are read from
 //! the client's `lockfile`, or from the `LeagueClientUx` command line.
 //!
-//! `DEV_LCU_URL` (e.g. `http://localhost:3999/lcu`, the mock) skips all of that.
+//! `DEV_LCU_URL` (e.g. `http://localhost:3999/lcu`, the mock) skips all of that;
+//! so does `DEV_LOL_API_URL` pointing at the mock, whose `/lcu` is then used.
 
 use std::{env, path::PathBuf, sync::Mutex, time::Duration};
 
@@ -108,10 +109,25 @@ fn client_command_line() -> Option<String> {
         .map(str::to_string)
 }
 
+/// The mock's LCU: `DEV_LCU_URL`, or else next to the game client mock
+/// (`DEV_LOL_API_URL=http://localhost:3999/liveclientdata` -> `http://localhost:3999/lcu`),
+/// so pointing the app at the mock takes one variable.
+fn dev_url(lcu_url: Option<String>, live_client_url: Option<String>) -> Option<String> {
+    let url = lcu_url.or_else(|| {
+        let live = live_client_url?;
+        let origin = live.trim_end_matches('/').strip_suffix("/liveclientdata")?;
+        Some(format!("{origin}/lcu"))
+    })?;
+    Some(url.trim_end_matches('/').to_string())
+}
+
 fn discover() -> Option<Credentials> {
-    if let Ok(url) = env::var("DEV_LCU_URL") {
+    if let Some(base_url) = dev_url(
+        env::var("DEV_LCU_URL").ok(),
+        env::var("DEV_LOL_API_URL").ok(),
+    ) {
         return Some(Credentials {
-            base_url: url.trim_end_matches('/').to_string(),
+            base_url,
             password: None,
         });
     }
@@ -315,6 +331,25 @@ mod tests {
             Some("tok")
         );
         assert!(parse_command_line("LeagueClientUx --locale=ja_JP").is_none());
+    }
+
+    #[test]
+    fn dev_url_defaults_to_next_to_the_game_client_mock() {
+        let s = |v: &str| Some(v.to_string());
+        assert_eq!(
+            dev_url(None, s("http://localhost:4999/liveclientdata/")),
+            s("http://localhost:4999/lcu")
+        );
+        assert_eq!(
+            dev_url(
+                s("http://other:1/lcu/"),
+                s("http://localhost:4999/liveclientdata")
+            ),
+            s("http://other:1/lcu")
+        );
+        // Some other game client URL (a real one, or not the mock's shape): no guess.
+        assert_eq!(dev_url(None, s("https://127.0.0.1:2999/x")), None);
+        assert_eq!(dev_url(None, None), None);
     }
 
     #[test]
