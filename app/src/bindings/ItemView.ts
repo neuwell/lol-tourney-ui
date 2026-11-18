@@ -3,6 +3,10 @@ import type { Cooldown } from "./Cooldown";
 
 export type ItemView = { id: number, count: number, 
 /**
+ * Used up when used (potions, Control Wards): the overlay shows how many.
+ */
+consumable: boolean, 
+/**
  * Active item cooldown; `null` when ready or unknown (the game client
  * doesn't expose cooldowns).
  */

@@ -61,7 +61,8 @@
   - Support: クエスト達成後、コントロールワードを最大 2 個まで Role Quest スロットに入れられる
   - Mid の報酬はブーツの無料アップグレード（Tier 2 → 3）で、専用スロットではない
 - Role Quest スロットが API で何番の `slot` になるかは公開されていない。**7 番と仮定している**（`QUEST_SLOT`）。実際の試合を `yarn mock:record` で記録して確認すること
-- 重ねて持てるアイテム（コントロールワードなど）は `count` に個数が入る
+- 重ねて持てるアイテム（コントロールワードなど）は `count` に個数が入る。消耗品かどうかは `consumable`（ポーション、コントロールワードは true）
+- **トリンケットの残り回数（チャージ）は API にない**。ステルスワードの `count` は、回数に関係なく常に 1（2026-11 のリプレイ、40 分時点で 4 人とも 1）。オーバーレイは消耗品だけ個数を出し（1 個でも出す）、トリンケットには数字を出さない
 - **アイテムの `price` は総額ではない**。素材から完成させる最後の合成費で、Data Dragon の `gold.base` と同じ（例: ブラッククリーバー 225、総額は 3000）。ITEM GOLD は、オーバーレイが Data Dragon の `item.json` の `gold.total` から計算する（`useItemCosts` / `itemGold`）。読み込むまでは「—」
 - **クールダウンは API にない**。サモナースペル（`summonerSpells`）は名前と説明だけ、アイテムにもクールダウンの項目はない。スキル（`activeplayerabilities`）は操作者本人の分だけで、これもクールダウンは入らない。アプリ側には `cooldown: { remaining, total }` の入れ物だけ用意してあり（`Cooldown`）、今はモックのテストデータだけが値を入れる
 - **ゴールド（所持・累計）とシャットダウンゴールド（賞金首）も API にない**。`playerlist` にも `eventdata` にも項目がない。観戦画面下部のスコアボードから OCR で読む（下の「スコアボードの読み取り」）。アプリ側は `Player::total_gold` / `shutdown_gold`（JSON では `totalGold` / `shutdownGold`、モックのデモ用）と `PlayerView::total_gold` / `shutdown_gold`。スコアボードを読めていればその値、読めていなければ `playerlist` の値（本物の試合では無い）を使う
