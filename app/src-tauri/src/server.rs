@@ -1,6 +1,7 @@
 //! Local HTTP server for the broadcast overlay (OBS browser source).
 //!
 //! - `GET /`, `GET /viewer.html` and other paths: the built viewer page and its assets
+//! - `GET /draft`: the champion select scene (`draft.html`)
 //!   (in dev builds, a redirect to the Vite dev server, which proxies `/ws` and `/api` back here)
 //! - `GET /api/state`: the current [`ViewState`] as JSON
 //! - `GET /ws`: WebSocket that sends the [`ViewState`] on connect and on every change
@@ -35,6 +36,7 @@ struct ServerState {
 pub struct Viewer {
     listener: TcpListener,
     pub url: String,
+    pub draft_url: String,
 }
 
 /// Bind the viewer server. Port comes from `VIEWER_PORT` (default 3939), localhost only.
@@ -44,12 +46,19 @@ pub async fn bind(app: &AppHandle) -> std::io::Result<Viewer> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(DEFAULT_PORT);
     let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
-    let url = match dev_url(app) {
+    let (url, draft_url) = match dev_url(app) {
         // Vite serves the page in dev and proxies /ws back to this server.
-        Some(dev) => format!("{}viewer.html", dev),
-        None => format!("http://localhost:{port}/"),
+        Some(dev) => (format!("{dev}viewer.html"), format!("{dev}draft.html")),
+        None => (
+            format!("http://localhost:{port}/"),
+            format!("http://localhost:{port}/draft"),
+        ),
     };
-    Ok(Viewer { listener, url })
+    Ok(Viewer {
+        listener,
+        url,
+        draft_url,
+    })
 }
 
 pub async fn serve(viewer: Viewer, app: AppHandle, tracker: Arc<Tracker>) {
@@ -106,6 +115,7 @@ async fn push_state(mut socket: WebSocket, tracker: Arc<Tracker>) {
 async fn static_asset(State(s): State<ServerState>, uri: Uri) -> Response {
     let path = match uri.path() {
         "/" => "/viewer.html",
+        "/draft" => "/draft.html",
         p => p,
     };
     if let Some(dev) = s.dev_url {

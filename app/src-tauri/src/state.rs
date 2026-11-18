@@ -4,6 +4,7 @@
 //! snapshot through a `watch` channel; every consumer (Tauri windows, viewer
 //! WebSocket clients) subscribes to that channel instead of polling itself.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 #[cfg(test)]
@@ -14,16 +15,20 @@ use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
 use crate::ocr::{Announcement, Language, Objective, OcrStatus};
+use crate::repository::lcu::LcuClient;
 use crate::repository::{game_events::GameEvent, players::Player, LiveClient};
 use crate::usecase::barons::{self, BaronTake};
 use crate::usecase::buffs;
 use crate::usecase::camps::{self, CampTake, GrubCounts};
+use crate::usecase::draft::{self, Draft};
 use crate::usecase::dragons::{self, ManualDragon};
 use crate::usecase::gold::{GoldBook, ScoreboardReading};
 use crate::usecase::side::TeamSide;
 use crate::usecase::{baron, base, drake, roster, scoreboard};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// Champion select moves faster than the game state: a hover lasts a moment.
+const DRAFT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -42,6 +47,20 @@ pub struct ViewState {
     pub overlay_background: String,
     /// Reading the announcement banner (OCR): settings and what it last saw.
     pub ocr: OcrStatus,
+    /// The League client (LCU), where champion select is read from.
+    pub lcu: LcuStatus,
+    /// The last champion select seen; kept after it ends, until the next one.
+    pub draft: Option<Draft>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct LcuStatus {
+    /// Whether the last request reached the League client.
+    pub connected: bool,
+    /// Whether a champion select is in progress.
+    pub in_champ_select: bool,
+    pub error: Option<String>,
 }
 
 /// Deep dark grey.
@@ -87,6 +106,9 @@ impl Default for Teams {
 
 pub struct Tracker {
     client: LiveClient,
+    lcu: LcuClient,
+    /// Riot IDs looked up for players champion select doesn't name, by summoner id.
+    draft_names: std::sync::Mutex<HashMap<u64, String>>,
     tx: watch::Sender<ViewState>,
     /// Dragon takes entered in the Control Panel (used when no DragonKill events arrive).
     manual_dragons: std::sync::Mutex<Vec<ManualDragon>>,
@@ -118,9 +140,11 @@ fn team_gold(team: &[roster::PlayerView]) -> Option<u32> {
 const NEW_GAME_REWIND_SECS: f64 = 30.0;
 
 impl Tracker {
-    pub fn new(client: LiveClient) -> Self {
+    pub fn new(client: LiveClient, lcu: LcuClient) -> Self {
         Self {
             client,
+            lcu,
+            draft_names: Default::default(),
             manual_dragons: Default::default(),
             manual_barons: Default::default(),
             grubs: Default::default(),
@@ -416,6 +440,79 @@ impl Tracker {
         }
     }
 
+    /// Poll champion select while tracking is on. Runs for the app's lifetime.
+    pub async fn run_draft(&self) {
+        let mut tick = tokio::time::interval(DRAFT_POLL_INTERVAL);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            if !self.tx.borrow().tracking {
+                continue;
+            }
+            let (status, draft) = match self.lcu.champ_select().await {
+                Ok(Some(session)) => {
+                    self.look_up_names(&session).await;
+                    let names = self.draft_names.lock().unwrap().clone();
+                    let status = LcuStatus {
+                        connected: true,
+                        in_champ_select: true,
+                        error: None,
+                    };
+                    (status, Some(draft::compute(&session, &names)))
+                }
+                Ok(None) => (
+                    LcuStatus {
+                        connected: true,
+                        ..LcuStatus::default()
+                    },
+                    None,
+                ),
+                Err(e) => (
+                    LcuStatus {
+                        error: Some(e.to_string()),
+                        ..LcuStatus::default()
+                    },
+                    None,
+                ),
+            };
+            self.tx.send_if_modified(|s| {
+                let mut changed = s.lcu != status;
+                if changed {
+                    log::info!("LCU: {status:?}");
+                }
+                s.lcu = status;
+                // Outside champion select the last draft stays on screen.
+                if draft.is_some() && s.draft != draft {
+                    s.draft = draft;
+                    changed = true;
+                }
+                changed
+            });
+        }
+    }
+
+    /// Fetch the names champion select left empty, once per player.
+    async fn look_up_names(&self, session: &crate::repository::lcu::ChampSelectSession) {
+        let missing: Vec<u64> = {
+            let known = self.draft_names.lock().unwrap();
+            draft::missing_names(session)
+                .into_iter()
+                .filter(|id| !known.contains_key(id))
+                .collect()
+        };
+        for id in missing {
+            // Remember failures as empty so they aren't asked for every poll.
+            let name = self
+                .lcu
+                .summoner_name(id)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            self.draft_names.lock().unwrap().insert(id, name);
+        }
+    }
+
     async fn poll(&self) -> Result<GameView, String> {
         let stats = self.client.game_stats().await.map_err(|e| e.to_string())?;
         let events = self.client.event_data().await.map_err(|e| e.to_string())?;
@@ -485,7 +582,10 @@ mod tests {
     use super::*;
 
     fn tracker(base_url: &str) -> Tracker {
-        Tracker::new(LiveClient::new(base_url.to_string()).unwrap())
+        Tracker::new(
+            LiveClient::new(base_url.to_string()).unwrap(),
+            LcuClient::new().unwrap(),
+        )
     }
 
     #[test]

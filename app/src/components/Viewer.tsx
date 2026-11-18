@@ -55,11 +55,11 @@ const useFontsReady = () => {
 };
 
 /**
- * The broadcast overlay. Hidden until both the first state from the app and
- * the fonts are in, then faded in, so a (re)load never flashes placeholder
- * numbers ("0 - 0", "8:00") or text in the wrong font.
+ * A fixed 1920x1080 stage scaled to the window, hidden until both the first
+ * state from the app and the fonts are in, then faded in, so a (re)load never
+ * flashes placeholder numbers ("0 - 0", "8:00") or text in the wrong font.
  */
-const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => {
+export const Stage: React.FC<{ state?: ViewState; children: React.ReactNode }> = ({ state, children }) => {
   const scale = useStageScale();
   const fontsReady = useFontsReady();
   const ready = fontsReady && state !== undefined;
@@ -76,12 +76,19 @@ const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => {
           } as React.CSSProperties
         }
       >
-        <Scoreboard state={state} />
-        <ObjectiveTimers state={state} />
-        {state?.show_player_stats && state.game && <BottomBar game={state.game} />}
+        {children}
       </div>
     </div>
   );
 };
+
+/** The broadcast overlay. */
+const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => (
+  <Stage state={state}>
+    <Scoreboard state={state} />
+    <ObjectiveTimers state={state} />
+    {state?.show_player_stats && state.game && <BottomBar game={state.game} />}
+  </Stage>
+);
 
 export default Viewer;

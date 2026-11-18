@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use repository::LiveClient;
+use repository::{lcu::LcuClient, LiveClient};
 use state::{Teams, Tracker, ViewState};
 
 /// Where OBS should load the viewer from, or why the server couldn't start.
@@ -17,6 +17,8 @@ use state::{Teams, Tracker, ViewState};
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ViewerInfo {
     url: Option<String>,
+    /// The champion select scene.
+    draft_url: Option<String>,
     error: Option<String>,
 }
 
@@ -211,10 +213,16 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let handle = app.handle().clone();
-            let tracker = Arc::new(Tracker::new(LiveClient::from_env()?));
+            let tracker = Arc::new(Tracker::new(LiveClient::from_env()?, LcuClient::new()?));
+            // For working against the mock without clicking Start every launch.
+            if std::env::var_os("DEV_AUTO_TRACK").is_some() {
+                tracker.set_tracking(true);
+            }
 
             let poller = tracker.clone();
             tauri::async_runtime::spawn(async move { poller.run().await });
+            let draft_poller = tracker.clone();
+            tauri::async_runtime::spawn(async move { draft_poller.run_draft().await });
             tauri::async_runtime::spawn(emit_state_changes(handle.clone(), tracker.clone()));
             run_ocr(tracker.clone());
             run_scoreboard_ocr(tracker.clone());
@@ -223,9 +231,11 @@ pub fn run() {
                 Ok(viewer) => {
                     log::info!("viewer: {}", viewer.url);
                     let url = viewer.url.clone();
+                    let draft_url = viewer.draft_url.clone();
                     tauri::async_runtime::spawn(server::serve(viewer, handle, tracker.clone()));
                     ViewerInfo {
                         url: Some(url),
+                        draft_url: Some(draft_url),
                         error: None,
                     }
                 }
@@ -233,6 +243,7 @@ pub fn run() {
                     log::error!("failed to start viewer server: {e}");
                     ViewerInfo {
                         url: None,
+                        draft_url: None,
                         error: Some(e.to_string()),
                     }
                 }

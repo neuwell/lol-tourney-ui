@@ -23,6 +23,15 @@
 // Then run the app against it:
 //   DEV_LOL_API_URL=http://localhost:3999/liveclientdata yarn tauri dev
 //
+// It also mocks the League client's champion select (LCU), replaying a
+// tournament draft as a spectator sees it (mock/lcu/draft.mjs). The draft has
+// its own clock, started with the server; MOCK_DRAFT_STEP sets the seconds a
+// turn (default 6). Point the app at it with DEV_LCU_URL:
+//   DEV_LCU_URL=http://localhost:3999/lcu yarn tauri dev
+//   GET /lcu/lol-champ-select/v1/session   the session (404 once the draft is over)
+//   GET /mock/draft/reset                  start the draft again
+//   GET /mock/draft/step?n=7               jump to the start of turn n (0-19; 20 = finalization)
+//
 // A scenario file is { "gamestats": {...}, "eventdata": { "Events": [...] }, "playerlist": [...] },
 // e.g. the output of `yarn mock:record`. Each player's kill count follows the
 // ChampionKill events replayed so far (kills, deaths, assists), levels and CS
@@ -50,6 +59,7 @@
 
 import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
+import { PLANNING_SEC, sessionAt } from "./lcu/draft.mjs";
 
 const port = Number(process.env.MOCK_PORT ?? 3999);
 const start = Number(process.env.MOCK_START ?? 0);
@@ -127,6 +137,12 @@ const parseTime = (s) => {
   return parts.some((n) => !Number.isFinite(n) || n < 0) ? NaN : parts.reduce((acc, n) => acc * 60 + n, 0);
 };
 
+// The draft clock: draft time 0 at wall time `draftStart`.
+const draftStepSec = Number(process.env.MOCK_DRAFT_STEP ?? 6);
+let draftStart = Date.now();
+const draftTime = () => (Date.now() - draftStart) / 1000;
+const draftStatus = () => ({ draftTime: draftTime(), stepSec: draftStepSec });
+
 const status = () => ({ gameTime: gameTime(), speed: clock.speed, start, ended: gameTime() >= endTime() });
 
 // Clock controls; each returns the new status, or an error message.
@@ -141,6 +157,16 @@ const controls = {
   "/mock/reset": () => {
     setClock(start);
     return status();
+  },
+  "/mock/draft/reset": () => {
+    draftStart = Date.now();
+    return draftStatus();
+  },
+  "/mock/draft/step": (q) => {
+    const n = Number(q.get("n"));
+    if (!Number.isInteger(n) || n < 0) return { error: "n must be a turn number, e.g. ?n=7" };
+    draftStart = Date.now() - (PLANNING_SEC + n * draftStepSec) * 1000;
+    return draftStatus();
   },
   "/mock/speed": (q) => {
     const x = Number(q.get("x"));
@@ -219,9 +245,16 @@ createServer((req, res) => {
   const control = controls[path];
   if (control) {
     const result = control(url.searchParams);
-    if (!result.error && path !== "/mock") console.log(`clock: ${result.gameTime.toFixed(0)}s at ${result.speed}x`);
+    if (path.startsWith("/mock/draft")) console.log(`draft: ${JSON.stringify(result)}`);
+    else if (!result.error && path !== "/mock") console.log(`clock: ${result.gameTime.toFixed(0)}s at ${result.speed}x`);
     res.writeHead(result.error ? 400 : 200, { "content-type": "application/json" });
     res.end(JSON.stringify(result));
+    return;
+  }
+  if (path === "/lcu/lol-champ-select/v1/session") {
+    const session = sessionAt(draftTime(), { stepSec: draftStepSec });
+    res.writeHead(session ? 200 : 404, { "content-type": "application/json" });
+    res.end(JSON.stringify(session ?? { errorCode: "RPC_ERROR", httpStatus: 404, message: "No active delegate" }));
     return;
   }
   load();
@@ -237,5 +270,6 @@ createServer((req, res) => {
   console.log(`mock game client: http://localhost:${port}/liveclientdata`);
   console.log(`scenario: ${scenarioPath}  start: ${start}s  speed: ${clock.speed}x  events: ${allEvents.length}`);
   console.log(`clock controls: http://localhost:${port}/mock (time?t=25:00, reset, speed?x=10)`);
+  console.log(`mock champion select: http://localhost:${port}/lcu (draft/reset, draft/step?n=7; ${draftStepSec}s a turn)`);
   if (hideEpicEvents) console.log("Dragon/Baron/Herald kill events hidden (MOCK_HIDE_EPIC_EVENTS)");
 });

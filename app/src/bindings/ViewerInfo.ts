@@ -3,4 +3,8 @@
 /**
  * Where OBS should load the viewer from, or why the server couldn't start.
  */
-export type ViewerInfo = { url: string | null, error: string | null, };
+export type ViewerInfo = { url: string | null, 
+/**
+ * The champion select scene.
+ */
+draft_url: string | null, error: string | null, };

@@ -3,6 +3,7 @@ pub mod barons;
 pub mod base;
 pub mod buffs;
 pub mod camps;
+pub mod draft;
 pub mod dragons;
 pub mod drake;
 pub mod gold;
