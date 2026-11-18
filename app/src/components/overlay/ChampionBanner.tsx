@@ -50,29 +50,30 @@ const ChampionBanner: React.FC<{ player?: PlayerView; side: Side }> = ({ player,
 
 // Dark rims under the lettering keep it legible on bright art too.
 const LETTER_SHADOW = {
-  textShadow: "0 0 3px rgba(0,0,0,1), 0 1px 2px rgba(0,0,0,1), 0 0 8px rgba(0,0,0,0.9), 0 0 14px rgba(0,0,0,0.6)",
+  textShadow: "0 0 4px rgba(0,0,0,0.95), 0 1px 2px rgba(0,0,0,0.95), 0 0 10px rgba(0,0,0,0.7)",
 };
 
 /**
  * A player with shutdown gold on them is marked as wanted: "WANTED" across
  * the top of the art and the bounty just above the name plate, in a paper
- * tone over a shade that darkens the art behind the lettering (strong enough
- * for bright splash art). The art itself stays as it is without a bounty.
+ * tone over a light shade that darkens the art behind the lettering. The
+ * bounty is the larger, sized to fit four digits ("3,000G") across the
+ * banner. The art itself stays as it is without a bounty.
  */
 const Wanted: React.FC<{ top?: boolean; gold?: number }> = ({ top, gold }) =>
   top ? (
     <div
-      className="absolute inset-x-0 top-0 pt-1 pb-5 text-center bg-gradient-to-b from-black/85 via-black/55 to-transparent"
+      className="absolute inset-x-0 top-0 pt-1 pb-5 text-center bg-gradient-to-b from-black/70 to-transparent"
       style={LETTER_SHADOW}
     >
-      <span className="wanted-type text-[15px] leading-none tracking-[0.06em] text-[#ecd5a4]">WANTED</span>
+      <span className="wanted-type text-[15px] leading-none tracking-[0.06em] text-[#e8cf9a]">WANTED</span>
     </div>
   ) : (
     <div
-      className="pt-5 pb-1 text-center bg-gradient-to-t from-black/85 via-black/55 to-transparent"
+      className="pt-5 pb-1 text-center bg-gradient-to-t from-black/70 to-transparent"
       style={LETTER_SHADOW}
     >
-      <span className="wanted-type text-lg leading-none text-[#ecd5a4]">{gold?.toLocaleString("en-US")}G</span>
+      <span className="wanted-type text-[23px] leading-none text-[#e8cf9a]">{gold?.toLocaleString("en-US")}G</span>
     </div>
   );
 
