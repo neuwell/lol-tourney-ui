@@ -17,23 +17,20 @@ const Stat: React.FC<{ icon: React.ReactNode; value: React.ReactNode; large?: bo
   </div>
 );
 
-// The three dragons before the soul, growing towards the soul slot.
+// The three dragons before the soul, growing outwards towards the soul slot.
 const DRAGON_SLOTS = ["w-[18px] h-[18px]", "w-[21px] h-[21px]", "w-6 h-6"];
-const DRAGON_ICONS = ["w-3.5 h-3.5", "w-4 h-4", "w-5 h-5"];
+const DRAGON_ICONS = ["w-3 h-3", "w-3.5 h-3.5", "w-4 h-4"];
+// An empty slot: a plain disc a shade lighter than the bar.
+const SLOT_BG = "bg-white/10";
 
-/** The first three elemental dragons, in fixed slots: an empty slot is a dashed ring. */
+/** The first three elemental dragons, in fixed slots filling from the centre outwards. */
 const DragonSlots: React.FC<{ dragons: string[]; side: Side }> = ({ dragons, side }) => (
-  // Oldest at the outer edge, so the row grows towards the soul slot (mirrored for red).
-  <div className={`flex items-center gap-1 ${side === "blue" ? "" : "flex-row-reverse"}`}>
+  // The first dragon is next to the centre (mirrored for blue, whose centre is on the right).
+  <div className={`flex items-center gap-1 ${side === "blue" ? "flex-row-reverse" : ""}`}>
     {DRAGON_SLOTS.map((size, i) => {
       const kind = dragons[i];
       return (
-        <span
-          key={i}
-          className={`${size} flex items-center justify-center rounded-full ${
-            kind === undefined ? "border border-dashed border-white/25" : ""
-          }`}
-        >
+        <span key={i} className={`${size} flex items-center justify-center rounded-full ${SLOT_BG}`}>
           {/* Unknown elements (entered by hand before the rift transformed) get the plain dragon. */}
           {kind !== undefined && <ElementIcon element={kind} className={DRAGON_ICONS[i]} />}
         </span>
@@ -43,11 +40,12 @@ const DragonSlots: React.FC<{ dragons: string[]; side: Side }> = ({ dragons, sid
 );
 
 /**
- * The fourth slot, the soul: a large medallion between towers and gold.
- * Empty, a dashed ring with the rift's soul element faintly inside (once the
- * rift has transformed); taken, an opaque disc in the element's colour with
- * an element-and-gold double ring and "SOUL" under it, so it reads clearly
- * over whatever the game shows behind the bar.
+ * The fourth slot, the soul: a large medallion between towers and gold,
+ * just outside the first three dragons. Empty, a plain disc with the rift's
+ * soul element faintly inside (once the rift has transformed); taken, an
+ * opaque disc in the element's colour with an element-and-gold double ring
+ * and a "SOUL" tag, so it reads clearly over whatever the game shows behind
+ * the bar.
  */
 const SoulSlot: React.FC<{ element: string | null; taken: boolean }> = ({ element, taken }) => {
   const hex = elementHex(element) ?? "#d9bd82";
@@ -69,7 +67,7 @@ const SoulSlot: React.FC<{ element: string | null; taken: boolean }> = ({ elemen
           </div>
         </div>
       ) : (
-        <div className="w-12 h-12 rounded-full border-2 border-dashed border-white/20 flex items-center justify-center">
+        <div className={`w-12 h-12 rounded-full ${SLOT_BG} flex items-center justify-center`}>
           {element && (
             <span className="opacity-30">
               <ElementIcon element={element} className="w-7 h-7" />
@@ -83,7 +81,7 @@ const SoulSlot: React.FC<{ element: string | null; taken: boolean }> = ({ elemen
 
 /**
  * One team's half, mirrored for red so both read outward-in:
- * name over voidgrubs | towers over the first three dragons | soul slot | gold.
+ * name | towers over voidgrubs | soul slot | gold over the first three dragons.
  */
 const TeamHalf: React.FC<{
   side: Side;
@@ -103,27 +101,21 @@ const TeamHalf: React.FC<{
   const taken = hasSoul || dragons.length >= 4;
   const blue = side === "blue";
   return (
-    <div className={`flex-1 flex items-stretch gap-4 text-white ${blue ? "" : "flex-row-reverse"}`}>
-      <div className={`flex-1 min-w-0 flex flex-col ${blue ? "items-start" : "items-end"}`}>
-        <div className="h-12 flex items-center">
-          <span className={`arcane-title text-xl font-black uppercase ${SIDE[side].text}`}>{name}</span>
-        </div>
-        <div className="h-7 flex items-center [&_span.arcane-num]:text-base">
+    <div className={`flex-1 h-[76px] flex items-stretch gap-4 text-white ${blue ? "" : "flex-row-reverse"}`}>
+      <div className={`flex-1 min-w-0 flex items-center ${blue ? "" : "justify-end"}`}>
+        <span className={`arcane-title text-xl font-black uppercase ${SIDE[side].text}`}>{name}</span>
+      </div>
+      <div className={`flex flex-col justify-center gap-1 ${blue ? "items-end" : "items-start"}`}>
+        <Stat icon={<TowerIcon title="Towers" />} value={score?.towers ?? 0} />
+        <div className="[&_span.arcane-num]:text-base">
           <Stat icon={<GrubIcon title="Voidgrubs" className="w-4 h-4" />} value={score?.grubs ?? 0} />
         </div>
       </div>
-      <div className={`flex flex-col ${blue ? "items-end" : "items-start"}`}>
-        <div className="h-12 flex items-center">
-          <Stat icon={<TowerIcon title="Towers" />} value={score?.towers ?? 0} />
-        </div>
-        <div className="h-7 flex items-center">
-          <DragonSlots dragons={dragons} side={side} />
-        </div>
-      </div>
       <SoulSlot element={taken ? (dragons[3] ?? soulElement) : soulElement} taken={taken} />
-      {/* Gold is the most important, so larger and next to the kills. */}
-      <div className="flex items-center">
+      {/* Gold is the most important, so larger and next to the kills; the dragons tuck in under it. */}
+      <div className={`flex flex-col justify-center gap-0.5 ${blue ? "items-end" : "items-start"}`}>
         <Stat icon={<GoldIcon title="Gold" className="w-6 h-6" />} value={`${gold.toFixed(1)}k`} large />
+        <DragonSlots dragons={dragons} side={side} />
       </div>
     </div>
   );
