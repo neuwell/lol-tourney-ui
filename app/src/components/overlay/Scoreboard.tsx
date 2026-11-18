@@ -33,7 +33,8 @@ const SizedElement: React.FC<{ element?: string | null; px: number }> = ({ eleme
 /**
  * The soul slot, the fourth. Empty, a plain disc (no faint element in it:
  * a greyed dragon reads as one that was taken). While the team is one dragon
- * from the soul it pulses in the rift's element colour. Taken, an opaque disc
+ * from the soul and the dragon is up (LIVE), it pulses in the rift's element
+ * colour. Taken, an opaque disc
  * in the element's colour, ringed in the element's colour and gold, so it
  * reads clearly over whatever the game shows behind the bar. The rings are
  * drawn inside the disc, so it stays within the bar.
@@ -81,11 +82,12 @@ const DragonSlots: React.FC<{
   riftElement: string | null;
   hasSoul: boolean;
   soulOpen: boolean;
-}> = ({ dragons, side, riftElement, hasSoul, soulOpen }) => {
+  drakeLive: boolean;
+}> = ({ dragons, side, riftElement, hasSoul, soulOpen, drakeLive }) => {
   // The fourth elemental dragon secures the soul, of its own element.
   const taken = hasSoul || dragons.length >= 4;
-  // One dragon away from the soul, while no one has it yet.
-  const atSoulPoint = !taken && soulOpen && dragons.length === 3;
+  // One dragon away from the soul, while no one has it yet and that dragon is up.
+  const atSoulPoint = !taken && soulOpen && drakeLive && dragons.length === 3;
   return (
     // The first dragon is next to the centre (mirrored for blue, whose centre is on the right).
     <div className={`flex items-center gap-1.5 ${side === "blue" ? "flex-row-reverse" : ""}`}>
@@ -117,9 +119,11 @@ const TeamHalf: React.FC<{
   hasSoul: boolean;
   /** Whether no team has the soul yet. */
   soulOpen: boolean;
+  /** Whether the next dragon is up (its timer reads LIVE). */
+  drakeLive: boolean;
   riftElement: string | null;
   fallbackGold: number | null;
-}> = ({ side, name, score, hasSoul, soulOpen, riftElement, fallbackGold }) => {
+}> = ({ side, name, score, hasSoul, soulOpen, drakeLive, riftElement, fallbackGold }) => {
   // A TeamScore field is null until something provides it (gold: the
   // scoreboard OCR, or else the players' item values; voidgrubs: the
   // announcement OCR); it starts from 0 like a fresh game.
@@ -142,7 +146,7 @@ const TeamHalf: React.FC<{
         <div className="[&_span.arcane-num]:text-base">
           <Stat icon={<GrubIcon title="Voidgrubs" className="w-4 h-4" />} value={score?.grubs ?? 0} />
         </div>
-        <DragonSlots dragons={dragons} side={side} riftElement={riftElement} hasSoul={hasSoul} soulOpen={soulOpen} />
+        <DragonSlots dragons={dragons} side={side} riftElement={riftElement} hasSoul={hasSoul} soulOpen={soulOpen} drakeLive={drakeLive} />
       </div>
     </div>
   );
@@ -194,6 +198,8 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const red = game?.scoreboard.red;
   const soulOwner = game?.next_drake.soul_owner ?? null;
   const soulElement = game?.next_drake.soul ?? null;
+  // The next dragon is up: the same test as the drake timer's "LIVE".
+  const drakeLive = Math.floor((game?.next_drake.respawn_time ?? 300) - (game?.game_time ?? 0)) <= 0;
   // Team gold when the scoreboard couldn't be read: the players' gold as the stats table shows it.
   const itemCosts = useItemCosts(useDataDragonVersion());
   const fallbackGold = (side: Side) => teamGold(game?.roster[side] ?? [], itemCosts);
@@ -209,7 +215,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent}`} />
 
         <div className="flex-1 pl-6 pr-4">
-          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} soulOpen={soulOwner === null} riftElement={soulElement} fallbackGold={fallbackGold("blue")} />
+          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} soulOpen={soulOwner === null} drakeLive={drakeLive} riftElement={soulElement} fallbackGold={fallbackGold("blue")} />
         </div>
 
         <div className="arcane-rule-v my-2" />
@@ -226,7 +232,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className="arcane-rule-v my-2" />
 
         <div className="flex-1 pl-4 pr-6">
-          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} soulOpen={soulOwner === null} riftElement={soulElement} fallbackGold={fallbackGold("red")} />
+          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} soulOpen={soulOwner === null} drakeLive={drakeLive} riftElement={soulElement} fallbackGold={fallbackGold("red")} />
         </div>
       </div>
 
