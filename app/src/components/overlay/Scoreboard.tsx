@@ -32,7 +32,8 @@ const SizedElement: React.FC<{ element?: string | null; px: number }> = ({ eleme
 
 /**
  * The soul slot, the fourth: empty, a plain disc with the rift's soul element
- * faintly inside (once the rift has transformed); taken, an opaque disc in
+ * faintly inside (once the rift has transformed, and only while the soul is
+ * still to be won: the team that missed it gets a plain disc); taken, an opaque disc in
  * the element's colour, ringed in the element's colour and gold, so it reads
  * clearly over whatever the game shows behind the bar. The rings are drawn
  * inside the disc, so it stays within the bar.
@@ -195,7 +196,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent}`} />
 
         <div className="flex-1 pl-6 pr-4">
-          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} soulElement={soulElement} fallbackGold={fallbackGold("blue")} />
+          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} soulElement={soulOwner === null || soulOwner === "blue" ? soulElement : null} fallbackGold={fallbackGold("blue")} />
         </div>
 
         <div className="arcane-rule-v my-2" />
@@ -212,7 +213,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className="arcane-rule-v my-2" />
 
         <div className="flex-1 pl-4 pr-6">
-          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} soulElement={soulElement} fallbackGold={fallbackGold("red")} />
+          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} soulElement={soulOwner === null || soulOwner === "red" ? soulElement : null} fallbackGold={fallbackGold("red")} />
         </div>
       </div>
 
