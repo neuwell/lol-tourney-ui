@@ -31,22 +31,30 @@ const SizedElement: React.FC<{ element?: string | null; px: number }> = ({ eleme
 );
 
 /**
- * The soul slot, the fourth: empty, a plain disc with the rift's soul element
- * faintly inside (once the rift has transformed, and only while the soul is
- * still to be won: the team that missed it gets a plain disc); taken, an opaque disc in
- * the element's colour, ringed in the element's colour and gold, so it reads
- * clearly over whatever the game shows behind the bar. The rings are drawn
- * inside the disc, so it stays within the bar.
+ * The soul slot, the fourth. Empty, a plain disc (no faint element in it:
+ * a greyed dragon reads as one that was taken). While the team is one dragon
+ * from the soul it pulses in the rift's element colour. Taken, an opaque disc
+ * in the element's colour, ringed in the element's colour and gold, so it
+ * reads clearly over whatever the game shows behind the bar. The rings are
+ * drawn inside the disc, so it stays within the bar.
  */
-const SoulSlot: React.FC<{ element: string | null; taken: boolean }> = ({ element, taken }) => {
+const SoulSlot: React.FC<{ element: string | null; taken: boolean; atSoulPoint: boolean; riftElement: string | null }> = ({
+  element,
+  taken,
+  atSoulPoint,
+  riftElement,
+}) => {
   const size = { width: SOUL_SLOT, height: SOUL_SLOT };
   if (!taken) {
+    const hex = elementHex(riftElement) ?? "#d9bd82";
     return (
-      <span className={`flex items-center justify-center rounded-full shrink-0 ${SLOT_BG}`} style={size}>
-        {element && (
-          <span className="opacity-30 inline-flex">
-            <SizedElement element={element} px={16} />
-          </span>
+      <span className={`relative rounded-full shrink-0 ${SLOT_BG}`} style={size}>
+        {atSoulPoint && (
+          <span
+            title="Soul point"
+            className="soul-point absolute inset-0 rounded-full"
+            style={{ background: `${hex}40`, boxShadow: `inset 0 0 0 2px ${hex}` }}
+          />
         )}
       </span>
     );
@@ -67,14 +75,17 @@ const SoulSlot: React.FC<{ element: string | null; taken: boolean }> = ({ elemen
 };
 
 /** The four dragon slots, filling from the centre outwards: three dragons, then the soul. */
-const DragonSlots: React.FC<{ dragons: string[]; side: Side; soulElement: string | null; hasSoul: boolean }> = ({
-  dragons,
-  side,
-  soulElement,
-  hasSoul,
-}) => {
+const DragonSlots: React.FC<{
+  dragons: string[];
+  side: Side;
+  riftElement: string | null;
+  hasSoul: boolean;
+  soulOpen: boolean;
+}> = ({ dragons, side, riftElement, hasSoul, soulOpen }) => {
   // The fourth elemental dragon secures the soul, of its own element.
   const taken = hasSoul || dragons.length >= 4;
+  // One dragon away from the soul, while no one has it yet.
+  const atSoulPoint = !taken && soulOpen && dragons.length === 3;
   return (
     // The first dragon is next to the centre (mirrored for blue, whose centre is on the right).
     <div className={`flex items-center gap-1.5 ${side === "blue" ? "flex-row-reverse" : ""}`}>
@@ -88,7 +99,7 @@ const DragonSlots: React.FC<{ dragons: string[]; side: Side; soulElement: string
           {dragons[i] !== undefined && <SizedElement element={dragons[i]} px={Math.round(px * 0.64)} />}
         </span>
       ))}
-      <SoulSlot element={taken ? (dragons[3] ?? soulElement) : soulElement} taken={taken} />
+      <SoulSlot element={dragons[3] ?? riftElement} taken={taken} atSoulPoint={atSoulPoint} riftElement={riftElement} />
     </div>
   );
 };
@@ -104,9 +115,11 @@ const TeamHalf: React.FC<{
   name: string;
   score?: TeamScore;
   hasSoul: boolean;
-  soulElement: string | null;
+  /** Whether no team has the soul yet. */
+  soulOpen: boolean;
+  riftElement: string | null;
   fallbackGold: number | null;
-}> = ({ side, name, score, hasSoul, soulElement, fallbackGold }) => {
+}> = ({ side, name, score, hasSoul, soulOpen, riftElement, fallbackGold }) => {
   // A TeamScore field is null until something provides it (gold: the
   // scoreboard OCR, or else the players' item values; voidgrubs: the
   // announcement OCR); it starts from 0 like a fresh game.
@@ -129,7 +142,7 @@ const TeamHalf: React.FC<{
         <div className="[&_span.arcane-num]:text-base">
           <Stat icon={<GrubIcon title="Voidgrubs" className="w-4 h-4" />} value={score?.grubs ?? 0} />
         </div>
-        <DragonSlots dragons={dragons} side={side} soulElement={soulElement} hasSoul={hasSoul} />
+        <DragonSlots dragons={dragons} side={side} riftElement={riftElement} hasSoul={hasSoul} soulOpen={soulOpen} />
       </div>
     </div>
   );
@@ -196,7 +209,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent}`} />
 
         <div className="flex-1 pl-6 pr-4">
-          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} soulElement={soulOwner === null || soulOwner === "blue" ? soulElement : null} fallbackGold={fallbackGold("blue")} />
+          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} soulOpen={soulOwner === null} riftElement={soulElement} fallbackGold={fallbackGold("blue")} />
         </div>
 
         <div className="arcane-rule-v my-2" />
@@ -213,7 +226,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className="arcane-rule-v my-2" />
 
         <div className="flex-1 pl-4 pr-6">
-          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} soulElement={soulOwner === null || soulOwner === "red" ? soulElement : null} fallbackGold={fallbackGold("red")} />
+          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} soulOpen={soulOwner === null} riftElement={soulElement} fallbackGold={fallbackGold("red")} />
         </div>
       </div>
 
