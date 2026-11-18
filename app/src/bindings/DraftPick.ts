@@ -6,7 +6,8 @@ export type DraftPick = { cell_id: number,
  */
 player_name: string, 
 /**
- * `top`, `jungle`, `middle`, `bottom`, `utility`, or empty.
+ * `top`, `jungle`, `middle`, `bottom` or `utility`. Custom games assign
+ * none; then it is taken from the lobby order (top first).
  */
 position: string, 
 /**

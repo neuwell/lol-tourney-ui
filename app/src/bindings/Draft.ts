@@ -14,6 +14,11 @@ ends_at_ms: number | null,
  */
 total_ms: number, blue: DraftTeam, red: DraftTeam, turn: DraftTurn | null, 
 /**
+ * Every pick is locked: the roles can be shown and the champions matched
+ * to their players.
+ */
+revealed: boolean, 
+/**
  * Ban and pick turns finished / in all.
  */
 steps_done: number, steps_total: number, };

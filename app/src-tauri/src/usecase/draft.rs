@@ -64,6 +64,19 @@ pub struct DraftBan {
     pub done: bool,
 }
 
+/// One of a side's pick turns, in draft order (B1, B2, ...): what the
+/// broadcast shows while it is still hidden who plays which role.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct DraftPickTurn {
+    /// The champion locked in on this turn.
+    pub champion_id: Option<i32>,
+    /// The champion hovered while this turn is in progress.
+    pub hover_id: Option<i32>,
+    pub active: bool,
+    pub done: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct DraftPick {
@@ -71,7 +84,8 @@ pub struct DraftPick {
     pub cell_id: i64,
     /// Riot ID game name; empty when the client hides it.
     pub player_name: String,
-    /// `top`, `jungle`, `middle`, `bottom`, `utility`, or empty.
+    /// `top`, `jungle`, `middle`, `bottom` or `utility`. Custom games assign
+    /// none; then it is taken from the lobby order (top first).
     pub position: String,
     /// The champion locked in.
     pub champion_id: Option<i32>,
@@ -91,8 +105,10 @@ pub struct DraftPick {
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct DraftTeam {
-    /// In lobby order (cell id).
+    /// Per player, in role order (top to support).
     pub picks: Vec<DraftPick>,
+    /// Per pick turn, in draft order.
+    pub pick_turns: Vec<DraftPickTurn>,
     /// In draft order.
     pub bans: Vec<DraftBan>,
 }
@@ -111,6 +127,9 @@ pub struct Draft {
     pub blue: DraftTeam,
     pub red: DraftTeam,
     pub turn: Option<DraftTurn>,
+    /// Every pick is locked: the roles can be shown and the champions matched
+    /// to their players.
+    pub revealed: bool,
     /// Ban and pick turns finished / in all.
     pub steps_done: u32,
     pub steps_total: u32,
@@ -121,6 +140,26 @@ fn side_of(member: &Member) -> TeamSide {
         TeamSide::Red
     } else {
         TeamSide::Blue
+    }
+}
+
+/// Role order, top first.
+const ROLES: [&str; 5] = ["top", "jungle", "middle", "bottom", "utility"];
+
+/// Puts a team's players in role order. When the client assigned no roles
+/// (custom games) or not one each, keeps the lobby order and names the roles
+/// after it.
+fn order_by_role(picks: &mut [DraftPick]) {
+    let rank = |p: &DraftPick| ROLES.iter().position(|r| *r == p.position);
+    let mut ranks: Vec<usize> = picks.iter().filter_map(rank).collect();
+    ranks.sort_unstable();
+    ranks.dedup();
+    if ranks.len() == picks.len() {
+        picks.sort_by_key(|p| rank(p));
+    } else {
+        for (p, role) in picks.iter_mut().zip(ROLES) {
+            p.position = role.to_string();
+        }
     }
 }
 
@@ -193,6 +232,26 @@ pub fn compute(session: &ChampSelectSession, names: &HashMap<u64, String>) -> Dr
             }
             DraftActionKind::Pick => {
                 pick_order.entry(action.actor_cell_id).or_insert(*count);
+                let team = if side == TeamSide::Blue {
+                    &mut blue
+                } else {
+                    &mut red
+                };
+                let active = action.is_in_progress && !action.completed;
+                team.pick_turns.push(DraftPickTurn {
+                    champion_id: if action.completed {
+                        nonzero(action.champion_id)
+                    } else {
+                        None
+                    },
+                    hover_id: if active {
+                        nonzero(action.champion_id)
+                    } else {
+                        None
+                    },
+                    active,
+                    done: action.completed,
+                });
             }
         }
     }
@@ -252,6 +311,14 @@ pub fn compute(session: &ChampSelectSession, names: &HashMap<u64, String>) -> Dr
         }
     }
 
+    order_by_role(&mut blue.picks);
+    order_by_role(&mut red.picks);
+    let pick_actions: Vec<_> = actions
+        .iter()
+        .filter(|(_, k)| *k == DraftActionKind::Pick)
+        .collect();
+    let revealed = !pick_actions.is_empty() && pick_actions.iter().all(|(a, _)| a.completed);
+
     let timer = &session.timer;
     Draft {
         game_id: session.game_id,
@@ -262,6 +329,7 @@ pub fn compute(session: &ChampSelectSession, names: &HashMap<u64, String>) -> Dr
         blue,
         red,
         turn,
+        revealed,
         steps_done: actions.iter().filter(|(a, _)| a.completed).count() as u32,
         steps_total: actions.len() as u32,
     }
@@ -337,6 +405,29 @@ mod tests {
         let red: Vec<_> = d.red.picks.iter().map(|p| p.champion_id).collect();
         assert_eq!(red, vec![None, Some(64), Some(238), Some(51), Some(412)]);
 
+        assert!(!d.revealed);
+        let turns: Vec<_> = d
+            .blue
+            .pick_turns
+            .iter()
+            .map(|t| (t.champion_id, t.hover_id, t.active))
+            .collect();
+        assert_eq!(
+            turns,
+            vec![
+                (Some(254), None, false),
+                (Some(222), None, false),
+                (Some(117), None, false),
+                (None, Some(7), true),
+                (None, None, false),
+            ]
+        );
+        let red_turns: Vec<_> = d.red.pick_turns.iter().map(|t| t.champion_id).collect();
+        assert_eq!(
+            red_turns,
+            vec![Some(238), Some(64), Some(412), Some(51), None]
+        );
+
         let mid = &d.blue.picks[2];
         assert_eq!(mid.player_name, "SupremeMidLaneWizard");
         assert_eq!(mid.position, "middle");
@@ -400,11 +491,54 @@ mod tests {
         let d = compute(&s, &HashMap::new());
         assert_eq!(d.phase, DraftPhase::Finalization);
         assert_eq!(d.turn, None);
+        assert!(d.revealed);
         assert_eq!(d.steps_done, 20);
         assert_eq!(d.blue.picks[2].champion_id, Some(103));
         assert_eq!(d.blue.picks[2].skin_num, 2);
         // Cell 0's member has no champion in the fixture: falls back to the action's.
         assert_eq!(d.blue.picks[0].champion_id, Some(516));
+    }
+
+    #[test]
+    fn picks_in_role_order() {
+        let mut s = mock_session();
+        // Lobby order support, top, jungle, middle, bottom.
+        let roles = ["UTILITY", "top", "jungle", "middle", "bottom"];
+        for (m, role) in s.my_team.iter_mut().zip(roles) {
+            m.assigned_position = role.to_string();
+        }
+        let d = compute(&s, &HashMap::new());
+        let cells: Vec<_> = d.blue.picks.iter().map(|p| p.cell_id).collect();
+        assert_eq!(cells, vec![1, 2, 3, 4, 0]);
+        assert_eq!(d.blue.picks[4].position, "utility");
+    }
+
+    #[test]
+    fn custom_games_take_roles_from_lobby_order() {
+        let mut s = mock_session();
+        for m in s.their_team.iter_mut() {
+            m.assigned_position.clear();
+        }
+        // Two players on one role: not usable either.
+        s.my_team[1].assigned_position = "top".to_string();
+        let d = compute(&s, &HashMap::new());
+        for team in [&d.blue, &d.red] {
+            let got: Vec<_> = team
+                .picks
+                .iter()
+                .map(|p| (p.cell_id % 5, p.position.as_str()))
+                .collect();
+            assert_eq!(
+                got,
+                vec![
+                    (0, "top"),
+                    (1, "jungle"),
+                    (2, "middle"),
+                    (3, "bottom"),
+                    (4, "utility")
+                ]
+            );
+        }
     }
 
     #[test]
