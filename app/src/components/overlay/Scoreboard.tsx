@@ -200,10 +200,12 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
 
         <div className="arcane-rule-v my-2" />
         <div className="w-44 flex flex-col items-center justify-center py-1">
-          <div className="flex items-center gap-3">
-            <span className="arcane-num text-4xl font-black text-[#cfe4ff]">{blue?.kills ?? 0}</span>
+          {/* Two equal columns either side of the star, so it stays dead centre
+              whatever the digits (9 vs 12 shifts nothing). */}
+          <div className="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+            <span className="arcane-num text-4xl font-black text-[#cfe4ff] text-right">{blue?.kills ?? 0}</span>
             <span className="arcane-star text-sm">✦</span>
-            <span className="arcane-num text-4xl font-black text-[#ffd3da]">{red?.kills ?? 0}</span>
+            <span className="arcane-num text-4xl font-black text-[#ffd3da] text-left">{red?.kills ?? 0}</span>
           </div>
           <Clock text={formatTime(game?.game_time ?? 0)} className="arcane-num arcane-gold text-lg font-bold leading-tight" />
         </div>
