@@ -24,6 +24,8 @@ const BANNER = `w-[140px] ${MIDDLE_H}`;
  * except the minimap): champion details | blue banner | stats | red banner | minimap.
  * The two ends are squares (286px) standing a little taller than the middle
  * (244px), so the minimap can be bigger; the middle is packed to fit between them.
+ * The three are separate panels, a little apart, their top corners rounded
+ * like the top bar's bottom ones.
  * The detail card and the stats are opaque; the minimap end is a frame the minimap shows through.
  */
 const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
@@ -48,8 +50,8 @@ const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
   const id = (side: string, p?: { name: string; champion_key: string }) => `${side}-${p?.name}-${p?.champion_key}`;
 
   return (
-    <div className="absolute inset-x-0 bottom-0 h-[286px] flex items-end">
-      <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden bg-transparent`}>
+    <div className="absolute inset-x-0 bottom-0 h-[286px] flex items-end gap-2">
+      <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden rounded-t-lg bg-transparent`}>
         <CrossFade id={id(detailSide, detailPlayer)} className="h-full">
           <ChampionDetail
             player={detailPlayer}
@@ -62,21 +64,24 @@ const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
           />
         </CrossFade>
       </div>
-      <div className={`${BANNER} shrink-0 overlay-bg-soft`}>
-        <CrossFade id={id("blue", blue[lane])} className="h-full">
-          <ChampionBanner player={blue[lane]} side="blue" />
-        </CrossFade>
+      {/* Banners and stats as one panel. */}
+      <div className={`flex-1 min-w-0 flex rounded-t-lg overflow-hidden ${MIDDLE_H}`}>
+        <div className={`${BANNER} shrink-0 overlay-bg-soft`}>
+          <CrossFade id={id("blue", blue[lane])} className="h-full">
+            <ChampionBanner player={blue[lane]} side="blue" />
+          </CrossFade>
+        </div>
+        {/* Opaque, in the overlay's background colour (Control Panel), like the detail card. */}
+        <div className={`${PANEL} overlay-bg-full relative flex-1 min-w-0 ${MIDDLE_H}`}>
+          <StatsTable blue={blue} red={red} highlight={lane} version={version} runeIcons={runeIcons} itemCosts={itemCosts} />
+        </div>
+        <div className={`${BANNER} shrink-0 overlay-bg-soft`}>
+          <CrossFade id={id("red", red[lane])} className="h-full">
+            <ChampionBanner player={red[lane]} side="red" />
+          </CrossFade>
+        </div>
       </div>
-      {/* Opaque, in the overlay's background colour (Control Panel), like the detail card. */}
-      <div className={`${PANEL} overlay-bg-full relative flex-1 min-w-0 ${MIDDLE_H}`}>
-        <StatsTable blue={blue} red={red} highlight={lane} version={version} runeIcons={runeIcons} itemCosts={itemCosts} />
-      </div>
-      <div className={`${BANNER} shrink-0 overlay-bg-soft`}>
-        <CrossFade id={id("red", red[lane])} className="h-full">
-          <ChampionBanner player={red[lane]} side="red" />
-        </CrossFade>
-      </div>
-      <div className={`${PANEL} relative ${END} shrink-0 bg-transparent`}>
+      <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden rounded-t-lg bg-transparent`}>
         <MinimapFrame />
       </div>
     </div>
