@@ -14,7 +14,7 @@ import { useNow } from "../../hooks/useNow";
  * team names and the clock on top, five tall pick cards a side, bans below.
  * Picks fill from the outer edges in draft order (B1 far left, R1 far right)
  * without roles or players; once all ten are in, the cards shuffle into role
- * order and the roles, players and spells appear.
+ * order (left to right on both sides) and the roles, players and spells appear.
  */
 
 type Lookup = {
@@ -218,7 +218,7 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
 
 /**
  * A side's five cards, absolutely placed so a card glides to its new slot
- * when the roles are revealed. Red is mirrored: slot 0 is the right edge.
+ * when the roles are revealed.
  */
 const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean }> = ({
   team,
@@ -229,7 +229,10 @@ const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revea
 }) => {
   const cards = pickCards(team, revealed);
   const count = Math.max(cards.length, 5);
-  const x = (slot: number) => (side === "blue" ? slot : count - 1 - slot) * (CARD_W + CARD_GAP);
+  // While drafting, red fills from the right edge; revealed, both sides read
+  // left to right, top to support.
+  const mirrored = side === "red" && !revealed;
+  const x = (slot: number) => (mirrored ? count - 1 - slot : slot) * (CARD_W + CARD_GAP);
   return (
     <div className={`relative h-[660px] ${animate ? "" : "draft-no-anim"}`} style={{ width: count * CARD_W + (count - 1) * CARD_GAP }}>
       {cards.map((card) => (
@@ -312,17 +315,6 @@ const useAnimateReveal = (draft: Draft | null | undefined) => {
   return sawHidden.current;
 };
 
-/** Turns done / in all, as ticks under the clock. */
-const Progress: React.FC<{ draft: Draft }> = ({ draft }) => (
-  <div className="flex flex-col items-center gap-3">
-    <div className="arcane-title arcane-gold text-[13px] tracking-[0.3em]">TURN</div>
-    <div className="arcane-num text-white text-[30px] font-bold leading-none">
-      {Math.min(draft.steps_done + (draft.turn ? 1 : 0), draft.steps_total)}
-      <span className="text-white/40 text-[18px]">/{draft.steps_total}</span>
-    </div>
-  </div>
-);
-
 const DraftBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const version = useDataDragonVersion();
   const champions = useChampions(version);
@@ -337,9 +329,6 @@ const DraftBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
       {draft ? (
         <div className="absolute inset-x-[40px] top-[190px] flex justify-between items-start">
           <TeamBoard team={draft.blue} side="blue" lookup={lookup} revealed={draft.revealed} animate={animate} />
-          <div className="pt-[260px]">
-            <Progress draft={draft} />
-          </div>
           <TeamBoard team={draft.red} side="red" lookup={lookup} revealed={draft.revealed} animate={animate} />
         </div>
       ) : (
