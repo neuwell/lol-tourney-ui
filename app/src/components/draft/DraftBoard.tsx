@@ -5,9 +5,10 @@ import type { DraftBan } from "../../bindings/DraftBan";
 import type { DraftPick } from "../../bindings/DraftPick";
 import type { DraftTeam } from "../../bindings/DraftTeam";
 import type { TeamSide } from "../../bindings/TeamSide";
-import { championImage, splashArt, useDataDragonVersion } from "../../hooks/useDataDragonVersion";
+import { championImage, loadingArt, useDataDragonVersion } from "../../hooks/useDataDragonVersion";
 import { type Champion, positionIcon, useChampions } from "../../hooks/useChampions";
 import { useNow } from "../../hooks/useNow";
+import Marquee from "../overlay/Marquee";
 
 /*
  * Champion select for broadcast (1920x1080, a scene of its own in OBS):
@@ -149,22 +150,21 @@ const pickCards = (team: DraftTeam, revealed: boolean): CardModel[] => {
 };
 
 /*
- * Card layout of a side (870 px wide): three cards on top, two below, so each
- * shows more of the splash art. Revealed, the top row is top, jungle and mid
- * and the bottom row the bot lane duo.
+ * Card layout of a side (870 px wide): three cards on top and two, centred,
+ * below, all the same size. Revealed, the top row is top, jungle and mid and
+ * the bottom row the bot lane duo.
  */
 const SIDE_W = 870;
 const GAP = 12;
 const ROW_H = 350;
-const TOP_W = (SIDE_W - 2 * GAP) / 3;
-const BOTTOM_W = (SIDE_W - GAP) / 2;
+const CARD_W = (SIDE_W - 2 * GAP) / 3;
+const BOTTOM_INSET = (SIDE_W - (2 * CARD_W + GAP)) / 2;
 
 /** Where slot 0-4 sits; `mirrored` puts slot 0 at the top right (red while drafting). */
 const slotBox = (slot: number, mirrored: boolean) => {
   const top = slot < 3;
-  const w = top ? TOP_W : BOTTOM_W;
-  const x = (top ? slot : slot - 3) * (w + GAP);
-  return { x: mirrored ? SIDE_W - x - w : x, y: top ? 0 : ROW_H + GAP, w };
+  const x = top ? slot * (CARD_W + GAP) : BOTTOM_INSET + (slot - 3) * (CARD_W + GAP);
+  return { x: mirrored ? SIDE_W - x - CARD_W : x, y: top ? 0 : ROW_H + GAP };
 };
 
 const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; revealed: boolean }> = ({ card, side, lookup, revealed }) => {
@@ -181,8 +181,8 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
         <img
           // A new key restarts the lock-in flash when the champion changes.
           key={`${champion.key}-${locked}`}
-          src={splashArt(champion.key, 0)}
-          className={`absolute inset-0 w-full h-full object-cover object-[50%_20%] ${locked ? "draft-lock-in" : "draft-hover-art"}`}
+          src={loadingArt(champion.key, 0)}
+          className={`absolute inset-0 w-full h-full object-cover object-[50%_15%] ${locked ? "draft-lock-in" : "draft-hover-art"}`}
           alt=""
         />
       )}
@@ -190,10 +190,10 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
       {champion && locked && skin > 0 && (
         <img
           key={`${champion.key}-${skin}`}
-          src={splashArt(champion.key, skin)}
+          src={loadingArt(champion.key, skin)}
           onLoad={(e) => e.currentTarget.setAttribute("data-loaded", "")}
           onError={(e) => (e.currentTarget.style.display = "none")}
-          className="absolute inset-0 w-full h-full object-cover object-[50%_20%] draft-skin-in"
+          className="absolute inset-0 w-full h-full object-cover object-[50%_15%] draft-skin-in"
           alt=""
         />
       )}
@@ -211,7 +211,8 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
               <img src={positionIcon(player.position)} className="w-[26px] h-[26px]" alt="" />
               <span className="arcane-title text-[22px] font-bold arcane-gold leading-none">{ROLE_LABEL[player.position] ?? ""}</span>
             </div>
-            <div className="text-[34px] leading-tight text-white font-bold truncate mt-1">{player.player_name}</div>
+            {/* A name too long for the card slides slowly back and forth. */}
+            <Marquee text={player.player_name} className="text-[34px] leading-tight text-white font-bold mt-1" />
           </div>
         )}
         <div className={`arcane-title text-[16px] font-bold tracking-[0.12em] truncate ${locked ? "text-white/75" : "text-white/55"}`}>
@@ -223,8 +224,8 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
 };
 
 /**
- * A side's five cards, absolutely placed so a card glides (and resizes) to
- * its new slot when the roles are revealed.
+ * A side's five cards, absolutely placed so a card glides to its new slot
+ * when the roles are revealed.
  */
 const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean }> = ({
   team,
@@ -245,7 +246,7 @@ const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revea
           <div
             key={card.turn}
             className="absolute top-0 left-0 draft-card-slot"
-            style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: box.w, height: ROW_H, "--turn": card.turn } as React.CSSProperties}
+            style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: CARD_W, height: ROW_H, "--turn": card.turn } as React.CSSProperties}
           >
             <PickCard card={card} side={side} lookup={lookup} revealed={revealed} />
           </div>

@@ -81,9 +81,7 @@
   /* The reveal: after the last lock-in has flashed, each card lifts, glides to
      its player's role and settles, one after another; then the roles appear. */
   .draft-card-slot {
-    transition-property: transform, width;
-    transition-duration: 900ms;
-    transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+    transition: transform 900ms cubic-bezier(0.65, 0, 0.35, 1);
     transition-delay: calc(1100ms + var(--turn) * 90ms);
   }
   .draft-card-shuffle { animation: draft-lift 1300ms cubic-bezier(0.65, 0, 0.35, 1) both; animation-delay: calc(900ms + var(--turn) * 90ms); }
