@@ -239,6 +239,10 @@ const ELEMENTS: Record<string, { Icon: React.FC<IconProps>; colour: string }> = 
   Elder: { Icon: ElderIcon, colour: "text-[#bba8ee]" },
 };
 
+/** The element's colour as a hex code (`#rrggbb`), or `undefined` for an unknown element. */
+export const elementHex = (element?: string | null) =>
+  element ? ELEMENTS[element]?.colour.match(/#[0-9a-f]{6}/i)?.[0] : undefined;
+
 /**
  * A dragon by element name (`Infernal`, `Ocean`, `Mountain`, `Cloud`,
  * `Hextech`, `Chemtech`, `Elder`, as in mapTerrain); anything else, e.g. an
