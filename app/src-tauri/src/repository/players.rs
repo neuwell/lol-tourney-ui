@@ -108,9 +108,13 @@ pub struct Item {
     /// 0-5 are the inventory, 6 is the trinket; see `usecase::roster` for the
     /// Role Quest slot.
     pub slot: u32,
-    /// Stack size (e.g. up to 2 Control Wards).
+    /// How many are in the slot (e.g. up to 2 Control Wards). Not a
+    /// trinket's charges: a Stealth Ward is 1 all game (2026-11 replay).
     #[serde(default = "one")]
     pub count: u32,
+    /// Used up when used (potions, Control Wards).
+    #[serde(default)]
+    pub consumable: bool,
     // `price` isn't read: it is only the last recipe step's cost (Black Cleaver
     // 225, not 3000; Data Dragon's `gold.base`). The overlay takes item values
     // from Data Dragon's `gold.total` instead.

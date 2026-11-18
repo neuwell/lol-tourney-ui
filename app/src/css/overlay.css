@@ -1,7 +1,8 @@
 /*
  * Arcane theme for the broadcast overlay, kept flat for long viewing: solid
  * translucent night-indigo panels, thin gold lines, sapphire (blue side) and
- * ruby (red side). No gradients, glows or idle animation.
+ * ruby (red side). No gradients, glows or idle animation (one exception: the
+ * soul slot pulses while a team is one dragon from the soul).
  */
 /* In Tailwind's components layer, so utility classes (absolute, rounded-*, ...) still win. */
 @layer components {
@@ -92,9 +93,23 @@
     box-shadow: 0 0 0 1px var(--arcane-gold-line);
   }
 
+  /* The soul slot of a team one dragon from the soul (Scoreboard): a slow,
+     soft pulse, the one idle animation in the overlay. */
+  .soul-point {
+    animation: soul-point 1.6s ease-in-out infinite alternate;
+  }
+  @keyframes soul-point {
+    from { opacity: 0.15; }
+    to { opacity: 1; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .arcane-fade-out {
       animation-duration: 1ms !important;
+    }
+    /* Still marked, just not pulsing. */
+    .soul-point {
+      animation: none;
     }
   }
 }

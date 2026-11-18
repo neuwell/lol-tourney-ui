@@ -3,7 +3,7 @@ import type { ViewState } from "../../bindings/ViewState";
 import type { TeamScore } from "../../bindings/TeamScore";
 import { formatTime } from "../../lib/time";
 import { PANEL, SIDE, type Side } from "./theme";
-import { ElementIcon, GoldIcon, GrubIcon, InhibitorIcon, TowerIcon } from "./icons";
+import { ElementIcon, elementHex, GoldIcon, GrubIcon, InhibitorIcon, TowerIcon } from "./icons";
 import type { TeamBase } from "../../bindings/TeamBase";
 import type { Structure } from "../../bindings/Structure";
 import SlideDown from "./SlideDown";
@@ -17,66 +17,136 @@ const Stat: React.FC<{ icon: React.ReactNode; value: React.ReactNode; large?: bo
   </div>
 );
 
-/** Index of the dragon that secured the soul: the fourth elemental (non-Elder) one. */
-const soulDragonIndex = (dragons: string[]) => {
-  let elemental = 0;
-  return dragons.findIndex((kind) => kind !== "Elder" && ++elemental === 4);
+// The three dragons before the soul, growing outwards towards the soul slot (px).
+const DRAGON_SLOTS = [16, 19, 22];
+const SOUL_SLOT = 28;
+// An empty slot: a plain disc a shade lighter than the bar.
+const SLOT_BG = "bg-white/10";
+
+/** An element's icon at `px` pixels. */
+const SizedElement: React.FC<{ element?: string | null; px: number }> = ({ element, px }) => (
+  <span className="inline-flex" style={{ width: px, height: px }}>
+    <ElementIcon element={element} className="w-full h-full" />
+  </span>
+);
+
+/**
+ * The soul slot, the fourth. Empty, a plain disc (no faint element in it:
+ * a greyed dragon reads as one that was taken). While the team is one dragon
+ * from the soul and the dragon is up (LIVE), it pulses in the rift's element
+ * colour. Taken, an opaque disc
+ * in the element's colour, ringed in the element's colour and gold, so it
+ * reads clearly over whatever the game shows behind the bar. The rings are
+ * drawn inside the disc, so it stays within the bar.
+ */
+const SoulSlot: React.FC<{ element: string | null; taken: boolean; atSoulPoint: boolean; riftElement: string | null }> = ({
+  element,
+  taken,
+  atSoulPoint,
+  riftElement,
+}) => {
+  const size = { width: SOUL_SLOT, height: SOUL_SLOT };
+  if (!taken) {
+    const hex = elementHex(riftElement) ?? "#d9bd82";
+    return (
+      <span className={`relative rounded-full shrink-0 ${SLOT_BG}`} style={size}>
+        {atSoulPoint && (
+          <span
+            title="Soul point"
+            className="soul-point absolute inset-0 rounded-full"
+            style={{ background: `${hex}40`, boxShadow: `inset 0 0 0 2px ${hex}` }}
+          />
+        )}
+      </span>
+    );
+  }
+  const hex = elementHex(element) ?? "#d9bd82";
+  return (
+    <span title="Dragon Soul" className="relative flex items-center justify-center rounded-full shrink-0 bg-[#15161b]" style={size}>
+      <span className="absolute inset-0 rounded-full" style={{ background: `${hex}40` }} />
+      <span
+        className="absolute inset-0 rounded-full"
+        style={{ boxShadow: `inset 0 0 0 1.5px #d9bd82, inset 0 0 0 3px #15161b, inset 0 0 0 4.5px ${hex}` }}
+      />
+      <span className="relative inline-flex">
+        <SizedElement element={element} px={16} />
+      </span>
+    </span>
+  );
 };
 
-const Dragons: React.FC<{ dragons: string[]; side: Side; hasSoul: boolean }> = ({ dragons: taken, side, hasSoul }) => {
-  // Elders aren't listed here (their buff shows in the drake timer's area).
-  const dragons = taken.filter((kind) => kind !== "Elder");
-  const soulAt = hasSoul ? soulDragonIndex(dragons) : -1;
+/** The four dragon slots, filling from the centre outwards: three dragons, then the soul. */
+const DragonSlots: React.FC<{
+  dragons: string[];
+  side: Side;
+  riftElement: string | null;
+  hasSoul: boolean;
+  soulOpen: boolean;
+  drakeLive: boolean;
+}> = ({ dragons, side, riftElement, hasSoul, soulOpen, drakeLive }) => {
+  // The fourth elemental dragon secures the soul, of its own element.
+  const taken = hasSoul || dragons.length >= 4;
+  // One dragon away from the soul, while no one has it yet and that dragon is up.
+  const atSoulPoint = !taken && soulOpen && drakeLive && dragons.length === 3;
   return (
-    <div className={`flex gap-1 ${side === "blue" ? "flex-row-reverse" : ""}`}>
-      {dragons.map((kind, i) => (
-        // Unknown elements (entered by hand before the rift transformed) get the plain dragon.
-        // The soul dragon is ringed in gold.
+    // The first dragon is next to the centre (mirrored for blue, whose centre is on the right).
+    <div className={`flex items-center gap-1.5 ${side === "blue" ? "flex-row-reverse" : ""}`}>
+      {DRAGON_SLOTS.map((px, i) => (
         <span
           key={i}
-          title={i === soulAt ? "Dragon Soul" : undefined}
-          className={`w-6 h-6 flex items-center justify-center rounded-full ${
-            i === soulAt ? "ring-[1.5px] ring-[#d9bd82] overlay-bg-well" : ""
-          }`}
+          className={`flex items-center justify-center rounded-full shrink-0 ${SLOT_BG}`}
+          style={{ width: px, height: px }}
         >
-          <ElementIcon element={kind} className={i === soulAt ? "w-4 h-4" : "w-5 h-5"} />
+          {/* Unknown elements (entered by hand before the rift transformed) get the plain dragon. */}
+          {dragons[i] !== undefined && <SizedElement element={dragons[i]} px={Math.round(px * 0.64)} />}
         </span>
       ))}
+      <SoulSlot element={dragons[3] ?? riftElement} taken={taken} atSoulPoint={atSoulPoint} riftElement={riftElement} />
     </div>
   );
 };
 
-/** One team's half: name and stats, mirrored for red so both read outward-in. */
-const TeamHalf: React.FC<{ side: Side; name: string; score?: TeamScore; hasSoul: boolean; fallbackGold: number | null }> = ({
-  side,
-  name,
-  score,
-  hasSoul,
-  fallbackGold,
-}) => {
+/**
+ * One team's half, mirrored for red so both read outward-in. Top row: name
+ * at the outer edge, towers and gold towards the centre; bottom row:
+ * voidgrubs at the outer edge, the dragon slots under the gold. Icons stay
+ * on the left of their values on both sides.
+ */
+const TeamHalf: React.FC<{
+  side: Side;
+  name: string;
+  score?: TeamScore;
+  hasSoul: boolean;
+  /** Whether no team has the soul yet. */
+  soulOpen: boolean;
+  /** Whether the next dragon is up (its timer reads LIVE). */
+  drakeLive: boolean;
+  riftElement: string | null;
+  fallbackGold: number | null;
+}> = ({ side, name, score, hasSoul, soulOpen, drakeLive, riftElement, fallbackGold }) => {
   // A TeamScore field is null until something provides it (gold: the
   // scoreboard OCR, or else the players' item values; voidgrubs: the
   // announcement OCR); it starts from 0 like a fresh game.
   const gold = (score?.gold ?? fallbackGold ?? 0) / 1000;
-  // Outer edge -> centre: name, towers, gold (gold is the most important, so larger and next to the kills).
-  const stats = [
-    <Stat key="towers" icon={<TowerIcon title="Towers" />} value={score?.towers ?? 0} />,
-    <Stat key="gold" icon={<GoldIcon title="Gold" className="w-6 h-6" />} value={`${gold.toFixed(1)}k`} large />,
-  ];
-  const grubs = (
-    <Stat key="grubs" icon={<GrubIcon title="Voidgrubs" className="w-4 h-4" />} value={score?.grubs ?? 0} />
-  );
-  const blue = side === "blue";
+  // Elders aren't listed here (their buff shows in the drake timer's area).
+  const dragons = (score?.dragons ?? []).filter((kind) => kind !== "Elder");
+  // Outer edge on the left for blue, on the right for red.
+  const row = `flex items-center justify-between ${side === "blue" ? "" : "flex-row-reverse"}`;
   return (
-    <div className="flex-1 flex flex-col">
-      <div className={`flex items-center justify-between gap-5 h-12 ${blue ? "" : "flex-row-reverse"}`}>
+    <div className="flex-1 h-[76px] flex flex-col justify-center gap-1 text-white">
+      <div className={`${row} h-10`}>
         <span className={`arcane-title text-xl font-black uppercase ${SIDE[side].text}`}>{name}</span>
-        <div className={`flex items-center gap-4 text-white ${blue ? "" : "flex-row-reverse"}`}>{stats}</div>
+        {/* Gold is the most important, so larger and next to the kills. */}
+        <div className={`flex items-center gap-5 ${side === "blue" ? "" : "flex-row-reverse"}`}>
+          <Stat icon={<TowerIcon title="Towers" />} value={score?.towers ?? 0} />
+          <Stat icon={<GoldIcon title="Gold" className="w-6 h-6" />} value={`${gold.toFixed(1)}k`} large />
+        </div>
       </div>
-      {/* Second row: voidgrubs at the outer edge, dragons towards the centre. */}
-      <div className={`h-7 flex items-center justify-between text-white ${blue ? "" : "flex-row-reverse"}`}>
-        <div className="[&_span.arcane-num]:text-base">{grubs}</div>
-        <Dragons dragons={score?.dragons ?? []} side={side} hasSoul={hasSoul} />
+      <div className={`${row} h-7`}>
+        <div className="[&_span.arcane-num]:text-base">
+          <Stat icon={<GrubIcon title="Voidgrubs" className="w-4 h-4" />} value={score?.grubs ?? 0} />
+        </div>
+        <DragonSlots dragons={dragons} side={side} riftElement={riftElement} hasSoul={hasSoul} soulOpen={soulOpen} drakeLive={drakeLive} />
       </div>
     </div>
   );
@@ -127,6 +197,9 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const blue = game?.scoreboard.blue;
   const red = game?.scoreboard.red;
   const soulOwner = game?.next_drake.soul_owner ?? null;
+  const soulElement = game?.next_drake.soul ?? null;
+  // The next dragon is up: the same test as the drake timer's "LIVE".
+  const drakeLive = Math.floor((game?.next_drake.respawn_time ?? 300) - (game?.game_time ?? 0)) <= 0;
   // Team gold when the scoreboard couldn't be read: the players' gold as the stats table shows it.
   const itemCosts = useItemCosts(useDataDragonVersion());
   const fallbackGold = (side: Side) => teamGold(game?.roster[side] ?? [], itemCosts);
@@ -135,29 +208,31 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
     // Centred by left/right 0 and auto margins rather than a translate: OBS's
     // built-in browser can be an older Chromium that ignores Tailwind 4's
     // `translate` property, which left the bar shifted right.
-    <div className="absolute top-0 left-0 right-0 mx-auto w-[820px]">
+    <div className="absolute top-0 left-0 right-0 mx-auto w-[920px]">
       <div className={`relative flex items-stretch ${PANEL} rounded-b-lg overflow-hidden`}>
         {/* Side colour bars that fade out top and bottom. */}
         <div className={`absolute left-0 inset-y-2 w-1 rounded-full ${SIDE.blue.accent}`} />
         <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent}`} />
 
         <div className="flex-1 pl-6 pr-4">
-          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} fallbackGold={fallbackGold("blue")} />
+          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} soulOpen={soulOwner === null} drakeLive={drakeLive} riftElement={soulElement} fallbackGold={fallbackGold("blue")} />
         </div>
 
         <div className="arcane-rule-v my-2" />
         <div className="w-44 flex flex-col items-center justify-center py-1">
-          <div className="flex items-center gap-3">
-            <span className="arcane-num text-4xl font-black text-[#cfe4ff]">{blue?.kills ?? 0}</span>
+          {/* Two equal columns either side of the star, so it stays dead centre
+              whatever the digits (9 vs 12 shifts nothing). */}
+          <div className="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+            <span className="arcane-num text-4xl font-black text-[#cfe4ff] text-right">{blue?.kills ?? 0}</span>
             <span className="arcane-star text-sm">✦</span>
-            <span className="arcane-num text-4xl font-black text-[#ffd3da]">{red?.kills ?? 0}</span>
+            <span className="arcane-num text-4xl font-black text-[#ffd3da] text-left">{red?.kills ?? 0}</span>
           </div>
-          <Clock text={formatTime(game?.game_time ?? 0)} className="arcane-num arcane-gold text-sm font-bold" />
+          <Clock text={formatTime(game?.game_time ?? 0)} className="arcane-num arcane-gold text-lg font-bold leading-tight" />
         </div>
         <div className="arcane-rule-v my-2" />
 
         <div className="flex-1 pl-4 pr-6">
-          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} fallbackGold={fallbackGold("red")} />
+          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} soulOpen={soulOwner === null} drakeLive={drakeLive} riftElement={soulElement} fallbackGold={fallbackGold("red")} />
         </div>
       </div>
 

@@ -71,13 +71,15 @@ const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
   const baronUnderDrake = baronBuff?.side === "red" ? baronBuff : null;
   // While an objective's buff is shown in the other column, its own slot keeps
   // its usual look but reads "SLAIN" instead of a respawn time.
+  const baronText = baronUnderDrake ? "SLAIN" : formatTime(baronTime, true);
+  const drakeText = elderUnderBaron ? "SLAIN" : formatTime(drakeTime, true);
   const baronTimer = (
     <Timer
       side="left"
       icon={<BaronSideIcon name={baronName} />}
       iconClass={baronUnderDrake ? SLAIN_ICON : ""}
       label={baronName}
-      time={baronUnderDrake ? "SLAIN" : formatTime(baronTime, true)}
+      time={baronText}
     />
   );
 
@@ -85,13 +87,13 @@ const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
     <>
       {/* 左上(青の列): バロン(グラブ・ヘラルド)。青のバロンバフはこの枠に、青のエルダーバフはこの下に。赤がバロンバフ中はタイマーに小さく「SLAIN」 */}
       <div className="absolute top-2 left-2 flex flex-col items-start gap-1.5">
-        <Slot id={baronInOwnSlot ? "buff" : "timer"}>{baronInOwnSlot ? baronBuffPanel(baronInOwnSlot) : baronTimer}</Slot>
+        <Slot id={baronInOwnSlot ? "buff" : "timer"} live={baronText === "LIVE"}>{baronInOwnSlot ? baronBuffPanel(baronInOwnSlot) : baronTimer}</Slot>
         <ExtraSlot buff={elderUnderBaron}>{elderUnderBaron && elderBuffPanel(elderUnderBaron)}</ExtraSlot>
       </div>
 
       {/* 右上(赤の列): ドラゴン。赤のエルダーバフはこの枠に、赤のバロンバフはこの下に。青がエルダーバフ中はタイマーに小さく「SLAIN」 */}
       <div className="absolute top-2 right-2 flex flex-col items-end gap-1.5">
-        <Slot id={elderInOwnSlot ? "buff" : "timer"}>
+        <Slot id={elderInOwnSlot ? "buff" : "timer"} live={drakeText === "LIVE"}>
           {elderInOwnSlot ? (
             elderBuffPanel(elderInOwnSlot)
           ) : (
@@ -101,7 +103,7 @@ const ObjectiveTimers: React.FC<{ state?: ViewState }> = ({ state }) => {
               iconClass={elderUnderBaron ? SLAIN_ICON : ""}
               label={justTaken ? `${teamName(justTaken.side)} 獲得` : (nextDrake ?? "Drake")}
               labelClass={justTaken ? SIDE[justTaken.side].text : "arcane-gold"}
-              time={elderUnderBaron ? "SLAIN" : formatTime(drakeTime, true)}
+              time={drakeText}
             />
           )}
         </Slot>
@@ -126,13 +128,15 @@ const formatBuffTime = (secs: number) => {
 
 // One area per objective: its respawn timer, or (while it lasts) the buff it
 // gave, which lays its parts out in one row and so is wider (about 1.5x) and
-// stands out. The width eases between the two.
+// stands out. While the objective is up ("LIVE") the timer stretches to 1.2x,
+// between the two, so going live catches the eye. The width eases between them.
 const SLOT = "w-[150px] h-14 transition-[width] duration-500 ease-in-out";
+const LIVE_SLOT = "w-[180px] h-14 transition-[width] duration-500 ease-in-out";
 const BUFF_SLOT = "w-[230px] h-14 transition-[width] duration-500 ease-in-out";
 
-/** Swaps between timer and buff in the same place with a soft fade. */
-const Slot: React.FC<{ id: string; children: React.ReactNode }> = ({ id, children }) => (
-  <CrossFade id={id} className={`${id === "buff" ? BUFF_SLOT : SLOT} z-10`}>
+/** Swaps between timer and buff in the same place with a soft fade; `live` widens the timer. */
+const Slot: React.FC<{ id: string; live?: boolean; children: React.ReactNode }> = ({ id, live, children }) => (
+  <CrossFade id={id} className={`${id === "buff" ? BUFF_SLOT : live ? LIVE_SLOT : SLOT} z-10`}>
     {children}
   </CrossFade>
 );

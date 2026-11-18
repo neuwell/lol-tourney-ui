@@ -51,6 +51,8 @@ pub struct PlayerView {
 pub struct ItemView {
     pub id: u32,
     pub count: u32,
+    /// Used up when used (potions, Control Wards): the overlay shows how many.
+    pub consumable: bool,
     /// Active item cooldown; `null` when ready or unknown (the game client
     /// doesn't expose cooldowns).
     pub cooldown: Option<Cooldown>,
@@ -144,6 +146,7 @@ fn inventory(p: &Player) -> Inventory {
         let view = Some(ItemView {
             id: item.item_id,
             count: item.count,
+            consumable: item.consumable,
             cooldown: running(item.cooldown),
         });
         match item.slot {
@@ -288,6 +291,7 @@ mod tests {
             item_id,
             slot,
             count,
+            consumable: false,
             cooldown: None,
         };
         let mut p = player("A", "ORDER", "BOTTOM", "");
@@ -304,6 +308,7 @@ mod tests {
             Some(ItemView {
                 id: 6672,
                 count: 1,
+                consumable: false,
                 cooldown: None
             })
         );
@@ -313,6 +318,7 @@ mod tests {
             Some(ItemView {
                 id: 3340,
                 count: 1,
+                consumable: false,
                 cooldown: None
             })
         );
@@ -321,6 +327,7 @@ mod tests {
             Some(ItemView {
                 id: 3006,
                 count: 1,
+                consumable: false,
                 cooldown: None
             })
         );
@@ -364,6 +371,22 @@ mod tests {
         assert_eq!((v.total_gold, v.shutdown_gold), (Some(9500), None));
         // The screen's CS over the API's (40).
         assert_eq!(v.creep_score, 44);
+    }
+
+    #[test]
+    fn consumables_are_marked_as_such() {
+        let p: Player = serde_json::from_str(
+            r#"{"team": "ORDER", "items": [
+                {"itemID": 2055, "slot": 1, "count": 1, "consumable": true},
+                {"itemID": 3340, "slot": 6, "count": 1, "consumable": false},
+                {"itemID": 3089, "slot": 0}
+            ]}"#,
+        )
+        .unwrap();
+        let v = view(&p, &GoldBook::default());
+        assert!(v.items[1].unwrap().consumable);
+        assert!(!v.trinket.unwrap().consumable);
+        assert!(!v.items[0].unwrap().consumable);
     }
 
     #[test]

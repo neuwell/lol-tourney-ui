@@ -42,10 +42,6 @@ export const CooldownVeil: React.FC<{ cooldown: Cooldown | null }> = ({ cooldown
   return <div className="cooldown-veil" style={{ height: `${left * 100}%` }} />;
 };
 
-// Wards whose count is always shown: Control Ward (held), Stealth Ward trinket
-// (charges, as reported in `count`; Oracle Lens / Farsight have none).
-const WARD_ITEMS = [2055, 3340];
-
 // Item slot sizes: "sm" (24px) in the detail card, "md" (30px) in the stats table.
 const ITEM_BOX = { sm: "w-6 h-6", md: "w-[30px] h-[30px]" } as const;
 // Space between the inventory and the pockets (tighter in the stats table, where every pixel counts).
@@ -71,8 +67,10 @@ const ItemIcon: React.FC<{ item: ItemView | null; version: string; className: st
       />
     )}
     {item && <CooldownVeil cooldown={item.cooldown} />}
-    {item && (item.count > 1 || WARD_ITEMS.includes(item.id)) && (
-      // A plain number in the corner (stack size; for Control Wards, always shown).
+    {item?.consumable && (
+      // How many of a consumable are held (potions, Control Wards), shown at 1
+      // too so 1 of 2 reads at a glance. Trinkets have none: the game reports
+      // a Stealth Ward as 1 whatever its charges.
       <span className="absolute -bottom-0.5 right-0 text-[11px] leading-none font-bold text-white arcane-num [paint-order:stroke] [-webkit-text-stroke:2px_rgb(var(--overlay-bg-rgb))]">
         {item.count}
       </span>
