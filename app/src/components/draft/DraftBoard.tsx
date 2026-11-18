@@ -52,16 +52,20 @@ const phaseTitle = (draft: Draft): string => {
 /** Seconds left on the clock, and the share of the turn left (0-1). */
 const useClock = (draft: Draft | null | undefined) => {
   const now = useNow(100);
-  if (!draft || draft.ends_at_ms === null) return { seconds: null, share: 1 };
+  if (!draft || draft.ends_at_ms === null) return { seconds: null, left: 0, share: 1 };
   const left = Math.max(0, draft.ends_at_ms - now);
   return {
     seconds: Math.ceil(left / 1000),
+    left,
     share: draft.total_ms > 0 ? Math.min(1, left / draft.total_ms) : 0,
   };
 };
 
 const Header: React.FC<{ draft?: Draft | null; teams: ViewState["teams"] }> = ({ draft, teams }) => {
-  const { seconds, share } = useClock(draft);
+  const { seconds, left, share } = useClock(draft);
+  // The last seconds before the game loads count down in tenths.
+  const clock =
+    seconds === null ? "--" : draft?.phase === "game_starting" ? (Math.ceil(left / 100) / 10).toFixed(1) : String(seconds).padStart(2, "0");
   const turn = draft?.turn;
   const urgent = seconds !== null && seconds <= 5 && draft?.phase === "ban_pick";
   return (
@@ -72,7 +76,7 @@ const Header: React.FC<{ draft?: Draft | null; teams: ViewState["teams"] }> = ({
           {draft ? phaseTitle(draft) : "CHAMPION SELECT"}
         </div>
         <div className={`arcane-num text-[64px] leading-none font-bold mt-1 ${urgent ? "draft-urgent" : "text-white"}`}>
-          {seconds !== null ? String(seconds).padStart(2, "0") : "--"}
+          {clock}
         </div>
         {turn && (
           <div className="flex items-center gap-3 mt-2 arcane-title text-[15px] font-bold tracking-[0.2em]">
