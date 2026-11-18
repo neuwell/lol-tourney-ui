@@ -67,6 +67,7 @@ pub struct DraftBan {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct DraftPick {
+    #[cfg_attr(test, ts(type = "number"))]
     pub cell_id: i64,
     /// Riot ID game name; empty when the client hides it.
     pub player_name: String,
@@ -79,7 +80,9 @@ pub struct DraftPick {
     pub active: bool,
     /// Skin number of the champion (Data Dragon `<Champion>_<n>.jpg`).
     pub skin_num: u32,
+    #[cfg_attr(test, ts(type = "number"))]
     pub spell1_id: u64,
+    #[cfg_attr(test, ts(type = "number"))]
     pub spell2_id: u64,
     /// Which pick of the side this is in draft order (1-5), once it has a turn.
     pub pick_order: Option<u32>,

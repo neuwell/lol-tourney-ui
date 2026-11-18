@@ -49,6 +49,7 @@ export default defineConfig(async () => ({
       input: {
         main: 'index.html',
         viewer: 'viewer.html',
+        draft: 'draft.html',
       }
     }
   }

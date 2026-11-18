@@ -27,6 +27,19 @@ League of Legends の試合ステータス（ゲーム時間、ドラゴンや�
 2. OBS で「ソース → ブラウザ」を追加し、URL に貼り付けます。幅 1920・高さ 1080 にしてください（オーバーレイはこのサイズで配置しています）。背景は透過されます。
 3. 「配信」タブの「データ取得」を ON にすると、取得が始まります。Windows では隣の「画面の読み取り」も ON にします（アナウンスとスコアボードの OCR）。
 
+### バンピック画面（チャンピオンセレクト）
+
+試合前のバンピックを、プロの大会配信のような専用画面で表示します。OBS ではシーンを分け、試合中のオーバーレイとは別のブラウザソースにしてください。
+
+1. 配信 PC の League クライアントで、カスタム試合（トーナメントドラフト）に**観戦者として**参加します。観戦者もチャンピオンセレクトをリアルタイムで見られ、アプリはその情報を League クライアントの API（LCU）から 0.5 秒ごとに読みます。
+2. Control Panel の「配信」タブにある「バンピック」の URL（本番ビルドでは `http://localhost:3939/draft`）を、OBS のブラウザソース（幅 1920・高さ 1080）に設定します。こちらは背景つきです。
+3. 「データ取得」を ON にします。スイッチの下に League クライアントとの接続状況が出ます。
+
+- 表示するもの: フェーズ（BAN PHASE 1 / PICK PHASE 1 / BAN PHASE 2 / PICK PHASE 2 / FINALIZATION）、残り時間、どちらのチームの何番目のバン・ピックか、ピック（選択中のチャンピオンは暗く、確定すると光って表示）、バン（3 + 2）、ピック順（B1〜B5・R1〜R5）、確定後のサモナースペル、ファイナライズで選んだスキン
+- チーム名は「設定」タブのものを使います。チャンピオンセレクトが終わっても、次のチャンピオンセレクトが始まるまで最後の結果を表示し続けます
+- LCU への接続情報は、League クライアントの `lockfile`（`C:\Riot Games\League of Legends\lockfile`、macOS は `/Applications/League of Legends.app/Contents/LoL/lockfile`）から読みます。別の場所にインストールしている場合は、起動中の `LeagueClientUx` のコマンドラインから探します。環境変数 `LCU_LOCKFILE` で `lockfile` の場所を指定することもできます
+- LCU は Riot の非公式 API です。クライアントの更新で使えなくなることがあります
+
 Control Panel はダークテーマで、3 つのタブに分かれています。
 
 - 配信: 配信中に使うもの。「データ取得」と「画面の読み取り」のスイッチ、OBS 用の Viewer URL、読み取りの結果（スコアボードを読めた人数、最後に読んだアナウンスと取り消し）
@@ -111,6 +124,19 @@ yarn mock:status                           # 今のゲーム時間と速さ
 # 別のターミナルで、アプリの接続先をモックに切り替えて起動
 DEV_LOL_API_URL=http://localhost:3999/liveclientdata yarn tauri dev
 ```
+
+モックはバンピック（LCU のチャンピオンセレクト）も再生します（`mock/lcu/draft.mjs`）。トーナメントドラフトの 20 手を、1 手 6 秒（`MOCK_DRAFT_STEP` で変更）で進めます。
+
+```sh
+MOCK_DRAFT_STEP=4 yarn mock                # 1 手 4 秒で再生
+curl localhost:3999/mock/draft/reset       # バンピックを最初からやり直す
+curl "localhost:3999/mock/draft/step?n=12" # 13 手目（0 始まり。20 でファイナライズ）に移動
+
+# アプリをモックの LCU につなぐ。DEV_AUTO_TRACK=1 で起動時から「データ取得」を ON にする
+DEV_LCU_URL=http://localhost:3999/lcu DEV_LOL_API_URL=http://localhost:3999/liveclientdata DEV_AUTO_TRACK=1 yarn tauri dev
+```
+
+バンピック画面は `http://localhost:1420/draft.html` で開けます。
 
 開発モード（`yarn tauri dev`）の Viewer URL は `http://localhost:1420/viewer.html` です。Vite が `/ws` と `/api` をアプリのサーバーに中継し、`http://localhost:3939/` にアクセスした場合も Vite にリダイレクトします。
 

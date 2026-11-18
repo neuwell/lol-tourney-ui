@@ -17,6 +17,8 @@ use state::{Teams, Tracker, ViewState};
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ViewerInfo {
     url: Option<String>,
+    /// The champion select scene.
+    draft_url: Option<String>,
     error: Option<String>,
 }
 
@@ -212,6 +214,10 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let tracker = Arc::new(Tracker::new(LiveClient::from_env()?, LcuClient::new()?));
+            // For working against the mock without clicking Start every launch.
+            if std::env::var_os("DEV_AUTO_TRACK").is_some() {
+                tracker.set_tracking(true);
+            }
 
             let poller = tracker.clone();
             tauri::async_runtime::spawn(async move { poller.run().await });
@@ -225,9 +231,11 @@ pub fn run() {
                 Ok(viewer) => {
                     log::info!("viewer: {}", viewer.url);
                     let url = viewer.url.clone();
+                    let draft_url = viewer.draft_url.clone();
                     tauri::async_runtime::spawn(server::serve(viewer, handle, tracker.clone()));
                     ViewerInfo {
                         url: Some(url),
+                        draft_url: Some(draft_url),
                         error: None,
                     }
                 }
@@ -235,6 +243,7 @@ pub fn run() {
                     log::error!("failed to start viewer server: {e}");
                     ViewerInfo {
                         url: None,
+                        draft_url: None,
                         error: Some(e.to_string()),
                     }
                 }

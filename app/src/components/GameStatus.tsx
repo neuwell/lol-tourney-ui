@@ -133,7 +133,7 @@ const GameStatus: React.FC = () => {
   const [viewer, setViewer] = useState<ViewerInfo>();
   const [blue, setBlue] = useState("");
   const [red, setRed] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string>();
   const [version, setVersion] = useState<string>();
 
   useEffect(() => {
@@ -172,6 +172,14 @@ const GameStatus: React.FC = () => {
     : state?.connected
       ? { text: `ゲームに接続中${game ? `（${formatTime(game.game_time)}）` : ""}`, className: GOOD }
       : { text: `ゲームに未接続: ${state?.last_error ?? "待機中"}`, className: BAD };
+  const lcu = state?.lcu;
+  const draftStatus = !tracking
+    ? { text: "取得を停止しています", className: muted }
+    : lcu?.in_champ_select
+      ? { text: "チャンピオンセレクトを取得中", className: GOOD }
+      : lcu?.connected
+        ? { text: `League クライアントに接続中${state?.draft ? "（前回のバンピックを表示中）" : "（チャンピオンセレクト待ち）"}`, className: muted }
+        : { text: `League クライアントに未接続: ${lcu?.error ?? "待機中"}`, className: BAD };
   const reading = { text: `${ocrState.label}${ocr?.error ? `: ${ocr.error}` : ""}`, className: ocrState.className };
 
   const applyTeams = (e: React.FormEvent) => {
@@ -179,12 +187,25 @@ const GameStatus: React.FC = () => {
     call("set_teams", { teams: { blue, red } });
   };
 
-  const copyUrl = async () => {
-    if (!viewer?.url) return;
-    await navigator.clipboard.writeText(viewer.url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const copyUrl = async (url: string) => {
+    await navigator.clipboard.writeText(url);
+    setCopied(url);
+    setTimeout(() => setCopied(undefined), 1500);
   };
+  const urlRow = (label: string, url: string) => (
+    <div className="flex items-center gap-2 min-w-0">
+      <span className={`w-24 shrink-0 text-xs ${muted}`}>{label}</span>
+      <code className={`flex-1 min-w-0 h-8 leading-8 truncate ${code}`} title={url}>
+        {url}
+      </code>
+      <button onClick={() => copyUrl(url)} className={`${grey} w-32`}>
+        {copied === url ? "コピーしました" : "URL をコピー"}
+      </button>
+      <button onClick={() => openUrl(url)} className={`${grey} w-32`}>
+        ブラウザで開く
+      </button>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-[#121318] text-sm text-[#e6e8ee]">
@@ -232,27 +253,28 @@ const GameStatus: React.FC = () => {
                   status={reading}
                 />
               </div>
+              <div className="mt-3 flex items-center gap-2 text-xs">
+                <span className={`shrink-0 ${muted}`}>バンピック:</span>
+                <Line className={draftStatus.className} title={draftStatus.text}>
+                  {draftStatus.text}
+                </Line>
+              </div>
             </section>
 
             {/* OBS */}
             <section className={card}>
               <h2 className={sectionTitle}>OBS のブラウザソース</h2>
               {viewer?.url ? (
-                <div className="flex items-center gap-2 min-w-0">
-                  <code className={`flex-1 min-w-0 h-8 leading-8 truncate ${code}`} title={viewer.url}>
-                    {viewer.url}
-                  </code>
-                  <button onClick={copyUrl} className={`${grey} w-32`}>
-                    {copied ? "コピーしました" : "URL をコピー"}
-                  </button>
-                  <button onClick={() => openUrl(viewer.url!)} className={`${grey} w-32`}>
-                    ブラウザで開く
-                  </button>
+                <div className="space-y-2">
+                  {urlRow("試合中", viewer.url)}
+                  {viewer.draft_url && urlRow("バンピック", viewer.draft_url)}
                 </div>
               ) : (
                 <Line className={BAD}>Viewer サーバーを起動できませんでした: {viewer?.error ?? "不明なエラー"}</Line>
               )}
-              <p className={`mt-2 text-xs ${faint}`}>幅 1920・高さ 1080 で追加してください。背景は透過されます</p>
+              <p className={`mt-2 text-xs ${faint}`}>
+                幅 1920・高さ 1080 で追加してください。試合中の画面は背景が透過され、バンピックの画面は背景つきです
+              </p>
             </section>
 
             {/* What the screen reading has picked up. */}
