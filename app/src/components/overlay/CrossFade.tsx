@@ -13,9 +13,8 @@ type Layer = { key: number; leaving: false } | { key: number; leaving: true; fro
  *
  * The outgoing layer is the very one that was on screen, kept mounted and
  * frozen at what it last showed, not a copy mounted afresh: a fresh copy
- * would have to load and paint its images again (the wanted poster's paper,
- * an SVG with heavy filters, takes a few frames), so it could flash empty
- * just as the fade starts.
+ * would have to load and paint its images again, which can take a few
+ * frames, so it could flash empty just as the fade starts.
  */
 const CrossFade: React.FC<{ id: string; children: React.ReactNode; className?: string }> = ({ id, children, className = "" }) => {
   const [shown, setShown] = useState<{ id: string; layers: Layer[] }>({ id, layers: [{ key: 0, leaving: false }] });
