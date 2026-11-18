@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use repository::LiveClient;
+use repository::{lcu::LcuClient, LiveClient};
 use state::{Teams, Tracker, ViewState};
 
 /// Where OBS should load the viewer from, or why the server couldn't start.
@@ -211,10 +211,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let handle = app.handle().clone();
-            let tracker = Arc::new(Tracker::new(LiveClient::from_env()?));
+            let tracker = Arc::new(Tracker::new(LiveClient::from_env()?, LcuClient::new()?));
 
             let poller = tracker.clone();
             tauri::async_runtime::spawn(async move { poller.run().await });
+            let draft_poller = tracker.clone();
+            tauri::async_runtime::spawn(async move { draft_poller.run_draft().await });
             tauri::async_runtime::spawn(emit_state_changes(handle.clone(), tracker.clone()));
             run_ocr(tracker.clone());
             run_scoreboard_ocr(tracker.clone());

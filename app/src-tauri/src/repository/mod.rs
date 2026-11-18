@@ -1,4 +1,5 @@
 pub mod game_events;
+pub mod lcu;
 pub mod players;
 pub mod stats;
 
