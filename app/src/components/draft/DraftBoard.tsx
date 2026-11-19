@@ -171,12 +171,25 @@ const slotBox = (slot: number, mirrored: boolean) => {
   return { x: mirrored ? SIDE_W - x - CARD_W : x, y: top ? 0 : ROW_H + GAP };
 };
 
-const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; revealed: boolean }> = ({ card, side, lookup, revealed }) => {
+/** How long after the reveal the cards have finished moving into their roles (the lift and glide in draft.css). */
+const settleMs = (turn: number) => 2300 + turn * 90;
+
+const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean }> = ({
+  card,
+  side,
+  lookup,
+  revealed,
+  animate,
+}) => {
   const shownId = card.champion_id ?? card.hover_id;
   const champion = shownId !== null ? lookup.champions[shownId] : undefined;
   const locked = card.champion_id !== null;
   const player = revealed ? card.player : undefined;
   const skin = player?.skin_num ?? 0;
+  // When the roles were revealed: the skin waits until the cards have moved.
+  const revealedAt = useRef<number | null>(null);
+  if (!revealed) revealedAt.current = null;
+  else revealedAt.current ??= Date.now();
   return (
     <div
       className={`draft-card draft-card-${side} ${card.active ? "draft-card-active" : ""} ${locked ? "draft-card-locked" : ""} ${revealed ? "draft-card-shuffle" : ""}`}
@@ -190,12 +203,18 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
           alt=""
         />
       )}
-      {/* The skin chosen in finalization fades in over the default art once it has loaded. */}
+      {/* The skin chosen in finalization spreads slowly up over the default
+          art, from the bottom; once the art has loaded, and not before the
+          cards have moved into their roles. */}
       {champion && locked && skin > 0 && (
         <img
           key={`${champion.key}-${skin}`}
           src={loadingArt(champion.key, skin)}
-          onLoad={(e) => e.currentTarget.setAttribute("data-loaded", "")}
+          onLoad={(e) => {
+            const wait = animate && revealedAt.current !== null ? revealedAt.current + settleMs(card.turn) - Date.now() : 0;
+            e.currentTarget.style.animationDelay = `${Math.max(0, wait)}ms`;
+            e.currentTarget.setAttribute("data-loaded", "");
+          }}
           onError={(e) => (e.currentTarget.style.display = "none")}
           className="absolute inset-0 w-full h-full object-cover object-[50%_15%] draft-skin-in"
           alt=""
@@ -252,7 +271,7 @@ const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revea
             className="absolute top-0 left-0 draft-card-slot"
             style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: CARD_W, height: ROW_H, "--turn": card.turn } as React.CSSProperties}
           >
-            <PickCard card={card} side={side} lookup={lookup} revealed={revealed} />
+            <PickCard card={card} side={side} lookup={lookup} revealed={revealed} animate={animate} />
           </div>
         );
       })}
