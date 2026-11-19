@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { ViewState } from "../../bindings/ViewState";
 import type { Draft } from "../../bindings/Draft";
 import type { DraftBan } from "../../bindings/DraftBan";
@@ -63,21 +63,32 @@ const useClock = (draft: Draft | null | undefined) => {
 
 const Header: React.FC<{ draft?: Draft | null; teams: ViewState["teams"] }> = ({ draft, teams }) => {
   const { seconds, left, share } = useClock(draft);
-  // The last seconds before the game loads count down in tenths.
+  // Before the bans and picks and once the game is loading, no count: just
+  // what is about to happen. Finalization counts down in tenths.
+  const waiting = draft?.phase === "planning" ? "BAN PICK STARTING" : draft?.phase === "game_starting" ? "GAME STARTING" : null;
   const clock =
-    seconds === null ? "--" : draft?.phase === "game_starting" ? (Math.ceil(left / 100) / 10).toFixed(1) : String(seconds).padStart(2, "0");
+    seconds === null ? "--" : draft?.phase === "finalization" ? (Math.ceil(left / 100) / 10).toFixed(1) : String(seconds).padStart(2, "0");
   const turn = draft?.turn;
   const urgent = seconds !== null && seconds <= 5 && draft?.phase === "ban_pick";
   return (
     <div className="draft-header absolute inset-x-0 top-0 h-[150px] flex items-stretch">
       <TeamTitle side="blue" name={teams.blue} active={turn?.side === "blue"} />
       <div className="w-[420px] shrink-0 flex flex-col items-center justify-center relative">
-        <div className="arcane-title arcane-gold text-[22px] font-bold tracking-[0.3em]">
-          {draft ? phaseTitle(draft) : "CHAMPION SELECT"}
-        </div>
-        <div className={`arcane-num text-[64px] leading-none font-bold mt-1 ${urgent ? "draft-urgent" : "text-white"}`}>
-          {clock}
-        </div>
+        {waiting ? (
+          <div className="arcane-title arcane-gold text-[26px] font-bold tracking-[0.2em] whitespace-nowrap">
+            {waiting}
+            <LoadingDots />
+          </div>
+        ) : (
+          <>
+            <div className="arcane-title arcane-gold text-[22px] font-bold tracking-[0.3em]">
+              {draft ? phaseTitle(draft) : "CHAMPION SELECT"}
+            </div>
+            <div className={`arcane-num text-[64px] leading-none font-bold mt-1 ${urgent ? "draft-urgent" : "text-white"}`}>
+              {clock}
+            </div>
+          </>
+        )}
         {turn && (
           <div className="flex items-center gap-3 mt-2 arcane-title text-[15px] font-bold tracking-[0.2em]">
             <span className={`draft-arrow ${turn.side === "blue" ? "draft-blue-text" : "invisible"}`}>◀</span>
@@ -88,7 +99,7 @@ const Header: React.FC<{ draft?: Draft | null; teams: ViewState["teams"] }> = ({
           </div>
         )}
         {/* Drains from both ends toward the middle. */}
-        <div className="absolute bottom-0 inset-x-0 h-[4px] flex justify-center">
+        <div className={`absolute bottom-0 inset-x-0 h-[4px] flex justify-center ${waiting ? "invisible" : ""}`}>
           <div
             className={`h-full ${turn?.side === "red" ? "bg-[var(--arcane-ruby)]" : turn?.side === "blue" ? "bg-[var(--arcane-sapphire)]" : "bg-[var(--arcane-gold)]"}`}
             style={{ width: `${share * 100}%`, transition: "width 100ms linear" }}
@@ -99,6 +110,15 @@ const Header: React.FC<{ draft?: Draft | null; teams: ViewState["teams"] }> = ({
     </div>
   );
 };
+
+/** "..." that fills in one dot at a time; as wide throughout, so the text before it stays put. */
+const LoadingDots: React.FC = () => (
+  <span className="draft-dots inline-block w-[1.6em] text-left" aria-hidden>
+    <span>.</span>
+    <span>.</span>
+    <span>.</span>
+  </span>
+);
 
 const TeamTitle: React.FC<{ side: TeamSide; name: string; active: boolean }> = ({ side, name, active }) => (
   <div className={`flex-1 flex flex-col justify-center px-12 draft-team-${side} ${active ? "draft-team-active" : ""} ${side === "red" ? "items-end text-right" : ""}`}>
@@ -171,12 +191,78 @@ const slotBox = (slot: number, mirrored: boolean) => {
   return { x: mirrored ? SIDE_W - x - CARD_W : x, y: top ? 0 : ROW_H + GAP };
 };
 
-const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; revealed: boolean }> = ({ card, side, lookup, revealed }) => {
+/** Share of finalization a chosen skin takes to rise (10 s of 15). */
+const RISE_SHARE = 2 / 3;
+/** How long a chosen skin takes to rise when finalization's length is unknown. */
+const DEFAULT_RISE_MS = 10_000;
+
+/** How long after the reveal the cards have finished moving into their roles (the lift and glide in draft.css). */
+const settleMs = (turn: number) => 2300 + turn * 90;
+
+/**
+ * The skin a player has chosen, over the champion's default art. It is
+ * uncovered slowly from the bottom up, once, over `riseMs`: `waitMs` after
+ * the reveal (when the cards have moved into their roles), or as soon as its
+ * art has loaded.
+ * Choosing another skin meanwhile only swaps the art inside, so the rise
+ * carries on where it was; each new art shows once it has loaded. A skin
+ * Data Dragon has no art for (a chroma) shows as the default.
+ */
+const SkinArt: React.FC<{ champion: string; skin: number; waitMs: number; riseMs: number }> = ({ champion, skin, waitMs, riseMs }) => {
+  const mountedAt = useRef(Date.now());
+  const [src, setSrc] = useState<string | null>(null);
+  // When the rise starts, from when the first art loaded, and how long it
+  // takes (ms), fixed then; null until then.
+  const [rise, setRise] = useState<{ delay: number; duration: number } | null>(null);
+  const riseMsNow = useRef(riseMs);
+  riseMsNow.current = riseMs;
+  useEffect(() => {
+    let live = true;
+    const show = (url: string) => {
+      if (!live) return;
+      setSrc(url);
+      setRise((r) => r ?? { delay: Math.max(0, mountedAt.current + waitMs - Date.now()), duration: riseMsNow.current });
+    };
+    const want = loadingArt(champion, skin);
+    const img = new Image();
+    img.onload = () => show(want);
+    img.onerror = () => show(loadingArt(champion, 0));
+    img.src = want;
+    return () => {
+      live = false;
+    };
+  }, [champion, skin, waitMs]);
+  if (src === null || rise === null) return null;
+  const timing = { animationDelay: `${rise.delay}ms`, animationDuration: `${rise.duration}ms` };
+  return (
+    <>
+      <div className="absolute inset-0 draft-skin-rise" style={timing}>
+        <img src={src} className="absolute inset-0 w-full h-full object-cover object-[50%_15%]" alt="" />
+      </div>
+      {/* A line of light along the edge as it rises (two animations: where it is, and fading in and out). */}
+      <div
+        className="draft-skin-edge"
+        style={{
+          animationDelay: `${timing.animationDelay}, ${timing.animationDelay}`,
+          animationDuration: `${timing.animationDuration}, ${timing.animationDuration}`,
+        }}
+      />
+    </>
+  );
+};
+
+const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean; riseMs: number }> = ({
+  card,
+  side,
+  lookup,
+  revealed,
+  animate,
+  riseMs,
+}) => {
   const shownId = card.champion_id ?? card.hover_id;
   const champion = shownId !== null ? lookup.champions[shownId] : undefined;
   const locked = card.champion_id !== null;
   const player = revealed ? card.player : undefined;
-  const skin = player?.skin_num ?? 0;
   return (
     <div
       className={`draft-card draft-card-${side} ${card.active ? "draft-card-active" : ""} ${locked ? "draft-card-locked" : ""} ${revealed ? "draft-card-shuffle" : ""}`}
@@ -190,15 +276,14 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
           alt=""
         />
       )}
-      {/* The skin chosen in finalization fades in over the default art once it has loaded. */}
-      {champion && locked && skin > 0 && (
-        <img
-          key={`${champion.key}-${skin}`}
-          src={loadingArt(champion.key, skin)}
-          onLoad={(e) => e.currentTarget.setAttribute("data-loaded", "")}
-          onError={(e) => (e.currentTarget.style.display = "none")}
-          className="absolute inset-0 w-full h-full object-cover object-[50%_15%] draft-skin-in"
-          alt=""
+      {/* The skin chosen in finalization: mounted at the reveal. */}
+      {champion && locked && player && (
+        <SkinArt
+          key={champion.key}
+          champion={champion.key}
+          skin={player.skin_num}
+          waitMs={animate ? settleMs(card.turn) : 0}
+          riseMs={riseMs}
         />
       )}
       <div className="absolute inset-0 draft-card-shade" />
@@ -231,12 +316,13 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
  * A side's five cards, absolutely placed so a card glides to its new slot
  * when the roles are revealed.
  */
-const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean }> = ({
+const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean; riseMs: number }> = ({
   team,
   side,
   lookup,
   revealed,
   animate,
+  riseMs,
 }) => {
   const cards = pickCards(team, revealed);
   // While drafting, red fills from the right; revealed, both sides read left
@@ -252,7 +338,7 @@ const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revea
             className="absolute top-0 left-0 draft-card-slot"
             style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: CARD_W, height: ROW_H, "--turn": card.turn } as React.CSSProperties}
           >
-            <PickCard card={card} side={side} lookup={lookup} revealed={revealed} />
+            <PickCard card={card} side={side} lookup={lookup} revealed={revealed} animate={animate} riseMs={riseMs} />
           </div>
         );
       })}
@@ -304,15 +390,16 @@ const BanRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup }> = ({
   );
 };
 
-const TeamBoard: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean }> = ({
+const TeamBoard: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean; riseMs: number }> = ({
   team,
   side,
   lookup,
   revealed,
   animate,
+  riseMs,
 }) => (
   <div className={`flex flex-col gap-6 ${side === "red" ? "items-end" : ""}`}>
-    <PickRow team={team} side={side} lookup={lookup} revealed={revealed} animate={animate} />
+    <PickRow team={team} side={side} lookup={lookup} revealed={revealed} animate={animate} riseMs={riseMs} />
     <BanRow team={team} side={side} lookup={lookup} />
   </div>
 );
@@ -334,13 +421,15 @@ const DraftBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const draft = state?.draft;
   const teams = state?.teams ?? { blue: "Blue", red: "Red" };
   const animate = useAnimateReveal(draft);
+  // The chosen skins rise over two thirds of finalization.
+  const riseMs = draft?.phase === "finalization" && draft.total_ms > 0 ? draft.total_ms * RISE_SHARE : DEFAULT_RISE_MS;
   return (
     <div className="draft-stage absolute inset-0">
       <Header draft={draft} teams={teams} />
       {draft ? (
         <div className="absolute inset-x-[40px] top-[190px] flex justify-between items-start">
-          <TeamBoard team={draft.blue} side="blue" lookup={lookup} revealed={draft.revealed} animate={animate} />
-          <TeamBoard team={draft.red} side="red" lookup={lookup} revealed={draft.revealed} animate={animate} />
+          <TeamBoard team={draft.blue} side="blue" lookup={lookup} revealed={draft.revealed} animate={animate} riseMs={riseMs} />
+          <TeamBoard team={draft.red} side="red" lookup={lookup} revealed={draft.revealed} animate={animate} riseMs={riseMs} />
         </div>
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">

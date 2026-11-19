@@ -13,7 +13,7 @@
 // common ones, are filled in.
 
 export const PLANNING_SEC = 3;
-export const FINALIZATION_SEC = 20;
+export const FINALIZATION_SEC = 15;
 export const GAME_STARTING_SEC = 5;
 /** Tournament draft gives 30 s a turn; the mock's turns are shorter (stepSec). */
 const TURN_MS = 30_000;
@@ -22,19 +22,30 @@ const HOVER_AT = 0.35;
 const SPELL = { flash: 4, teleport: 12, smite: 11, ignite: 14, heal: 7, exhaust: 3 };
 
 // Cells 0-4 are blue (team 1), 5-9 red (team 2), in lobby order. Same players
-// and champions as mock/db.json's playerlist.
+// and champions as mock/db.json's playerlist. `skins`: the skin chosen in
+// finalization, as [seconds into finalization, skin number] from then on.
+// Some change their minds while the skin art is rising on the broadcast
+// (from about 2.5 s in, over two thirds of finalization: until about 12.5 s).
 const MEMBERS = [
-  { name: "Riot Tuxedo", position: "top", spells: ["flash", "teleport"], skin: 1 },
-  { name: "Player 1", position: "jungle", spells: ["flash", "smite"], skin: 1 },
-  { name: "SupremeMidLaneWizard", position: "middle", spells: ["flash", "ignite"], skin: 2 },
-  { name: "Player 3", position: "bottom", spells: ["flash", "heal"], skin: 1 },
-  { name: "Player 4", position: "utility", spells: ["flash", "exhaust"], skin: 3 },
-  { name: "Riot Gene", position: "top", spells: ["flash", "teleport"], skin: 1 },
-  { name: "Player 6", position: "jungle", spells: ["flash", "smite"], skin: 3 },
-  { name: "Player 7", position: "middle", spells: ["flash", "ignite"], skin: 1 },
-  { name: "Player 8", position: "bottom", spells: ["flash", "heal"], skin: 1 },
-  { name: "Player 9", position: "utility", spells: ["flash", "exhaust"], skin: 1 },
+  { name: "Riot Tuxedo", position: "top", spells: ["flash", "teleport"], skins: [[0, 1]] },
+  { name: "Player 1", position: "jungle", spells: ["flash", "smite"], skins: [[0, 1]] },
+  // Ahri: three times.
+  { name: "SupremeMidLaneWizard", position: "middle", spells: ["flash", "ignite"], skins: [[0, 2], [4, 14], [7, 7], [11, 15]] },
+  // Jinx: once, early.
+  { name: "Player 3", position: "bottom", spells: ["flash", "heal"], skins: [[0, 1], [6, 29]] },
+  { name: "Player 4", position: "utility", spells: ["flash", "exhaust"], skins: [[0, 3]] },
+  // Darius: once, late.
+  { name: "Riot Gene", position: "top", spells: ["flash", "teleport"], skins: [[0, 1], [10.5, 15]] },
+  // Lee Sin: once, midway.
+  { name: "Player 6", position: "jungle", spells: ["flash", "smite"], skins: [[0, 3], [9, 11]] },
+  { name: "Player 7", position: "middle", spells: ["flash", "ignite"], skins: [[0, 1]] },
+  { name: "Player 8", position: "bottom", spells: ["flash", "heal"], skins: [[0, 1]] },
+  // Thresh: from the default skin, just after the rise has started.
+  { name: "Player 9", position: "utility", spells: ["flash", "exhaust"], skins: [[0, 0], [3.5, 13]] },
 ];
+
+/** The skin `m` has chosen `sec` seconds into finalization. */
+const skinAt = (m, sec) => m.skins.filter(([at]) => at <= sec).at(-1)?.[1] ?? 0;
 
 // Tournament draft: ban 3 each, pick 3 each (B R R B B R), ban 2 each, pick 2 each (R B B R).
 // [type, actor cell, champion id, champion hovered first (changed mind)]
@@ -106,7 +117,7 @@ export const sessionAt = (t, { stepSec = 6, now = Date.now() } = {}) => {
       tagLine: "JP1",
       nameVisibilityType: "VISIBLE",
       puuid: `mock-puuid-${cell}`,
-      selectedSkinId: championId && finalization ? championId * 1000 + m.skin : championId * 1000,
+      selectedSkinId: championId * 1000 + (finalization ? skinAt(m, t - draftEnd) : 0),
       spell1Id: SPELL[m.spells[0]],
       spell2Id: SPELL[m.spells[1]],
       summonerId: 1000 + cell,

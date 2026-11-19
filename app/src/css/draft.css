@@ -28,6 +28,12 @@
   .draft-urgent { color: #ff6b7d; animation: draft-blink 1s steps(2, start) infinite; }
   @keyframes draft-blink { 50% { opacity: 0.45; } }
 
+  /* "..." while waiting with no count: the dots light up one by one. */
+  .draft-dots > span { animation: draft-dot 1.5s infinite; }
+  .draft-dots > span:nth-child(2) { animation-delay: 0.25s; }
+  .draft-dots > span:nth-child(3) { animation-delay: 0.5s; }
+  @keyframes draft-dot { 0%, 15% { opacity: 0.15; } 35%, 75% { opacity: 1; } 100% { opacity: 0.15; } }
+
   .draft-arrow { animation: draft-nudge 0.9s ease-in-out infinite; }
   @keyframes draft-nudge { 50% { opacity: 0.35; } }
 
@@ -67,9 +73,35 @@
   }
   @keyframes draft-fade-in { from { opacity: 0; } }
 
-  /* A skin's art: hidden until loaded, then faded in over the default art. */
-  .draft-skin-in { opacity: 0; transition: opacity 500ms ease-out; }
-  .draft-skin-in[data-loaded] { opacity: 1; }
+  /* A skin's art, uncovered slowly from the bottom up over the default art,
+     once (the delay and duration are set in SkinArt); the art inside may
+     change meanwhile. */
+  .draft-skin-rise { animation: draft-skin-rise 10000ms cubic-bezier(0.4, 0, 0.6, 1) both; }
+  @keyframes draft-skin-rise {
+    from { clip-path: inset(100% 0 0 0); }
+    to { clip-path: inset(0 0 0 0); }
+  }
+  /* The glowing edge: moves with the rise (same timing), fading in at the
+     bottom and out at the top. */
+  .draft-skin-edge {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    margin-top: -1px;
+    background: linear-gradient(90deg, rgb(255 244 214 / 0.3), rgb(255 244 214) 20%, rgb(255 244 214) 80%, rgb(255 244 214 / 0.3));
+    box-shadow: 0 0 8px 2px rgb(240 200 120 / 0.8), 0 0 26px 6px rgb(240 200 120 / 0.4);
+    animation: draft-skin-edge 10000ms cubic-bezier(0.4, 0, 0.6, 1) both, draft-skin-edge-fade 10000ms linear both;
+  }
+  @keyframes draft-skin-edge {
+    from { top: 100%; }
+    to { top: 0%; }
+  }
+  @keyframes draft-skin-edge-fade {
+    0% { opacity: 0; }
+    4%, 94% { opacity: 1; }
+    100% { opacity: 0; }
+  }
 
   /* Lock-in: a white flash that settles into the art, with a slight zoom out. */
   .draft-lock-in { animation: draft-lock-in 700ms ease-out both; }
@@ -105,20 +137,34 @@
   .draft-ban-active.draft-ban-blue { --side: 79 151 240; }
   .draft-ban-active.draft-ban-red { --side: 236 80 104; }
   .draft-ban-active { border: 2px solid rgb(var(--side)); animation: draft-pulse 1.4s ease-in-out infinite; }
-  .draft-ban-art { filter: grayscale(1) brightness(0.7); animation: draft-ban-in 600ms ease-out both; }
+  /* Banned: greyed only very slightly, so the champion stays easy to tell. */
+  .draft-ban-art { filter: grayscale(0.05) brightness(0.95); animation: draft-ban-in 600ms ease-out both; }
   @keyframes draft-ban-in {
     0% { filter: grayscale(0) brightness(2.2); transform: scale(1.15); }
-    100% { filter: grayscale(1) brightness(0.7); transform: scale(1); }
+    100% { filter: grayscale(0.05) brightness(0.95); transform: scale(1); }
   }
   .draft-ban-slash {
     position: absolute;
     inset: 0;
-    background: linear-gradient(to top right, transparent calc(50% - 2px), #ec5068 calc(50% - 2px), #ec5068 calc(50% + 2px), transparent calc(50% + 2px));
+    /* A grey line with thin dark edges, to stand out on light art too. */
+    background: linear-gradient(
+      to top right,
+      transparent calc(50% - 3px),
+      rgb(0 0 0 / 0.45) calc(50% - 3px),
+      rgb(0 0 0 / 0.45) calc(50% - 2px),
+      #a8a8a8 calc(50% - 2px),
+      #a8a8a8 calc(50% + 2px),
+      rgb(0 0 0 / 0.45) calc(50% + 2px),
+      rgb(0 0 0 / 0.45) calc(50% + 3px),
+      transparent calc(50% + 3px)
+    );
     animation: draft-fade-in 400ms 200ms ease-out both;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .draft-card-active, .draft-ban-active, .draft-arrow, .draft-picking, .draft-urgent, .draft-card-shuffle { animation: none; }
+    .draft-card-active, .draft-ban-active, .draft-arrow, .draft-picking, .draft-urgent, .draft-card-shuffle, .draft-dots > span { animation: none; }
     .draft-card-slot { transition-duration: 1ms; }
+    .draft-skin-rise { animation-duration: 1ms !important; }
+    .draft-skin-edge { display: none; }
   }
 }
