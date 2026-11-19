@@ -135,6 +135,25 @@ pub fn inside_parentheses(frame: &Frame, rect: Rect) -> Rect {
     }
 }
 
+/// `rect` narrowed to the columns that hold text, with a pixel of white
+/// either side, so fields on one line of the sheet sit at an even distance
+/// whatever their length (the CS is centred in a wide column). Left as it is
+/// when it holds no text.
+pub fn trim_to_text(frame: &Frame, rect: Rect) -> Rect {
+    let ink = ink(frame, rect);
+    let found = glyphs(&ink, rect.width, rect.height);
+    let (Some(first), Some(last)) = (found.first(), found.last()) else {
+        return rect;
+    };
+    let start = first.left.saturating_sub(1);
+    let end = (last.right + 2).min(rect.width);
+    Rect {
+        x: rect.x + start,
+        width: end - start,
+        ..rect
+    }
+}
+
 /// Bilinear sample of an ink image.
 fn sample(ink: &[u8], width: usize, height: usize, x: f64, y: f64) -> u8 {
     let x = x.clamp(0.0, (width - 1) as f64);
@@ -148,51 +167,84 @@ fn sample(ink: &[u8], width: usize, height: usize, x: f64, y: f64) -> u8 {
     (top * (1.0 - fy) + bottom * fy).round() as u8
 }
 
-/// Many fields stacked one per slot on white paper, dark text, enlarged.
-/// A field can be laid out more than once side by side in its slot: Windows
-/// OCR finds text a line at a time and tends to miss a line that is a single
-/// small character (a CS of 0-9), but reads "5   5" as two words.
+/// One field to put on a sheet: where it is in the frame, and how many times
+/// to lay it out side by side (1 for most fields).
+pub type Field = (Rect, usize);
+
+/// Fields on white paper, dark text, enlarged: one row of fields per slot,
+/// slots stacked top to bottom, so one OCR call reads them all.
+///
+/// Windows OCR first finds lines of text, then reads them, and it often
+/// doesn't find a line that is one small character (a CS of 0-9), not even
+/// laid out twice ("5   5"). Next to a longer number on the same line
+/// ("931   5   5") it does; so short fields share a slot with long ones, and
+/// each word read goes to the field under it ([`Sheet::field_at`]).
 pub struct Sheet {
     pub frame: Frame,
     /// Height of each slot; slot `i` spans `i * slot_height .. (i + 1) * slot_height`.
     pub slot_height: usize,
-    pub slots: usize,
+    /// Per slot, the left and right edge (sheet pixels) of each field, copies included.
+    spans: Vec<Vec<(usize, usize)>>,
 }
 
 impl Sheet {
-    /// Builds a sheet from `fields` of `frame`, in order: each a rectangle
-    /// and how many times to lay it out side by side (1 for most fields).
-    pub fn new(frame: &Frame, fields: &[(Rect, usize)]) -> Self {
-        // Between copies: as wide as the field is tall, so they read as separate words.
-        let gap = |rect: &Rect| rect.height * SCALE;
-        let row_width = |(rect, copies): &(Rect, usize)| {
+    /// Builds a sheet from `slots` of `frame`, top to bottom, each a row of fields.
+    pub fn new(frame: &Frame, slots: &[Vec<Field>]) -> Self {
+        // Between fields, and between copies of one: half as wide as the field
+        // is tall (about a digit's height), so they read as separate words on
+        // one line.
+        let gap = |rect: &Rect| rect.height * SCALE / 2;
+        let field_width = |(rect, copies): &Field| {
             let copies = (*copies).max(1);
             copies * rect.width * SCALE + (copies - 1) * gap(rect)
         };
-        let max_w = fields.iter().map(row_width).max().unwrap_or(0);
-        let max_h = fields.iter().map(|(r, _)| r.height).max().unwrap_or(0);
+        let row_width = |row: &Vec<Field>| {
+            row.iter()
+                .enumerate()
+                .map(|(i, f)| field_width(f) + if i > 0 { gap(&f.0) } else { 0 })
+                .sum::<usize>()
+        };
+        let max_w = slots.iter().map(row_width).max().unwrap_or(0);
+        let max_h = slots
+            .iter()
+            .flatten()
+            .map(|(r, _)| r.height)
+            .max()
+            .unwrap_or(0);
         let width = max_w + 2 * PAD;
         let slot_height = max_h * SCALE + 2 * PAD;
-        let height = slot_height * fields.len();
+        let height = slot_height * slots.len();
         let mut bgra = vec![255u8; width * height * 4];
-        for (slot, (rect, copies)) in fields.iter().enumerate() {
-            if rect.width == 0 || rect.height == 0 {
-                continue;
-            }
-            let ink = ink(frame, *rect);
-            for copy in 0..(*copies).max(1) {
-                let left = PAD + copy * (rect.width * SCALE + gap(rect));
-                for y in 0..rect.height * SCALE {
-                    for x in 0..rect.width * SCALE {
-                        let source_x = (x as f64 + 0.5) / SCALE as f64 - 0.5;
-                        let source_y = (y as f64 + 0.5) / SCALE as f64 - 0.5;
-                        let paper = 255 - sample(&ink, rect.width, rect.height, source_x, source_y);
-                        let (px, py) = (left + x, slot * slot_height + PAD + y);
-                        let i = (py * width + px) * 4;
-                        bgra[i..i + 3].fill(paper);
+        let mut spans = Vec::with_capacity(slots.len());
+        for (slot, row) in slots.iter().enumerate() {
+            let mut left = PAD;
+            let mut row_spans = Vec::with_capacity(row.len());
+            for (i, field) in row.iter().enumerate() {
+                let (rect, copies) = field;
+                if i > 0 {
+                    left += gap(rect);
+                }
+                row_spans.push((left, left + field_width(field)));
+                if rect.width > 0 && rect.height > 0 {
+                    let ink = ink(frame, *rect);
+                    for copy in 0..(*copies).max(1) {
+                        let copy_left = left + copy * (rect.width * SCALE + gap(rect));
+                        for y in 0..rect.height * SCALE {
+                            for x in 0..rect.width * SCALE {
+                                let source_x = (x as f64 + 0.5) / SCALE as f64 - 0.5;
+                                let source_y = (y as f64 + 0.5) / SCALE as f64 - 0.5;
+                                let paper =
+                                    255 - sample(&ink, rect.width, rect.height, source_x, source_y);
+                                let (px, py) = (copy_left + x, slot * slot_height + PAD + y);
+                                let i = (py * width + px) * 4;
+                                bgra[i..i + 3].fill(paper);
+                            }
+                        }
                     }
                 }
+                left += field_width(field);
             }
+            spans.push(row_spans);
         }
         Self {
             frame: Frame {
@@ -201,16 +253,45 @@ impl Sheet {
                 bgra,
             },
             slot_height,
-            slots: fields.len(),
+            spans,
         }
     }
 
-    /// The slot a line of text at `top..bottom` (sheet pixels) belongs to.
-    pub fn slot_of(&self, top: f64, bottom: f64) -> Option<usize> {
-        let middle = (top + bottom) / 2.0;
-        (middle >= 0.0)
-            .then(|| (middle / self.slot_height as f64) as usize)
-            .filter(|&slot| slot < self.slots)
+    /// The field (slot, and index in the slot's row) a word with this box
+    /// (sheet pixels) belongs to: the slot its middle sits in, and the field
+    /// nearest its middle across.
+    pub fn field_at(&self, left: f64, top: f64, right: f64, bottom: f64) -> Option<(usize, usize)> {
+        let middle_y = (top + bottom) / 2.0;
+        let slot = (middle_y >= 0.0)
+            .then(|| (middle_y / self.slot_height as f64) as usize)
+            .filter(|&slot| slot < self.spans.len())?;
+        let middle_x = (left + right) / 2.0;
+        let distance = |&(start, end): &(usize, usize)| {
+            let (start, end) = (start as f64, end as f64);
+            if middle_x < start {
+                start - middle_x
+            } else if middle_x > end {
+                middle_x - end
+            } else {
+                0.0
+            }
+        };
+        let field = self.spans[slot]
+            .iter()
+            .enumerate()
+            .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)))?
+            .0;
+        Some((slot, field))
+    }
+
+    /// The middle of a field (sheet pixels).
+    #[cfg(test)]
+    pub fn field_middle(&self, slot: usize, field: usize) -> (f64, f64) {
+        let (start, end) = self.spans[slot][field];
+        (
+            (start + end) as f64 / 2.0,
+            (slot as f64 + 0.5) * self.slot_height as f64,
+        )
     }
 }
 
@@ -314,7 +395,7 @@ mod tests {
                 height: 10,
             },
         ];
-        let sheet = Sheet::new(&frame, &rects.map(|r| (r, 1)));
+        let sheet = Sheet::new(&frame, &rects.map(|r| vec![(r, 1)]));
         assert_eq!(sheet.slot_height, 10 * SCALE + 2 * PAD);
         assert_eq!(sheet.frame.height, sheet.slot_height * 2);
         let pixel = |x: usize, y: usize| sheet.frame.bgra[(y * sheet.frame.width + x) * 4];
@@ -337,8 +418,8 @@ mod tests {
             width: 10,
             height: 10,
         };
-        let sheet = Sheet::new(&frame, &[(rect, 2)]);
-        let gap = 10 * SCALE;
+        let sheet = Sheet::new(&frame, &[vec![(rect, 2)]]);
+        let gap = 10 * SCALE / 2;
         assert_eq!(sheet.frame.width, 2 * 10 * SCALE + gap + 2 * PAD);
         let pixel = |x: usize, y: usize| sheet.frame.bgra[(y * sheet.frame.width + x) * 4];
         let at = PAD + 5 * SCALE + 1;
@@ -349,7 +430,34 @@ mod tests {
     }
 
     #[test]
-    fn lines_go_to_the_slot_they_sit_in() {
+    fn fields_of_a_slot_go_side_by_side() {
+        let frame = frame_with_text(40, 20, 5, 5);
+        let wide = Rect {
+            x: 0,
+            y: 0,
+            width: 20,
+            height: 10,
+        };
+        let narrow = Rect { width: 10, ..wide };
+        // "931   5   5": a long field, then a short one twice.
+        let sheet = Sheet::new(&frame, &[vec![(wide, 1), (narrow, 2)]]);
+        let gap = 10 * SCALE / 2;
+        assert_eq!(
+            sheet.frame.width,
+            2 * PAD + 20 * SCALE + gap + 2 * 10 * SCALE + gap
+        );
+        let pixel = |x: usize, y: usize| sheet.frame.bgra[(y * sheet.frame.width + x) * 4];
+        let at = PAD + 5 * SCALE + 1;
+        // The bright block in the long field, and in each copy of the short one.
+        let short = PAD + 20 * SCALE + gap;
+        assert_eq!(pixel(at, at), 0);
+        assert_eq!(pixel(short + 5 * SCALE + 1, at), 0);
+        assert_eq!(pixel(short + 10 * SCALE + gap + 5 * SCALE + 1, at), 0);
+        assert_eq!(pixel(PAD + 20 * SCALE + gap / 2, at), 255);
+    }
+
+    #[test]
+    fn words_go_to_the_field_under_them() {
         let frame = frame_with_text(40, 20, 5, 5);
         let rect = Rect {
             x: 0,
@@ -357,11 +465,32 @@ mod tests {
             width: 10,
             height: 10,
         };
-        let sheet = Sheet::new(&frame, &[(rect, 1), (rect, 1), (rect, 1)]);
+        let sheet = Sheet::new(&frame, &[vec![(rect, 1), (rect, 2)], vec![(rect, 1)]]);
         let h = sheet.slot_height as f64;
-        assert_eq!(sheet.slot_of(10.0, 30.0), Some(0));
-        assert_eq!(sheet.slot_of(h + 10.0, h + 30.0), Some(1));
-        assert_eq!(sheet.slot_of(3.0 * h + 1.0, 3.0 * h + 5.0), None);
+        let w = (10 * SCALE) as f64;
+        let gap = w / 2.0;
+        let pad = PAD as f64;
+        // Slot 0: the first field, then either copy of the second.
+        assert_eq!(sheet.field_at(pad, 10.0, pad + w, 30.0), Some((0, 0)));
+        let second = pad + w + gap;
+        assert_eq!(sheet.field_at(second, 10.0, second + w, 30.0), Some((0, 1)));
+        let copy = second + w + gap;
+        assert_eq!(sheet.field_at(copy, 10.0, copy + w, 30.0), Some((0, 1)));
+        // In the gap: the nearer field.
+        let in_gap = pad + w + gap * 0.2;
+        assert_eq!(
+            sheet.field_at(in_gap, 10.0, in_gap + 1.0, 30.0),
+            Some((0, 0))
+        );
+        // Slot 1 has one field; below the sheet, none.
+        assert_eq!(
+            sheet.field_at(copy, h + 10.0, copy + w, h + 30.0),
+            Some((1, 0))
+        );
+        assert_eq!(
+            sheet.field_at(pad, 2.0 * h + 1.0, pad + w, 2.0 * h + 5.0),
+            None
+        );
     }
 
     /// A field like "42(168)": bright glyphs on dark, each 2px wide with a
@@ -407,6 +536,41 @@ mod tests {
         // No brackets at all: the field as it is.
         let (frame, rect) = gold_field("168");
         assert_eq!(inside_parentheses(&frame, rect), rect);
+    }
+
+    #[test]
+    fn trimmed_to_the_text() {
+        // "5" (glyph columns 2-3) moved 5px into a wider dark field.
+        let (narrow, rect) = gold_field("5");
+        let width = rect.width + 10;
+        let mut frame = Frame {
+            width,
+            height: rect.height,
+            bgra: vec![10u8; width * rect.height * 4],
+        };
+        for y in 0..rect.height {
+            for x in 0..rect.width {
+                let (s, d) = ((y * rect.width + x) * 4, (y * width + x + 5) * 4);
+                frame.bgra[d..d + 4].copy_from_slice(&narrow.bgra[s..s + 4]);
+            }
+        }
+        let wide = Rect { width, ..rect };
+        let trimmed = trim_to_text(&frame, wide);
+        // The glyph is at columns 7-8: one pixel of white either side.
+        assert_eq!((trimmed.x, trimmed.x + trimmed.width), (6, 10));
+        // Nothing written: the field as it is.
+        let blank = Frame {
+            width: 10,
+            height: 10,
+            bgra: vec![10u8; 400],
+        };
+        let r = Rect {
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+        };
+        assert_eq!(trim_to_text(&blank, r), r);
     }
 
     #[test]
