@@ -214,6 +214,14 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let tracker = Arc::new(Tracker::new(LiveClient::from_env()?, LcuClient::new()?));
+            // The objectives the app recorded itself survive a restart mid-game.
+            match app.path().app_data_dir() {
+                Ok(dir) => match std::fs::create_dir_all(&dir) {
+                    Ok(()) => tracker.load_timeline(dir.join("timeline.json")),
+                    Err(e) => log::warn!("{}: {e}", dir.display()),
+                },
+                Err(e) => log::warn!("no app data folder: {e}"),
+            }
             // For working against the mock without clicking Start every launch.
             if std::env::var_os("DEV_AUTO_TRACK").is_some() {
                 tracker.set_tracking(true);

@@ -1,14 +1,16 @@
 //! Who took which dragon, and who holds the dragon soul.
 //!
 //! `DragonKill` events carry the killer and the dragon type, but they didn't
-//! arrive from the real game client when tested. So the takes come from the
-//! events when there are any, and otherwise from the operator pressing
-//! "blue took it" / "red took it" in the Control Panel. The two are never
-//! mixed, so a dragon can't be counted twice.
+//! arrive from the real game client when tested. So the takes the app
+//! recorded itself (the announcement banner, or the operator pressing "blue
+//! took it" / "red took it" in the Control Panel; see `timeline`) are merged
+//! in: one near an event of the same team is that event, and the event's
+//! details win, so a dragon is never counted twice.
 
 use serde::{Deserialize, Serialize};
 
 use super::side::{killer_side, TeamSide};
+use super::timeline::reported_by_api;
 use crate::repository::{game_events::GameEvent, players::Player};
 
 /// The fourth elemental dragon gives a team the soul.
@@ -32,9 +34,9 @@ pub struct DragonTake {
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum DragonSource {
-    /// From `DragonKill` events.
+    /// All from `DragonKill` events.
     Events,
-    /// Entered in the Control Panel.
+    /// Some recorded by the app (banner or Control Panel), so they can be undone.
     Manual,
 }
 
@@ -104,44 +106,47 @@ fn from_events(players: &[Player], events: &[GameEvent]) -> Vec<DragonTake> {
     takes
 }
 
-/// A manual take doesn't say which dragon it was (unless the banner did): the
-/// first two are unknown, later ones the rift's element, and once a soul is
-/// taken they're Elder.
-fn from_manual(manual: &[ManualDragon], rift_element: Option<&str>) -> Vec<DragonTake> {
-    let mut manual = manual.to_vec();
-    manual.sort_by(|a, b| a.time.total_cmp(&b.time));
-    let mut takes: Vec<DragonTake> = Vec::with_capacity(manual.len());
-    for (n, m) in manual.iter().enumerate() {
-        let element = if let Some(element) = &m.element {
-            Some(element.clone())
-        } else if soul_owner(&takes).is_some() {
+/// A take the app recorded doesn't say which dragon it was (unless the
+/// banner did): the first two are unknown, later ones the rift's element, and
+/// once a soul is taken they're Elder. Counted among every take, the API's
+/// included.
+fn fill_elements(takes: &mut [DragonTake], rift_element: Option<&str>) {
+    for n in 0..takes.len() {
+        if takes[n].element.is_some() {
+            continue;
+        }
+        takes[n].element = if soul_owner(&takes[..n]).is_some() {
             Some("Elder".to_string())
         } else if n < DRAGONS_BEFORE_TRANSFORM {
             None
         } else {
             rift_element.map(str::to_string)
         };
-        takes.push(DragonTake {
-            side: m.side,
-            element,
-            time: m.time,
-        });
     }
-    takes
 }
 
 pub fn compute(
     players: &[Player],
     events: &[GameEvent],
-    manual: &[ManualDragon],
+    own: &[ManualDragon],
     rift_element: Option<&str>,
 ) -> Dragons {
-    let from_events = from_events(players, events);
-    let (takes, source) = if from_events.is_empty() && !manual.is_empty() {
-        (from_manual(manual, rift_element), DragonSource::Manual)
-    } else {
-        (from_events, DragonSource::Events)
-    };
+    let mut takes = from_events(players, events);
+    let api: Vec<(TeamSide, f64)> = takes.iter().map(|t| (t.side, t.time)).collect();
+    let mut source = DragonSource::Events;
+    for m in own
+        .iter()
+        .filter(|m| !reported_by_api(m.side, m.time, &api))
+    {
+        source = DragonSource::Manual;
+        takes.push(DragonTake {
+            side: m.side,
+            element: m.element.clone(),
+            time: m.time,
+        });
+    }
+    takes.sort_by(|a, b| a.time.total_cmp(&b.time));
+    fill_elements(&mut takes, rift_element);
     Dragons {
         soul_owner: soul_owner(&takes),
         takes,
@@ -189,7 +194,8 @@ mod tests {
             dragon(1290.0, "Blue1", "Earth"),
             dragon(2000.0, "Red1", "Elder"),
         ];
-        let d = compute(&players, &events, &[manual(TeamSide::Red, 1.0)], None);
+        // The banner read a few seconds after the first event: the same take.
+        let d = compute(&players, &events, &[manual(TeamSide::Red, 334.0)], None);
         assert_eq!(d.source, DragonSource::Events);
         assert_eq!(d.takes.len(), 6);
         assert_eq!(d.takes[0].side, TeamSide::Red);
@@ -200,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn manual_takes_are_used_only_without_events() {
+    fn manual_takes_alone() {
         use TeamSide::*;
         let takes = [
             manual(Red, 330.0),
@@ -250,5 +256,28 @@ mod tests {
         }];
         let d = compute(&[], &[], &takes, None);
         assert_eq!(d.takes[0].element.as_deref(), Some("Hextech"));
+    }
+
+    #[test]
+    fn events_and_the_apps_own_takes_are_merged() {
+        use TeamSide::*;
+        let players = [player("Blue1", "ORDER"), player("Red1", "CHAOS")];
+        let events = [dragon(650.0, "Blue1", "Earth")];
+        let own = [manual(Red, 330.0), manual(Blue, 655.0), manual(Blue, 960.0)];
+        let d = compute(&players, &events, &own, Some("Ocean"));
+        assert_eq!(d.source, DragonSource::Manual);
+        let takes: Vec<_> = d
+            .takes
+            .iter()
+            .map(|t| (t.side, t.time, t.element.as_deref()))
+            .collect();
+        assert_eq!(
+            takes,
+            [
+                (Red, 330.0, None),
+                (Blue, 650.0, Some("Mountain")),
+                (Blue, 960.0, Some("Ocean"))
+            ]
+        );
     }
 }
