@@ -48,6 +48,9 @@ const ITEM_BOX = { sm: "w-6 h-6", md: "w-[30px] h-[30px]" } as const;
 const POCKET_GAP = { sm: "gap-1.5", md: "gap-1" } as const;
 type ItemSize = keyof typeof ITEM_BOX;
 
+/** Control Ward: the one item whose count is shown. */
+const CONTROL_WARD = 2055;
+
 const ItemIcon: React.FC<{ item: ItemView | null; version: string; className: string; round?: boolean; size: ItemSize }> = ({
   item,
   version,
@@ -67,10 +70,10 @@ const ItemIcon: React.FC<{ item: ItemView | null; version: string; className: st
       />
     )}
     {item && <CooldownVeil cooldown={item.cooldown} />}
-    {item?.consumable && (
-      // How many of a consumable are held (potions, Control Wards), shown at 1
-      // too so 1 of 2 reads at a glance. Trinkets have none: the game reports
-      // a Stealth Ward as 1 whatever its charges.
+    {item?.id === CONTROL_WARD && (
+      // How many Control Wards are held (up to 2), shown at 1 too so 1 of 2
+      // reads at a glance. Only for them: other items' `count` doesn't say
+      // what it seems to (a Stealth Ward is 1 whatever its charges).
       <span className="absolute -bottom-0.5 right-0 text-[11px] leading-none font-bold text-white arcane-num [paint-order:stroke] [-webkit-text-stroke:2px_rgb(var(--overlay-bg-rgb))]">
         {item.count}
       </span>
