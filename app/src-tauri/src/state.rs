@@ -136,7 +136,7 @@ fn team_gold(team: &[roster::PlayerView]) -> Option<u32> {
 /// API events this far (seconds) past the polled game time still count: the
 /// two are fetched one after the other. Beyond it, they are from after the
 /// time a replay was rewound to.
-const EVENT_TIME_SLACK_SECS: f64 = 2.0;
+const EVENT_TIME_SLACK_SECS: f64 = 3.0;
 
 impl Tracker {
     pub fn new(client: LiveClient, lcu: LcuClient) -> Self {
