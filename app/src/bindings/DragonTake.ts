@@ -10,4 +10,9 @@ element: string | null,
 /**
  * Game time of the take, in seconds.
  */
-time: number, };
+time: number, 
+/**
+ * Recorded by the app (banner or Control Panel), not a `DragonKill`
+ * event: it can be taken back.
+ */
+own: boolean, };

@@ -70,6 +70,7 @@ mod tests {
                     side,
                     element: Some(element.to_string()),
                     time,
+                    own: true,
                 })
                 .collect(),
             soul_owner: None,

@@ -79,6 +79,7 @@ mod tests {
                     side: TeamSide::Blue,
                     element: None,
                     time,
+                    own: true,
                 })
                 .collect(),
             soul_owner: None,
@@ -108,6 +109,7 @@ mod tests {
             side: TeamSide::Red,
             element: Some("Elder".to_string()),
             time: 2500.0,
+            own: true,
         });
         assert_eq!(next_status(&d, None).respawn_time, 2860.0);
     }

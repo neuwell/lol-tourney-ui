@@ -246,13 +246,14 @@ impl Tracker {
         });
     }
 
-    /// Record that `side` took a dragon now (the current game time).
-    pub fn add_manual_dragon(&self, side: TeamSide) -> Result<(), String> {
+    /// Record that `side` took a dragon now (the current game time): of
+    /// `element` if given, else as the order of takes implies.
+    pub fn add_manual_dragon(&self, side: TeamSide, element: Option<String>) -> Result<(), String> {
         let time = self.current_game_time()?;
         self.record(OwnEvent::Dragon {
             side,
             time,
-            element: None,
+            element,
         });
         Ok(())
     }
@@ -342,8 +343,11 @@ impl Tracker {
     }
 
     /// Remove the most recent manual entry (for a mis-click).
-    pub fn undo_manual_dragon(&self) {
-        self.update_timeline(|t| t.remove_last(|e| matches!(e, OwnEvent::Dragon { .. })));
+    /// Remove the latest dragon the app recorded, for `side` only if given.
+    pub fn undo_manual_dragon(&self, side: Option<TeamSide>) {
+        self.update_timeline(|t| {
+            t.remove_last(|e| matches!(e, OwnEvent::Dragon { side: s, .. } if side.is_none_or(|side| *s == side)))
+        });
     }
 
     fn current_game_time(&self) -> Result<f64, String> {

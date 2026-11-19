@@ -28,6 +28,9 @@ pub struct DragonTake {
     pub element: Option<String>,
     /// Game time of the take, in seconds.
     pub time: f64,
+    /// Recorded by the app (banner or Control Panel), not a `DragonKill`
+    /// event: it can be taken back.
+    pub own: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -99,6 +102,7 @@ fn from_events(players: &[Player], events: &[GameEvent]) -> Vec<DragonTake> {
                 side: killer_side(players, e.killer_name.as_deref()?)?,
                 element: e.dragon_type.as_deref().map(element_of),
                 time: e.event_time,
+                own: false,
             })
         })
         .collect();
@@ -143,6 +147,7 @@ pub fn compute(
             side: m.side,
             element: m.element.clone(),
             time: m.time,
+            own: true,
         });
     }
     takes.sort_by(|a, b| a.time.total_cmp(&b.time));
