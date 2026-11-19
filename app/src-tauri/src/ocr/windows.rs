@@ -20,7 +20,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClientRect, IsIconic};
 
-use super::{Frame, FrameSource, Language, Line, Region, TextRecognizer};
+use super::{Frame, FrameSource, Language, Region, TextRecognizer, Word};
 
 /// The game (and spectator) client's window.
 pub struct GameWindow;
@@ -166,26 +166,21 @@ impl TextRecognizer for WindowsOcr {
         Ok(result.Text().map_err(|e| e.to_string())?.to_string())
     }
 
-    fn recognize_lines(&mut self, frame: &Frame, language: Language) -> Result<Vec<Line>, String> {
+    fn recognize_words(&mut self, frame: &Frame, language: Language) -> Result<Vec<Word>, String> {
         let result = self.run(frame, language)?;
-        let mut lines = Vec::new();
+        let mut words = Vec::new();
         for line in result.Lines().map_err(|e| e.to_string())? {
-            // A line's extent: from the top of its highest word to the bottom of its lowest.
-            let (mut top, mut bottom) = (f64::MAX, f64::MIN);
             for word in line.Words().map_err(|e| e.to_string())? {
                 let rect = word.BoundingRect().map_err(|e| e.to_string())?;
-                top = top.min(f64::from(rect.Y));
-                bottom = bottom.max(f64::from(rect.Y + rect.Height));
+                words.push(Word {
+                    text: word.Text().map_err(|e| e.to_string())?.to_string(),
+                    left: f64::from(rect.X),
+                    top: f64::from(rect.Y),
+                    right: f64::from(rect.X + rect.Width),
+                    bottom: f64::from(rect.Y + rect.Height),
+                });
             }
-            if top > bottom {
-                continue;
-            }
-            lines.push(Line {
-                text: line.Text().map_err(|e| e.to_string())?.to_string(),
-                top,
-                bottom,
-            });
         }
-        Ok(lines)
+        Ok(words)
     }
 }

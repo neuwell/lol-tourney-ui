@@ -55,21 +55,23 @@ pub trait FrameSource: Send {
     fn grab(&mut self, region: Region) -> Result<Option<Frame>, String>;
 }
 
-/// One line of recognised text and where it is (pixels, top to bottom).
+/// One recognised word and its box (pixels).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Line {
+pub struct Word {
     pub text: String,
+    pub left: f64,
     pub top: f64,
+    pub right: f64,
     pub bottom: f64,
 }
 
 pub trait TextRecognizer: Send {
     fn recognize(&mut self, frame: &Frame, language: Language) -> Result<String, String>;
 
-    /// The text line by line, with where each line is.
-    fn recognize_lines(&mut self, frame: &Frame, language: Language) -> Result<Vec<Line>, String> {
+    /// The text word by word, with where each word is.
+    fn recognize_words(&mut self, frame: &Frame, language: Language) -> Result<Vec<Word>, String> {
         let _ = (frame, language);
-        Err("line positions aren't available here".to_string())
+        Err("word positions aren't available here".to_string())
     }
 }
 

@@ -7,9 +7,9 @@
 //! isn't read (the API has it).
 //!
 //! Once a second the whole scoreboard is captured; each team's 15 fields (5
-//! rows of gold, CS and the shutdown band) are cut out, enlarged and
-//! stacked on one sheet, so one OCR call reads a team. Each recognised line
-//! goes to the field whose slot it sits in.
+//! rows of gold, CS and the shutdown band) are cut out, enlarged and laid out
+//! on one sheet, so one OCR call reads a team. Each recognised word goes to
+//! the field it sits on.
 //!
 //! This file is platform independent; the frame source and the recognizer
 //! are the platform's (Windows only).
@@ -81,8 +81,7 @@ pub fn field_region(side: Side, row: usize, field: Field) -> Region {
 }
 
 /// How many times a field is laid out side by side on the sheet: the CS
-/// twice, as a CS of one digit alone on a line is often not found by OCR
-/// ("5   5" is; the first number counts).
+/// twice, a second chance for a short number (the first one read counts).
 fn copies(field: Field) -> usize {
     if field == Field::Cs {
         2
@@ -91,8 +90,38 @@ fn copies(field: Field) -> usize {
     }
 }
 
-/// The fields of a row, in the order they go on the sheet.
+/// The fields of a row.
 const FIELDS: [Field; 3] = [Field::Gold, Field::Cs, Field::Shutdown];
+
+/// How a row's fields go on the sheet: each inner list is one slot, its
+/// fields side by side. The CS (1-4 digits) shares a slot with the total
+/// gold (always 3 or more), as OCR often misses a line of one small digit
+/// but reads it next to a longer number ("931   5   5"). The shutdown band
+/// is smaller text, mostly empty, on a slot of its own.
+const LAYOUT: [&[Field]; 2] = [&[Field::Gold, Field::Cs], &[Field::Shutdown]];
+
+/// One team's fields, cut out of a capture of `area`, as sheet slots (see [`LAYOUT`]).
+fn team_slots(frame: &Frame, area: Region, side: Side) -> Vec<Vec<sheet::Field>> {
+    (0..ROWS)
+        .flat_map(|row| {
+            LAYOUT.map(|slot| {
+                slot.iter()
+                    .map(|&f| {
+                        let rect = rect_in(frame, area, field_region(side, row, f));
+                        // Gold: only the total, between the brackets. CS: just
+                        // the digits, so it sits a digit's width from the gold.
+                        let rect = match f {
+                            Field::Gold => sheet::inside_parentheses(frame, rect),
+                            Field::Cs => sheet::trim_to_text(frame, rect),
+                            Field::Shutdown => rect,
+                        };
+                        (rect, copies(f))
+                    })
+                    .collect()
+            })
+        })
+        .collect()
+}
 
 /// The area captured each read: every field of both teams, with a margin.
 pub fn area() -> Region {
@@ -177,42 +206,37 @@ impl<S: FrameSource, R: TextRecognizer> ScoreboardWatcher<S, R> {
         let mut sheets = Vec::new();
         let mut log = String::new();
         for (side, name) in [(Side::Blue, "blue"), (Side::Red, "red")] {
-            let fields: Vec<(Rect, usize)> = (0..ROWS)
-                .flat_map(|row| {
-                    FIELDS.map(|f| {
-                        let rect = rect_in(&frame, area, field_region(side, row, f));
-                        // Gold: only the total, between the brackets.
-                        let rect = if f == Field::Gold {
-                            sheet::inside_parentheses(&frame, rect)
-                        } else {
-                            rect
-                        };
-                        (rect, copies(f))
-                    })
-                })
-                .collect();
-            let sheet = Sheet::new(&frame, &fields);
-            let lines = self.recognizer.recognize_lines(&sheet.frame, language)?;
-            let mut texts = vec![String::new(); fields.len()];
-            for line in &lines {
-                if let Some(slot) = sheet.slot_of(line.top, line.bottom) {
-                    if !texts[slot].is_empty() {
-                        texts[slot].push(' ');
-                    }
-                    texts[slot].push_str(&line.text);
+            let slots = team_slots(&frame, area, side);
+            let sheet = Sheet::new(&frame, &slots);
+            let words = self.recognizer.recognize_words(&sheet.frame, language)?;
+            // Each field's words, left to right.
+            let mut found: Vec<Vec<Vec<(f64, &str)>>> =
+                slots.iter().map(|s| vec![Vec::new(); s.len()]).collect();
+            for w in &words {
+                if let Some((slot, field)) = sheet.field_at(w.left, w.top, w.right, w.bottom) {
+                    found[slot][field].push((w.left, &w.text));
                 }
             }
-            let rows: Vec<RowReading> = texts
-                .chunks(FIELDS.len())
-                .enumerate()
-                .map(|(row, t)| {
-                    let text = RowText {
-                        gold: t[0].clone(),
-                        cs: t[1].clone(),
-                        shutdown: t[2].clone(),
-                    };
-                    let read = text.read();
-                    log.push_str(&format!("{name} {}: {text:?}\n    -> {read:?}\n", row + 1));
+            let text = |slot: usize, field: usize| {
+                let mut words = found[slot][field].clone();
+                words.sort_by(|a, b| a.0.total_cmp(&b.0));
+                words.iter().map(|w| w.1).collect::<Vec<_>>().join(" ")
+            };
+            let rows: Vec<RowReading> = (0..ROWS)
+                .map(|row| {
+                    let mut t = RowText::default();
+                    for (i, slot) in LAYOUT.iter().enumerate() {
+                        for (j, field) in slot.iter().enumerate() {
+                            let read = text(row * LAYOUT.len() + i, j);
+                            match field {
+                                Field::Gold => t.gold = read,
+                                Field::Cs => t.cs = read,
+                                Field::Shutdown => t.shutdown = read,
+                            }
+                        }
+                    }
+                    let read = t.read();
+                    log.push_str(&format!("{name} {}: {t:?}\n    -> {read:?}\n", row + 1));
                     read
                 })
                 .collect();
@@ -354,6 +378,7 @@ pub fn parse_shutdown(text: &str) -> Shutdown {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ocr::Word;
 
     #[test]
     fn total_gold_from_between_the_brackets() {
@@ -426,49 +451,79 @@ mod tests {
         }
     }
 
-    /// Answers each sheet with one line per slot, from a list per team.
-    struct Slots(Vec<Vec<&'static str>>);
-    impl TextRecognizer for Slots {
+    /// Answers each team's sheet with the words given for it.
+    struct Words(Vec<Vec<Word>>);
+    impl TextRecognizer for Words {
         fn recognize(&mut self, _: &Frame, _: Language) -> Result<String, String> {
             unreachable!()
         }
-        fn recognize_lines(
-            &mut self,
-            frame: &Frame,
-            _: Language,
-        ) -> Result<Vec<super::super::Line>, String> {
-            let texts = self.0.remove(0);
-            let slot = frame.height as f64 / texts.len() as f64;
-            Ok(texts
-                .iter()
-                .enumerate()
-                .filter(|(_, t)| !t.is_empty())
-                .map(|(i, t)| super::super::Line {
-                    text: t.to_string(),
-                    top: slot * i as f64 + slot * 0.3,
-                    bottom: slot * i as f64 + slot * 0.7,
-                })
-                .collect())
+        fn recognize_words(&mut self, _: &Frame, _: Language) -> Result<Vec<Word>, String> {
+            Ok(self.0.remove(0))
         }
+    }
+
+    /// Words OCR might return for `side`'s sheet from the [`Screen`]: each
+    /// `(row, field, text)` sits on that field, `dx` px from its middle.
+    fn words_on(side: Side, read: &[(usize, Field, &str, f64)]) -> Vec<Word> {
+        let a = area();
+        let frame = Screen.grab(a).unwrap().unwrap();
+        let sheet = Sheet::new(&frame, &team_slots(&frame, a, side));
+        read.iter()
+            .map(|&(row, field, text, dx)| {
+                let (i, j) = LAYOUT
+                    .iter()
+                    .enumerate()
+                    .find_map(|(i, slot)| slot.iter().position(|f| *f == field).map(|j| (i, j)))
+                    .unwrap();
+                let (x, y) = sheet.field_middle(row * LAYOUT.len() + i, j);
+                Word {
+                    text: text.to_string(),
+                    left: x + dx - 10.0,
+                    top: y - 15.0,
+                    right: x + dx + 10.0,
+                    bottom: y + 15.0,
+                }
+            })
+            .collect()
     }
 
     #[test]
     fn one_read_turns_each_teams_sheet_into_rows() {
-        // Per team: gold, CS and shutdown for each of the 5 rows.
-        let mut blue = vec!["16242", "259", ""];
-        blue.extend(["", "", ""].repeat(4));
-        let mut red = vec!["16983", "238", "200G"];
-        red.extend(["22839", "252", ""]);
-        red.extend(["", "", ""].repeat(3));
-        let mut watcher = ScoreboardWatcher::new(Screen, Slots(vec![blue, red]));
+        let blue = words_on(
+            Side::Blue,
+            &[
+                (0, Field::Gold, "16242", 0.0),
+                (0, Field::Cs, "259", -40.0),
+                (0, Field::Cs, "259", 40.0),
+                // A one-digit CS read only in its second copy.
+                (4, Field::Cs, "5", 40.0),
+                (4, Field::Gold, "931", 0.0),
+            ],
+        );
+        let red = words_on(
+            Side::Red,
+            &[
+                (0, Field::Gold, "16983", 0.0),
+                (0, Field::Cs, "238", 0.0),
+                (0, Field::Shutdown, "200G", 0.0),
+                (1, Field::Gold, "22839", 0.0),
+                // Copies come back out of order: the leftmost counts.
+                (1, Field::Cs, "8", 40.0),
+                (1, Field::Cs, "252", -40.0),
+            ],
+        );
+        let mut watcher = ScoreboardWatcher::new(Screen, Words(vec![blue, red]));
         let reading = watcher.tick(Language::Japanese, None).unwrap().unwrap();
         assert_eq!(reading.blue.len(), ROWS);
         assert_eq!(reading.blue[0].total, Some(16242));
+        assert_eq!(reading.blue[0].cs, Some(259));
         assert_eq!(reading.blue[0].shutdown, Shutdown::None);
         assert_eq!(reading.blue[1].total, None);
+        assert_eq!(reading.blue[4].total, Some(931));
+        assert_eq!(reading.blue[4].cs, Some(5));
         assert_eq!(reading.red[0].shutdown, Shutdown::Bounty(200));
+        assert_eq!(reading.red[0].cs, Some(238));
         assert_eq!(reading.red[1].total, Some(22839));
-        assert_eq!(reading.blue[0].cs, Some(259));
         assert_eq!(reading.red[1].cs, Some(252));
     }
 
@@ -476,8 +531,7 @@ mod tests {
     fn debug_files_are_written() {
         let dir = std::env::temp_dir().join("lol-tourney-ui-scoreboard-debug-test");
         let _ = std::fs::remove_dir_all(&dir);
-        let empty = vec![""; ROWS * FIELDS.len()];
-        let mut watcher = ScoreboardWatcher::new(Screen, Slots(vec![empty.clone(), empty]));
+        let mut watcher = ScoreboardWatcher::new(Screen, Words(vec![vec![], vec![]]));
         watcher.tick(Language::Japanese, Some(&dir)).unwrap();
         for name in [
             "scoreboard.bmp",
@@ -509,17 +563,7 @@ mod tests {
         }
         // Windows OCR reads images up to 2600px on a side (OcrEngine.MaxImageDimension).
         let frame = Screen.grab(a).unwrap().unwrap();
-        let fields: Vec<(Rect, usize)> = (0..ROWS)
-            .flat_map(|row| {
-                FIELDS.map(|f| {
-                    (
-                        rect_in(&frame, a, field_region(Side::Red, row, f)),
-                        copies(f),
-                    )
-                })
-            })
-            .collect();
-        let sheet = Sheet::new(&frame, &fields);
+        let sheet = Sheet::new(&frame, &team_slots(&frame, a, Side::Red));
         assert!(
             sheet.frame.height <= 2600 && sheet.frame.width <= 2600,
             "{}x{}",
@@ -557,8 +601,7 @@ mod tests {
         ))
         .unwrap();
         let out = std::env::var("SCOREBOARD_OUT").expect("SCOREBOARD_OUT");
-        let empty = vec![""; ROWS * FIELDS.len()];
-        let mut watcher = ScoreboardWatcher::new(Shot(shot), Slots(vec![empty.clone(), empty]));
+        let mut watcher = ScoreboardWatcher::new(Shot(shot), Words(vec![vec![], vec![]]));
         watcher
             .tick(Language::Japanese, Some(Path::new(&out)))
             .unwrap();
