@@ -191,8 +191,10 @@ const slotBox = (slot: number, mirrored: boolean) => {
   return { x: mirrored ? SIDE_W - x - CARD_W : x, y: top ? 0 : ROW_H + GAP };
 };
 
+/** Share of finalization a chosen skin takes to rise (10 s of 15). */
+const RISE_SHARE = 2 / 3;
 /** How long a chosen skin takes to rise when finalization's length is unknown. */
-const DEFAULT_RISE_MS = 8000;
+const DEFAULT_RISE_MS = 10_000;
 
 /** How long after the reveal the cards have finished moving into their roles (the lift and glide in draft.css). */
 const settleMs = (turn: number) => 2300 + turn * 90;
@@ -231,13 +233,21 @@ const SkinArt: React.FC<{ champion: string; skin: number; waitMs: number; riseMs
     };
   }, [champion, skin, waitMs]);
   if (src === null || rise === null) return null;
+  const timing = { animationDelay: `${rise.delay}ms`, animationDuration: `${rise.duration}ms` };
   return (
-    <div
-      className="absolute inset-0 draft-skin-rise"
-      style={{ animationDelay: `${rise.delay}ms`, animationDuration: `${rise.duration}ms` }}
-    >
-      <img src={src} className="absolute inset-0 w-full h-full object-cover object-[50%_15%]" alt="" />
-    </div>
+    <>
+      <div className="absolute inset-0 draft-skin-rise" style={timing}>
+        <img src={src} className="absolute inset-0 w-full h-full object-cover object-[50%_15%]" alt="" />
+      </div>
+      {/* A line of light along the edge as it rises (two animations: where it is, and fading in and out). */}
+      <div
+        className="draft-skin-edge"
+        style={{
+          animationDelay: `${timing.animationDelay}, ${timing.animationDelay}`,
+          animationDuration: `${timing.animationDuration}, ${timing.animationDuration}`,
+        }}
+      />
+    </>
   );
 };
 
@@ -411,8 +421,8 @@ const DraftBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const draft = state?.draft;
   const teams = state?.teams ?? { blue: "Blue", red: "Red" };
   const animate = useAnimateReveal(draft);
-  // The chosen skins rise over 80% of finalization.
-  const riseMs = draft?.phase === "finalization" && draft.total_ms > 0 ? draft.total_ms * 0.8 : DEFAULT_RISE_MS;
+  // The chosen skins rise over two thirds of finalization.
+  const riseMs = draft?.phase === "finalization" && draft.total_ms > 0 ? draft.total_ms * RISE_SHARE : DEFAULT_RISE_MS;
   return (
     <div className="draft-stage absolute inset-0">
       <Header draft={draft} teams={teams} />

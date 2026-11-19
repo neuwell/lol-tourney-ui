@@ -13,7 +13,7 @@
 // common ones, are filled in.
 
 export const PLANNING_SEC = 3;
-export const FINALIZATION_SEC = 10;
+export const FINALIZATION_SEC = 15;
 export const GAME_STARTING_SEC = 5;
 /** Tournament draft gives 30 s a turn; the mock's turns are shorter (stepSec). */
 const TURN_MS = 30_000;
@@ -25,19 +25,19 @@ const SPELL = { flash: 4, teleport: 12, smite: 11, ignite: 14, heal: 7, exhaust:
 // and champions as mock/db.json's playerlist. `skins`: the skin chosen in
 // finalization, as [seconds into finalization, skin number] from then on.
 // Some change their minds while the skin art is rising on the broadcast
-// (from about 2.5 s in, over 80% of finalization: until about 10.5 s).
+// (from about 2.5 s in, over two thirds of finalization: until about 12.5 s).
 const MEMBERS = [
   { name: "Riot Tuxedo", position: "top", spells: ["flash", "teleport"], skins: [[0, 1]] },
   { name: "Player 1", position: "jungle", spells: ["flash", "smite"], skins: [[0, 1]] },
   // Ahri: three times.
-  { name: "SupremeMidLaneWizard", position: "middle", spells: ["flash", "ignite"], skins: [[0, 2], [4, 14], [6.5, 7], [9, 15]] },
+  { name: "SupremeMidLaneWizard", position: "middle", spells: ["flash", "ignite"], skins: [[0, 2], [4, 14], [7, 7], [11, 15]] },
   // Jinx: once, early.
-  { name: "Player 3", position: "bottom", spells: ["flash", "heal"], skins: [[0, 1], [5, 29]] },
+  { name: "Player 3", position: "bottom", spells: ["flash", "heal"], skins: [[0, 1], [6, 29]] },
   { name: "Player 4", position: "utility", spells: ["flash", "exhaust"], skins: [[0, 3]] },
   // Darius: once, late.
-  { name: "Riot Gene", position: "top", spells: ["flash", "teleport"], skins: [[0, 1], [8.5, 15]] },
+  { name: "Riot Gene", position: "top", spells: ["flash", "teleport"], skins: [[0, 1], [10.5, 15]] },
   // Lee Sin: once, midway.
-  { name: "Player 6", position: "jungle", spells: ["flash", "smite"], skins: [[0, 3], [7.5, 11]] },
+  { name: "Player 6", position: "jungle", spells: ["flash", "smite"], skins: [[0, 3], [9, 11]] },
   { name: "Player 7", position: "middle", spells: ["flash", "ignite"], skins: [[0, 1]] },
   { name: "Player 8", position: "bottom", spells: ["flash", "heal"], skins: [[0, 1]] },
   // Thresh: from the default skin, just after the rise has started.
