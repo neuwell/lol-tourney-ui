@@ -5,6 +5,7 @@
 //! WebSocket clients) subscribes to that channel instead of polling itself.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
 #[cfg(test)]
@@ -17,13 +18,14 @@ use tokio::time::MissedTickBehavior;
 use crate::ocr::{Announcement, Language, Objective, OcrStatus};
 use crate::repository::lcu::LcuClient;
 use crate::repository::{game_events::GameEvent, players::Player, LiveClient};
-use crate::usecase::barons::{self, BaronTake};
+use crate::usecase::barons;
 use crate::usecase::buffs;
-use crate::usecase::camps::{self, CampTake, GrubCounts};
+use crate::usecase::camps;
 use crate::usecase::draft::{self, Draft};
-use crate::usecase::dragons::{self, ManualDragon};
+use crate::usecase::dragons;
 use crate::usecase::gold::{GoldBook, ScoreboardReading};
 use crate::usecase::side::TeamSide;
+use crate::usecase::timeline::{self, OwnEvent, Timeline};
 use crate::usecase::{baron, base, drake, roster, scoreboard};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -110,18 +112,13 @@ pub struct Tracker {
     /// Riot IDs looked up for players champion select doesn't name, by summoner id.
     draft_names: std::sync::Mutex<HashMap<u64, String>>,
     tx: watch::Sender<ViewState>,
-    /// Dragon takes entered in the Control Panel (used when no DragonKill events arrive).
-    manual_dragons: std::sync::Mutex<Vec<ManualDragon>>,
-    /// Baron takes entered in the Control Panel (used when no BaronKill events arrive).
-    manual_barons: std::sync::Mutex<Vec<BaronTake>>,
-    /// Voidgrubs per team: from the announcement banner, or set in the Control Panel.
-    grubs: std::sync::Mutex<GrubCounts>,
-    /// The counts before the last voidgrub banner, to undo it.
-    grubs_before_banner: std::sync::Mutex<GrubCounts>,
-    /// Rift Herald takes read from the announcement banner.
-    heralds: std::sync::Mutex<Vec<CampTake>>,
+    /// Objectives the app recorded itself (banner, Control Panel) this game,
+    /// merged with the API's events at each poll.
+    timeline: std::sync::Mutex<Timeline>,
+    /// Where the timeline is saved, so it survives a restart mid-game.
+    timeline_file: std::sync::Mutex<Option<PathBuf>>,
     /// The last announcement recorded from the banner, so it can be undone.
-    last_recorded: std::sync::Mutex<Option<(Objective, f64)>>,
+    last_recorded: std::sync::Mutex<Option<OwnEvent>>,
     /// Total and shutdown gold read from the spectator scoreboard.
     gold: std::sync::Mutex<GoldBook>,
     /// The latest player list, to match scoreboard rows to players.
@@ -136,8 +133,10 @@ fn team_gold(team: &[roster::PlayerView]) -> Option<u32> {
     team.iter().map(|p| p.total_gold).sum()
 }
 
-/// A game clock this far behind the last one means a new game has started.
-const NEW_GAME_REWIND_SECS: f64 = 30.0;
+/// API events this far (seconds) past the polled game time still count: the
+/// two are fetched one after the other. Beyond it, they are from after the
+/// time a replay was rewound to.
+const EVENT_TIME_SLACK_SECS: f64 = 3.0;
 
 impl Tracker {
     pub fn new(client: LiveClient, lcu: LcuClient) -> Self {
@@ -145,11 +144,8 @@ impl Tracker {
             client,
             lcu,
             draft_names: Default::default(),
-            manual_dragons: Default::default(),
-            manual_barons: Default::default(),
-            grubs: Default::default(),
-            grubs_before_banner: Default::default(),
-            heralds: Default::default(),
+            timeline: Default::default(),
+            timeline_file: Default::default(),
             last_recorded: Default::default(),
             gold: Default::default(),
             players: Default::default(),
@@ -203,16 +199,57 @@ impl Tracker {
         Ok(())
     }
 
+    /// Loads the timeline saved at `path` (if any) and saves it there from now
+    /// on. The first poll keeps it only if it is the same game.
+    pub fn load_timeline(&self, path: PathBuf) {
+        match std::fs::read_to_string(&path) {
+            Ok(json) => match serde_json::from_str::<Timeline>(&json) {
+                Ok(saved) => *self.timeline.lock().unwrap() = saved,
+                Err(e) => log::warn!("ignoring {}: {e}", path.display()),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => log::warn!("can't read {}: {e}", path.display()),
+        }
+        *self.timeline_file.lock().unwrap() = Some(path);
+    }
+
+    /// Writes the timeline to its file (through a temporary file, so a crash
+    /// mid-write leaves the last one whole).
+    fn save_timeline(&self, timeline: &Timeline) {
+        let Some(path) = self.timeline_file.lock().unwrap().clone() else {
+            return;
+        };
+        let tmp = path.with_extension("json.tmp");
+        let result = serde_json::to_vec(timeline)
+            .map_err(|e| e.to_string())
+            .and_then(|json| std::fs::write(&tmp, json).map_err(|e| e.to_string()))
+            .and_then(|()| std::fs::rename(&tmp, &path).map_err(|e| e.to_string()));
+        if let Err(e) = result {
+            log::warn!("can't save {}: {e}", path.display());
+        }
+    }
+
+    /// Changes the timeline and saves it if `change` says it changed.
+    fn update_timeline(&self, change: impl FnOnce(&mut Timeline) -> bool) -> bool {
+        let mut timeline = self.timeline.lock().unwrap();
+        let changed = change(&mut timeline);
+        if changed {
+            self.save_timeline(&timeline);
+        }
+        changed
+    }
+
+    fn record(&self, event: OwnEvent) {
+        self.update_timeline(|t| {
+            t.push(event);
+            true
+        });
+    }
+
     /// Record that `side` took a dragon now (the current game time).
     pub fn add_manual_dragon(&self, side: TeamSide) -> Result<(), String> {
-        let time = self
-            .tx
-            .borrow()
-            .game
-            .as_ref()
-            .map(|g| g.game_time)
-            .ok_or("no game in progress")?;
-        self.manual_dragons.lock().unwrap().push(ManualDragon {
+        let time = self.current_game_time()?;
+        self.record(OwnEvent::Dragon {
             side,
             time,
             element: None,
@@ -259,30 +296,23 @@ impl Tracker {
     pub fn record_announcement(&self, announcement: &Announcement) -> Result<(), String> {
         let time = self.current_game_time()?;
         let side = announcement.side;
-        match &announcement.objective {
-            Objective::Dragon(element) => self.manual_dragons.lock().unwrap().push(ManualDragon {
+        let event = match &announcement.objective {
+            Objective::Dragon(element) => OwnEvent::Dragon {
                 side,
                 time,
                 element: Some(element.clone()),
-            }),
-            Objective::Elder => self.manual_dragons.lock().unwrap().push(ManualDragon {
+            },
+            Objective::Elder => OwnEvent::Dragon {
                 side,
                 time,
                 element: Some("Elder".to_string()),
-            }),
-            Objective::Baron => self
-                .manual_barons
-                .lock()
-                .unwrap()
-                .push(BaronTake { side, time }),
-            Objective::Voidgrubs => {
-                let mut grubs = self.grubs.lock().unwrap();
-                *self.grubs_before_banner.lock().unwrap() = *grubs;
-                *grubs = grubs.after_banner(side);
-            }
-            Objective::RiftHerald => self.heralds.lock().unwrap().push(CampTake { side, time }),
-        }
-        *self.last_recorded.lock().unwrap() = Some((announcement.objective.clone(), time));
+            },
+            Objective::Baron => OwnEvent::Baron { side, time },
+            Objective::Voidgrubs => OwnEvent::GrubsBanner { side, time },
+            Objective::RiftHerald => OwnEvent::Herald { side, time },
+        };
+        self.record(event.clone());
+        *self.last_recorded.lock().unwrap() = Some(event);
         self.tx
             .send_modify(|s| s.ocr.last_announcement = Some(announcement.clone()));
         Ok(())
@@ -290,42 +320,18 @@ impl Tracker {
 
     /// Takes back the last announcement recorded from the banner (a misread).
     pub fn undo_last_announcement(&self) {
-        let Some((objective, time)) = self.last_recorded.lock().unwrap().take() else {
+        let Some(event) = self.last_recorded.lock().unwrap().take() else {
             return;
         };
-        let remove_at = |times: Vec<f64>| times.iter().rposition(|t| *t == time);
-        match objective {
-            Objective::Dragon(_) | Objective::Elder => {
-                let mut list = self.manual_dragons.lock().unwrap();
-                if let Some(i) = remove_at(list.iter().map(|d| d.time).collect()) {
-                    list.remove(i);
-                }
-            }
-            Objective::Baron => {
-                let mut list = self.manual_barons.lock().unwrap();
-                if let Some(i) = remove_at(list.iter().map(|b| b.time).collect()) {
-                    list.remove(i);
-                }
-            }
-            Objective::Voidgrubs => {
-                *self.grubs.lock().unwrap() = *self.grubs_before_banner.lock().unwrap();
-            }
-            Objective::RiftHerald => {
-                let mut list = self.heralds.lock().unwrap();
-                if let Some(i) = remove_at(list.iter().map(|c| c.time).collect()) {
-                    list.remove(i);
-                }
-            }
-        }
+        self.update_timeline(|t| t.remove_last(|e| *e == event));
         self.tx.send_modify(|s| s.ocr.last_announcement = None);
     }
 
     /// Set a team's voidgrubs by hand (both teams add up to at most 3).
     pub fn set_grubs(&self, side: TeamSide, count: u32) {
-        let mut grubs = self.grubs.lock().unwrap();
-        *grubs = grubs.with(side, count);
-        let counts = *grubs;
-        drop(grubs);
+        let time = self.current_game_time().unwrap_or(0.0);
+        self.record(OwnEvent::GrubsSet { side, count, time });
+        let counts = self.timeline.lock().unwrap().grubs();
         // Show it right away rather than at the next poll.
         self.tx.send_modify(|s| {
             if let Some(game) = s.game.as_mut() {
@@ -337,15 +343,7 @@ impl Tracker {
 
     /// Remove the most recent manual entry (for a mis-click).
     pub fn undo_manual_dragon(&self) {
-        let mut manual = self.manual_dragons.lock().unwrap();
-        if let Some(i) = manual
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.time.total_cmp(&b.1.time))
-            .map(|(i, _)| i)
-        {
-            manual.remove(i);
-        }
+        self.update_timeline(|t| t.remove_last(|e| matches!(e, OwnEvent::Dragon { .. })));
     }
 
     fn current_game_time(&self) -> Result<f64, String> {
@@ -360,24 +358,13 @@ impl Tracker {
     /// Record that `side` took Baron now (the current game time).
     pub fn add_manual_baron(&self, side: TeamSide) -> Result<(), String> {
         let time = self.current_game_time()?;
-        self.manual_barons
-            .lock()
-            .unwrap()
-            .push(BaronTake { side, time });
+        self.record(OwnEvent::Baron { side, time });
         Ok(())
     }
 
     /// Remove the most recent manual Baron entry (for a mis-click).
     pub fn undo_manual_baron(&self) {
-        let mut manual = self.manual_barons.lock().unwrap();
-        if let Some(i) = manual
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.time.total_cmp(&b.1.time))
-            .map(|(i, _)| i)
-        {
-            manual.remove(i);
-        }
+        self.update_timeline(|t| t.remove_last(|e| matches!(e, OwnEvent::Baron { .. })));
     }
 
     /// Take in one read of the spectator scoreboard (total and shutdown gold),
@@ -515,38 +502,47 @@ impl Tracker {
 
     async fn poll(&self) -> Result<GameView, String> {
         let stats = self.client.game_stats().await.map_err(|e| e.to_string())?;
-        let events = self.client.event_data().await.map_err(|e| e.to_string())?;
+        let mut events = self.client.event_data().await.map_err(|e| e.to_string())?;
         let players = self.client.player_list().await.map_err(|e| e.to_string())?;
 
-        // Manual dragon entries belong to one game: drop them when a new one starts.
-        let previous_time = self.tx.borrow().game.as_ref().map(|g| g.game_time);
-        if previous_time.is_some_and(|t| stats.game_time + NEW_GAME_REWIND_SECS < t) {
-            self.manual_dragons.lock().unwrap().clear();
-            self.manual_barons.lock().unwrap().clear();
-            *self.grubs.lock().unwrap() = GrubCounts::default();
-            *self.grubs_before_banner.lock().unwrap() = GrubCounts::default();
-            self.heralds.lock().unwrap().clear();
+        // What the app recorded belongs to one game: start afresh when a
+        // different one starts. Rewound (a spectator or replay), what it
+        // recorded after the time rewound to is dropped, and so are the API's
+        // events from then on, should it send any.
+        let game = timeline::game_key(&players);
+        let mut new_game = false;
+        self.update_timeline(|t| {
+            new_game = t.enter_game(&game);
+            let rewound = t.rewind_to(stats.game_time);
+            new_game || rewound
+        });
+        if new_game {
             *self.last_recorded.lock().unwrap() = None;
             self.gold.lock().unwrap().clear();
         }
+        events
+            .game_events
+            .retain(|e| e.event_time <= stats.game_time + EVENT_TIME_SLACK_SECS);
+        let own = self.timeline.lock().unwrap().clone();
+
         *self.players.lock().unwrap() = players.clone();
-        let manual = self.manual_dragons.lock().unwrap().clone();
-        let rift_element = drake::rift_element(&stats.map_terrain, &manual);
+        let own_dragons = own.dragons();
+        let rift_element = drake::rift_element(&stats.map_terrain, &own_dragons);
         let dragons = dragons::compute(
             &players,
             &events.game_events,
-            &manual,
+            &own_dragons,
             rift_element.as_deref(),
         );
-        let manual_barons = self.manual_barons.lock().unwrap().clone();
-        let barons = barons::compute(&players, &events.game_events, &manual_barons);
+        let barons = barons::compute(&players, &events.game_events, &own.barons());
         let buffs = buffs::compute(&barons, &dragons, stats.game_time);
 
         let mut scoreboard = scoreboard::compute(&players, &events.game_events, &dragons);
-        let grubs = *self.grubs.lock().unwrap();
+        let grubs = own.grubs();
         scoreboard.blue.grubs = Some(grubs.blue);
         scoreboard.red.grubs = Some(grubs.red);
-        if let Some((blue, red)) = camps::heralds(&self.heralds.lock().unwrap()) {
+        let heralds = camps::heralds(&players, &events.game_events, &own.heralds());
+        if let Some((blue, red)) = heralds {
             scoreboard.blue.heralds = Some(blue);
             scoreboard.red.heralds = Some(red);
         }
@@ -563,7 +559,7 @@ impl Tracker {
                 &barons,
                 baron::TopSideTaken {
                     grubs: grubs.total() > 0,
-                    herald: !self.heralds.lock().unwrap().is_empty(),
+                    herald: heralds.is_some(),
                 },
             ),
             scoreboard,

@@ -1,7 +1,10 @@
-//! Voidgrub and Rift Herald takes. The game client reports neither, so they
-//! come from the announcement banner (OCR).
+//! Voidgrub and Rift Herald takes. The game client hasn't reported either
+//! when tested, so they come from the announcement banner (OCR); `HeraldKill`
+//! events are merged in if any arrive.
 
-use super::side::TeamSide;
+use super::side::{killer_side, TeamSide};
+use super::timeline::reported_by_api;
+use crate::repository::{game_events::GameEvent, players::Player};
 
 /// Voidgrubs per game.
 pub const GRUBS_PER_GAME: u32 = 3;
@@ -55,9 +58,25 @@ fn count(takes: &[CampTake], side: TeamSide) -> u32 {
     takes.iter().filter(|t| t.side == side).count() as u32
 }
 
-/// Rift Heralds per team as (blue, red), or `None` while none has been read.
-pub fn heralds(takes: &[CampTake]) -> Option<(u32, u32)> {
-    (!takes.is_empty()).then(|| (count(takes, TeamSide::Blue), count(takes, TeamSide::Red)))
+/// Rift Heralds per team as (blue, red), or `None` while none is known:
+/// `HeraldKill` events, and the takes the app recorded that none of them is.
+pub fn heralds(players: &[Player], events: &[GameEvent], own: &[CampTake]) -> Option<(u32, u32)> {
+    let mut takes: Vec<CampTake> = events
+        .iter()
+        .filter(|e| e.event_name == "HeraldKill")
+        .filter_map(|e| {
+            Some(CampTake {
+                side: killer_side(players, e.killer_name.as_deref()?)?,
+                time: e.event_time,
+            })
+        })
+        .collect();
+    let api: Vec<(TeamSide, f64)> = takes.iter().map(|t| (t.side, t.time)).collect();
+    takes.extend(
+        own.iter()
+            .filter(|t| !reported_by_api(t.side, t.time, &api)),
+    );
+    (!takes.is_empty()).then(|| (count(&takes, TeamSide::Blue), count(&takes, TeamSide::Red)))
 }
 
 #[cfg(test)]
@@ -96,7 +115,7 @@ mod tests {
 
     #[test]
     fn heralds_are_counted_per_team() {
-        assert_eq!(heralds(&[]), None);
-        assert_eq!(heralds(&[take(TeamSide::Red)]), Some((0, 1)));
+        assert_eq!(heralds(&[], &[], &[]), None);
+        assert_eq!(heralds(&[], &[], &[take(TeamSide::Red)]), Some((0, 1)));
     }
 }

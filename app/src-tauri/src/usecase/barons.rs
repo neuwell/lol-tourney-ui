@@ -1,11 +1,13 @@
-//! Who took Baron, and when. Like dragons: from `BaronKill` events when any
-//! arrive (they didn't from the real game client when tested), otherwise from
-//! the Control Panel. The two are never mixed.
+//! Who took Baron, and when. Like dragons: `BaronKill` events (they didn't
+//! arrive from the real game client when tested), merged with the takes the
+//! app recorded itself (banner or Control Panel); one near an event of the
+//! same team is that event.
 
 use serde::Serialize;
 
 use super::dragons::DragonSource as TakeSource;
 use super::side::{killer_side, TeamSide};
+use super::timeline::reported_by_api;
 use crate::repository::{game_events::GameEvent, players::Player};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -24,8 +26,8 @@ pub struct Barons {
     pub source: TakeSource,
 }
 
-pub fn compute(players: &[Player], events: &[GameEvent], manual: &[BaronTake]) -> Barons {
-    let mut from_events: Vec<BaronTake> = events
+pub fn compute(players: &[Player], events: &[GameEvent], own: &[BaronTake]) -> Barons {
+    let mut takes: Vec<BaronTake> = events
         .iter()
         .filter(|e| e.event_name == "BaronKill")
         .filter_map(|e| {
@@ -35,11 +37,15 @@ pub fn compute(players: &[Player], events: &[GameEvent], manual: &[BaronTake]) -
             })
         })
         .collect();
-    let (mut takes, source) = if from_events.is_empty() && !manual.is_empty() {
-        (manual.to_vec(), TakeSource::Manual)
-    } else {
-        (std::mem::take(&mut from_events), TakeSource::Events)
-    };
+    let api: Vec<(TeamSide, f64)> = takes.iter().map(|t| (t.side, t.time)).collect();
+    let mut source = TakeSource::Events;
+    for t in own
+        .iter()
+        .filter(|t| !reported_by_api(t.side, t.time, &api))
+    {
+        source = TakeSource::Manual;
+        takes.push(*t);
+    }
     takes.sort_by(|a, b| a.time.total_cmp(&b.time));
     Barons { takes, source }
 }
@@ -64,7 +70,12 @@ mod tests {
             side: TeamSide::Blue,
             time: 1400.0,
         }];
-        let from_events = compute(&players, &[kill], &manual);
+        // The banner read just after the event: the same take.
+        let same = [BaronTake {
+            side: TeamSide::Red,
+            time: 1503.0,
+        }];
+        let from_events = compute(&players, std::slice::from_ref(&kill), &same);
         assert_eq!(from_events.source, TakeSource::Events);
         assert_eq!(
             from_events.takes,
@@ -73,6 +84,12 @@ mod tests {
                 time: 1500.0
             }]
         );
+
+        // An earlier take the API didn't report is kept alongside.
+        let merged = compute(&players, &[kill], &manual);
+        assert_eq!(merged.source, TakeSource::Manual);
+        assert_eq!(merged.takes.len(), 2);
+        assert_eq!(merged.takes[0].side, TeamSide::Blue);
 
         let from_manual = compute(&players, &[], &manual);
         assert_eq!(from_manual.source, TakeSource::Manual);

@@ -10,6 +10,7 @@ pub mod gold;
 pub mod roster;
 pub mod scoreboard;
 pub mod side;
+pub mod timeline;
 
 #[cfg(test)]
 pub(crate) mod test_util {
