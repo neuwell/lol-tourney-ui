@@ -67,10 +67,9 @@
   }
   @keyframes draft-fade-in { from { opacity: 0; } }
 
-  /* A skin's art: hidden until loaded, then uncovered slowly from the bottom
-     up over the default art (the delay is set when it loads). */
-  .draft-skin-in { clip-path: inset(100% 0 0 0); }
-  .draft-skin-in[data-loaded] { animation: draft-skin-rise 2400ms cubic-bezier(0.45, 0, 0.35, 1) both; }
+  /* A skin's art, uncovered slowly from the bottom up over the default art,
+     once (the delay is set in SkinArt); the art inside may change meanwhile. */
+  .draft-skin-rise { animation: draft-skin-rise 2400ms cubic-bezier(0.45, 0, 0.35, 1) both; }
   @keyframes draft-skin-rise {
     from { clip-path: inset(100% 0 0 0); }
     to { clip-path: inset(0 0 0 0); }
@@ -125,6 +124,6 @@
   @media (prefers-reduced-motion: reduce) {
     .draft-card-active, .draft-ban-active, .draft-arrow, .draft-picking, .draft-urgent, .draft-card-shuffle { animation: none; }
     .draft-card-slot { transition-duration: 1ms; }
-    .draft-skin-in[data-loaded] { animation-duration: 1ms; }
+    .draft-skin-rise { animation-duration: 1ms; }
   }
 }

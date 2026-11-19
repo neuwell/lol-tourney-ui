@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { ViewState } from "../../bindings/ViewState";
 import type { Draft } from "../../bindings/Draft";
 import type { DraftBan } from "../../bindings/DraftBan";
@@ -174,6 +174,43 @@ const slotBox = (slot: number, mirrored: boolean) => {
 /** How long after the reveal the cards have finished moving into their roles (the lift and glide in draft.css). */
 const settleMs = (turn: number) => 2300 + turn * 90;
 
+/**
+ * The skin a player has chosen, over the champion's default art. It is
+ * uncovered slowly from the bottom up, once: `waitMs` after the reveal (when
+ * the cards have moved into their roles), or as soon as its art has loaded.
+ * Choosing another skin meanwhile only swaps the art inside, so the rise
+ * carries on where it was; each new art shows once it has loaded. A skin
+ * Data Dragon has no art for (a chroma) shows as the default.
+ */
+const SkinArt: React.FC<{ champion: string; skin: number; waitMs: number }> = ({ champion, skin, waitMs }) => {
+  const mountedAt = useRef(Date.now());
+  const [src, setSrc] = useState<string | null>(null);
+  // When the rise starts, from when the first art loaded (ms); null until then.
+  const [delay, setDelay] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    const show = (url: string) => {
+      if (!live) return;
+      setSrc(url);
+      setDelay((d) => d ?? Math.max(0, mountedAt.current + waitMs - Date.now()));
+    };
+    const want = loadingArt(champion, skin);
+    const img = new Image();
+    img.onload = () => show(want);
+    img.onerror = () => show(loadingArt(champion, 0));
+    img.src = want;
+    return () => {
+      live = false;
+    };
+  }, [champion, skin, waitMs]);
+  if (src === null || delay === null) return null;
+  return (
+    <div className="absolute inset-0 draft-skin-rise" style={{ animationDelay: `${delay}ms` }}>
+      <img src={src} className="absolute inset-0 w-full h-full object-cover object-[50%_15%]" alt="" />
+    </div>
+  );
+};
+
 const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean }> = ({
   card,
   side,
@@ -185,11 +222,6 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
   const champion = shownId !== null ? lookup.champions[shownId] : undefined;
   const locked = card.champion_id !== null;
   const player = revealed ? card.player : undefined;
-  const skin = player?.skin_num ?? 0;
-  // When the roles were revealed: the skin waits until the cards have moved.
-  const revealedAt = useRef<number | null>(null);
-  if (!revealed) revealedAt.current = null;
-  else revealedAt.current ??= Date.now();
   return (
     <div
       className={`draft-card draft-card-${side} ${card.active ? "draft-card-active" : ""} ${locked ? "draft-card-locked" : ""} ${revealed ? "draft-card-shuffle" : ""}`}
@@ -203,22 +235,9 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
           alt=""
         />
       )}
-      {/* The skin chosen in finalization spreads slowly up over the default
-          art, from the bottom; once the art has loaded, and not before the
-          cards have moved into their roles. */}
-      {champion && locked && skin > 0 && (
-        <img
-          key={`${champion.key}-${skin}`}
-          src={loadingArt(champion.key, skin)}
-          onLoad={(e) => {
-            const wait = animate && revealedAt.current !== null ? revealedAt.current + settleMs(card.turn) - Date.now() : 0;
-            e.currentTarget.style.animationDelay = `${Math.max(0, wait)}ms`;
-            e.currentTarget.setAttribute("data-loaded", "");
-          }}
-          onError={(e) => (e.currentTarget.style.display = "none")}
-          className="absolute inset-0 w-full h-full object-cover object-[50%_15%] draft-skin-in"
-          alt=""
-        />
+      {/* The skin chosen in finalization: mounted at the reveal. */}
+      {champion && locked && player && (
+        <SkinArt key={champion.key} champion={champion.key} skin={player.skin_num} waitMs={animate ? settleMs(card.turn) : 0} />
       )}
       <div className="absolute inset-0 draft-card-shade" />
       {card.active && (
