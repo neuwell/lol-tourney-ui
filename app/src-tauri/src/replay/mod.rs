@@ -46,6 +46,40 @@ pub struct ReplayState {
     pub playing: Option<Playing>,
     /// The folder the clips are saved in.
     pub folder: String,
+    /// How the recorder records (saved; changing it restarts the recording).
+    pub settings: RecordSettings,
+}
+
+/// The recording's quality, chosen in the Control Panel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(default)]
+pub struct RecordSettings {
+    /// Frames per second: 60 or 30.
+    pub fps: u32,
+    /// "high", "standard" or "light": the bit rate and quality target.
+    pub quality: String,
+    /// "quality" or "fast": how hard the encoder works per frame (fast leaves
+    /// more of the GPU / CPU to the game and OBS).
+    pub speed: String,
+}
+
+impl Default for RecordSettings {
+    fn default() -> Self {
+        Self {
+            fps: 60,
+            quality: "standard".to_string(),
+            speed: "quality".to_string(),
+        }
+    }
+}
+
+impl RecordSettings {
+    fn valid(&self) -> bool {
+        matches!(self.fps, 30 | 60)
+            && matches!(self.quality.as_str(), "high" | "standard" | "light")
+            && matches!(self.speed.as_str(), "quality" | "fast")
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -104,6 +138,8 @@ pub struct Replays {
     dir: PathBuf,
     /// Where the recorder writes its rolling segments.
     buffer_dir: PathBuf,
+    /// Where the settings are saved.
+    settings_file: PathBuf,
     tx: watch::Sender<ReplayState>,
     last_report: Mutex<Option<Instant>>,
 }
@@ -118,8 +154,16 @@ impl Replays {
                 log::warn!("{}: {e}", d.display());
             }
         }
+        let settings_file = data_dir.join("replay-settings.json");
+        let settings = std::fs::read_to_string(&settings_file)
+            .ok()
+            .and_then(|json| serde_json::from_str::<RecordSettings>(&json).ok())
+            .filter(RecordSettings::valid)
+            .unwrap_or_default();
         let replays = Self {
+            settings_file,
             tx: watch::Sender::new(ReplayState {
+                settings,
                 recorder: RecorderStatus {
                     state: "off".to_string(),
                     ..RecorderStatus::default()
@@ -161,6 +205,31 @@ impl Replays {
 
     pub fn set_recording(&self, enabled: bool) {
         self.update(|s| s.recorder.enabled = enabled);
+    }
+
+    pub fn set_settings(&self, settings: RecordSettings) -> Result<(), String> {
+        if !settings.valid() {
+            return Err(format!("録画の設定が正しくありません: {settings:?}"));
+        }
+        if let Ok(json) = serde_json::to_string_pretty(&settings) {
+            if let Err(e) = std::fs::write(&self.settings_file, json) {
+                log::warn!("{}: {e}", self.settings_file.display());
+            }
+        }
+        self.update(|s| s.settings = settings);
+        Ok(())
+    }
+
+    /// Deletes a saved clip (and takes it out of the queue).
+    pub fn delete(&self, file: &str) -> Result<(), String> {
+        if !self.has_clip(file) {
+            return Err(format!("{file} はありません"));
+        }
+        let result = std::fs::remove_file(self.dir.join(file)).map_err(|e| {
+            format!("削除できませんでした（リプレイ画面で再生中かもしれません）: {e}")
+        });
+        self.refresh_clips();
+        result
     }
 
     pub fn set_recorder_status(&self, status: RecorderStatus) {

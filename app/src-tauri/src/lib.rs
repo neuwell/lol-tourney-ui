@@ -111,6 +111,19 @@ async fn save_replay(
 }
 
 #[tauri::command]
+fn set_replay_settings(
+    replays: State<'_, Arc<Replays>>,
+    settings: replay::RecordSettings,
+) -> Result<(), String> {
+    replays.set_settings(settings)
+}
+
+#[tauri::command]
+fn delete_replay(replays: State<'_, Arc<Replays>>, file: String) -> Result<(), String> {
+    replays.delete(&file)
+}
+
+#[tauri::command]
 fn enqueue_replay(replays: State<'_, Arc<Replays>>, file: String) -> Result<(), String> {
     replays.enqueue(&file)
 }
@@ -363,6 +376,8 @@ pub fn run() {
             set_replay_recording,
             save_replay,
             enqueue_replay,
+            set_replay_settings,
+            delete_replay,
             remove_replay_from_queue,
             clear_replay_queue,
             open_replay_folder

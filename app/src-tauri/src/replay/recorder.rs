@@ -28,9 +28,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::{RecorderStatus, Replays, LENGTHS};
+use super::{RecordSettings, RecorderStatus, Replays, LENGTHS};
 
-const FPS: u32 = 60;
 /// How far down the crop reaches, as a fraction of the window's height:
 /// just above the spectator's scoreboard and replay timeline (from y≈785 at
 /// 1080p; 774 is the nearest 16:9 height in steps of 18 px).
@@ -225,27 +224,68 @@ fn encoder() -> Result<&'static str, String> {
     }
 }
 
-fn encoder_args(encoder: &str) -> &'static [&'static str] {
-    match encoder {
-        "h264_nvenc" => &[
+/// The encoder's options for `settings`: a quality target (lower is
+/// better) with a bit rate cap, and how much work it does per frame.
+fn encoder_args(encoder: &str, settings: &RecordSettings) -> Vec<String> {
+    let (q, max_rate) = match settings.quality.as_str() {
+        "high" => (18, "24M"),
+        "light" => (26, "6M"),
+        _ => (22, "12M"),
+    };
+    let fast = settings.speed == "fast";
+    let q = q.to_string();
+    let args: Vec<&str> = match encoder {
+        "h264_nvenc" => vec![
             "-preset",
-            "p4",
+            if fast { "p1" } else { "p4" },
+            "-tune",
+            if fast { "ll" } else { "hq" },
             "-rc",
             "vbr",
             "-cq",
-            "21",
+            &q,
             "-b:v",
-            "12M",
+            "0",
+            "-maxrate",
+            max_rate,
+            "-bufsize",
+            max_rate,
             "-forced-idr",
             "1",
         ],
-        "h264_qsv" => &["-preset", "faster", "-global_quality", "23"],
-        "h264_amf" => &[
-            "-quality", "speed", "-rc", "cqp", "-qp_i", "21", "-qp_p", "21",
+        "h264_qsv" => vec![
+            "-preset",
+            if fast { "veryfast" } else { "faster" },
+            "-global_quality",
+            &q,
+            "-maxrate",
+            max_rate,
         ],
-        "libx264" => &["-preset", "veryfast", "-crf", "21", "-sc_threshold", "0"],
-        _ => &[],
-    }
+        "h264_amf" => vec![
+            "-quality",
+            if fast { "speed" } else { "balanced" },
+            "-rc",
+            "cqp",
+            "-qp_i",
+            &q,
+            "-qp_p",
+            &q,
+        ],
+        "libx264" => vec![
+            "-preset",
+            if fast { "ultrafast" } else { "veryfast" },
+            "-crf",
+            &q,
+            "-maxrate",
+            max_rate,
+            "-bufsize",
+            max_rate,
+            "-sc_threshold",
+            "0",
+        ],
+        _ => vec![],
+    };
+    args.into_iter().map(str::to_string).collect()
 }
 
 /// The ffmpeg arguments for recording `source` into `buffer_dir`.
@@ -256,19 +296,21 @@ fn record_args(
     capture: Capture,
     encoder: &str,
     audio: Option<(&str, u32, u16)>,
+    settings: &RecordSettings,
     buffer_dir: &Path,
 ) -> Vec<String> {
+    let fps_wanted = settings.fps;
     let mut a: Vec<String> = Vec::new();
     let mut push = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
     push(&["-loglevel", "warning"]);
     let (fps, filter) = match (source, capture) {
         (Source::Window { width, height, .. }, Capture::Dda { output, x, y }) => {
             let dda = format!(
-                "ddagrab=output_idx={output}:framerate={FPS}:draw_mouse=0:offset_x={x}:offset_y={y}:video_size={width}x{height}"
+                "ddagrab=output_idx={output}:framerate={fps_wanted}:draw_mouse=0:offset_x={x}:offset_y={y}:video_size={width}x{height}"
             );
             push(&["-f", "lavfi", "-i", &dda]);
             // GPU frames go to NVENC as they are.
-            (FPS, None)
+            (fps_wanted, None)
         }
         (
             Source::Window {
@@ -285,7 +327,7 @@ fn record_args(
                 "-f",
                 "gdigrab",
                 "-framerate",
-                &FPS.to_string(),
+                &fps_wanted.to_string(),
             ]);
             push(&[
                 "-draw_mouse",
@@ -296,7 +338,7 @@ fn record_args(
                 &y.to_string(),
             ]);
             push(&["-video_size", &format!("{width}x{height}"), "-i", "desktop"]);
-            (FPS, Some("format=yuv420p".to_string()))
+            (fps_wanted, Some("format=yuv420p".to_string()))
         }
         // Small and slow, so it runs anywhere.
         (Source::Test, _) => {
@@ -338,7 +380,8 @@ fn record_args(
     }
     push(&["-r", &fps.to_string()]);
     push(&["-c:v", encoder]);
-    push(encoder_args(encoder));
+    a.extend(encoder_args(encoder, settings));
+    let mut push = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
     // A key frame every half second: clips are cut at key frames.
     push(&[
         "-g",
@@ -372,6 +415,7 @@ struct Recording {
     child: Child,
     source: Source,
     capture: Capture,
+    settings: RecordSettings,
     started: Instant,
     encoder: &'static str,
     /// The last lines ffmpeg wrote to stderr, for the error shown.
@@ -382,7 +426,12 @@ struct Recording {
 
 impl Recording {
     /// `gpu`: whether GPU capture may be used (it is given up on after it fails).
-    fn start(source: Source, gpu: bool, buffer_dir: &Path) -> Result<Self, String> {
+    fn start(
+        source: Source,
+        gpu: bool,
+        settings: RecordSettings,
+        buffer_dir: &Path,
+    ) -> Result<Self, String> {
         let encoder = encoder()?;
         let capture = if gpu {
             capture_for(source, encoder)
@@ -409,6 +458,7 @@ impl Recording {
             capture,
             encoder,
             audio.as_ref().map(|(u, r, c)| (u.as_str(), *r, *c)),
+            &settings,
             buffer_dir,
         );
         log::info!("replay recorder: ffmpeg {}", args.join(" "));
@@ -444,6 +494,7 @@ impl Recording {
             child,
             source,
             capture,
+            settings,
             started: Instant::now(),
             encoder,
             log,
@@ -509,7 +560,9 @@ pub fn run(replays: Arc<Replays>) {
         let mut gpu = true;
         loop {
             thread::sleep(TICK);
-            let enabled = replays.snapshot().recorder.enabled;
+            let snapshot = replays.snapshot();
+            let enabled = snapshot.recorder.enabled;
+            let settings = snapshot.settings;
             let status =
                 |state: &str, error: Option<String>, rec: Option<&Recording>| RecorderStatus {
                     enabled,
@@ -546,9 +599,10 @@ pub fn run(replays: Arc<Replays>) {
                     replays.set_recorder_status(status("error", Some(e), None));
                     continue;
                 }
-                // The window moved or was resized (or closed): start over.
+                // The window moved or was resized (or closed), or the
+                // settings changed: start over.
                 let current = source().ok().flatten();
-                if current != Some(r.source) {
+                if current != Some(r.source) || r.settings != settings {
                     if let Some(r) = recording.take() {
                         r.stop();
                     }
@@ -566,7 +620,7 @@ pub fn run(replays: Arc<Replays>) {
                 Ok(None) => replays.set_recorder_status(status("no-window", None, None)),
                 Ok(Some(src)) => {
                     replays.set_recorder_status(status("starting", last_error.clone(), None));
-                    match Recording::start(src, gpu, replays.buffer_dir()) {
+                    match Recording::start(src, gpu, settings.clone(), replays.buffer_dir()) {
                         Ok(r) => recording = Some(r),
                         Err(e) => {
                             last_error = Some(e.clone());
@@ -714,6 +768,7 @@ mod tests {
             Capture::Gdi,
             "libx264",
             Some(("tcp://127.0.0.1:5000?listen=1", 48000, 2)),
+            &RecordSettings::default(),
             Path::new("buf"),
         );
         let joined = args.join(" ");
@@ -735,7 +790,15 @@ mod tests {
             width: 1920,
             height: 1080,
         };
-        let joined = record_args(src, Capture::Gdi, "h264_nvenc", None, Path::new("buf")).join(" ");
+        let joined = record_args(
+            src,
+            Capture::Gdi,
+            "h264_nvenc",
+            None,
+            &RecordSettings::default(),
+            Path::new("buf"),
+        )
+        .join(" ");
         assert!(!joined.contains("1:a"));
         assert!(!joined.contains("-c:a"));
         assert!(joined.contains("-c:v h264_nvenc -preset p4"));
@@ -754,12 +817,20 @@ mod tests {
             x: 0,
             y: 0,
         };
-        let joined = record_args(src, dda, "h264_nvenc", None, Path::new("buf")).join(" ");
+        let light = RecordSettings {
+            fps: 30,
+            quality: "light".to_string(),
+            speed: "fast".to_string(),
+        };
+        let joined = record_args(src, dda, "h264_nvenc", None, &light, Path::new("buf")).join(" ");
         assert!(joined.contains(
-            "-f lavfi -i ddagrab=output_idx=1:framerate=60:draw_mouse=0:offset_x=0:offset_y=0:video_size=1920x1080"
+            "-f lavfi -i ddagrab=output_idx=1:framerate=30:draw_mouse=0:offset_x=0:offset_y=0:video_size=1920x1080"
         ));
         assert!(!joined.contains("-vf"), "{joined}");
-        assert!(joined.contains("-c:v h264_nvenc"));
+        assert!(joined.contains("-c:v h264_nvenc -preset p1 -tune ll -rc vbr -cq 26"));
+        assert!(joined.contains("-maxrate 6M"));
+        assert!(joined.contains("-r 30"));
+        assert!(joined.contains("-g 15"));
     }
 
     /// Records the test pattern for a few seconds and saves a clip: needs
@@ -771,7 +842,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("REPLAY_ENCODER", "libx264");
-        let rec = Recording::start(Source::Test, true, &dir).unwrap();
+        let rec = Recording::start(Source::Test, true, RecordSettings::default(), &dir).unwrap();
         thread::sleep(Duration::from_secs(18));
         let out = dir.join("clip.mp4");
         let saved = save_clip(&dir, &out, 15);

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Clip } from "../bindings/Clip";
+import type { RecordSettings } from "../bindings/RecordSettings";
 import { useReplayState } from "../hooks/useReplayState";
 import { BAD, button, card, code, faint, GOOD, grey, Line, muted, sectionTitle, WARN } from "./panel";
 
@@ -9,9 +10,10 @@ import { BAD, button, card, code, faint, GOOD, grey, Line, muted, sectionTitle, 
  * The Control Panel's リプレイ tab, in two columns:
  * - left: the recorder (what it is doing; turned on above the tabs), the buttons that save the
  *   last 15/20/30 seconds, what the replay scene is playing with the seconds
- *   left, and the scene's URL for OBS.
+ *   left, the recording's quality settings, and the scene's URL for OBS.
  * - right: the queue (played in order the next time the replay scene loads,
- *   instead of the newest clip) and the saved clips, newest first.
+ *   instead of the newest clip) and the saved clips, newest first (each can
+ *   be deleted, with a second click to confirm).
  */
 
 const LENGTHS = [15, 20, 30] as const;
@@ -25,6 +27,31 @@ export const RECORDER_STATE: Record<string, { label: string; className: string }
   error: { label: "エラー", className: BAD },
 };
 
+const DEFAULT_SETTINGS: RecordSettings = { fps: 60, quality: "standard", speed: "quality" };
+
+/** One choice among a few, as joined buttons. */
+const Choice = <T extends string | number>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (v: T) => void;
+}) => (
+  <div className="flex rounded overflow-hidden border border-[#343845] w-fit">
+    {options.map((o) => (
+      <button
+        key={String(o.value)}
+        onClick={() => o.value !== value && onChange(o.value)}
+        className={`h-8 px-3 text-sm ${o.value === value ? "bg-[#d9bd82] text-[#121318] font-bold" : "bg-[#2a2d36] text-[#d6d9e2] hover:bg-[#343845]"}`}
+      >
+        {o.label}
+      </button>
+    ))}
+  </div>
+);
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** When a clip was saved: "11/20 21:04:31". */
@@ -37,6 +64,10 @@ const ReplayPanel: React.FC<{ replayUrl: string | null }> = ({ replayUrl }) => {
   const state = useReplayState();
   const [error, setError] = useState<string>();
   const [copied, setCopied] = useState(false);
+  // The clip whose 削除 was clicked once: a second click deletes it.
+  const [confirmDelete, setConfirmDelete] = useState<string>();
+  const settings = state?.settings ?? DEFAULT_SETTINGS;
+  const setSettings = (change: Partial<RecordSettings>) => call("set_replay_settings", { settings: { ...settings, ...change } });
 
   const call = (cmd: string, args?: Record<string, unknown>) =>
     invoke(cmd, args)
@@ -106,6 +137,44 @@ const ReplayPanel: React.FC<{ replayUrl: string | null }> = ({ replayUrl }) => {
           </Line>
           <p className={`mt-1 text-xs ${faint}`}>
             ON の間はゲーム画面の中央（下のスコアボードと左右の選手欄・ミニマップを除いた 16:9、1080p なら 1376×774・60fps）とゲームの音（ボイスチャットや BGM は入りません）を録り続け、ボタンを押した時点から直前の秒数を保存します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください
+          </p>
+        </section>
+
+        {/* 録画の設定 */}
+        <section className={card}>
+          <h2 className={sectionTitle}>録画の設定</h2>
+          <div className="grid grid-cols-[7rem_1fr] items-center gap-x-2 gap-y-2">
+            <span className={muted}>フレームレート</span>
+            <Choice
+              value={settings.fps}
+              options={[
+                { value: 60, label: "60fps" },
+                { value: 30, label: "30fps（軽い）" },
+              ]}
+              onChange={(fps) => setSettings({ fps })}
+            />
+            <span className={muted}>画質</span>
+            <Choice
+              value={settings.quality}
+              options={[
+                { value: "high", label: "高画質" },
+                { value: "standard", label: "標準" },
+                { value: "light", label: "軽量" },
+              ]}
+              onChange={(quality) => setSettings({ quality })}
+            />
+            <span className={muted}>エンコード</span>
+            <Choice
+              value={settings.speed}
+              options={[
+                { value: "quality", label: "画質優先" },
+                { value: "fast", label: "速度優先（軽い）" },
+              ]}
+              onChange={(speed) => setSettings({ speed })}
+            />
+          </div>
+          <p className={`mt-2 text-xs ${faint}`}>
+            画質は 高画質＝最大 24Mbps・標準＝12Mbps・軽量＝6Mbps。ゲームや OBS が重くなるときは、30fps・速度優先・軽量の順に試してください。変えると録画をやり直すため、それまでにたまった分は消えます
           </p>
         </section>
 
@@ -217,6 +286,22 @@ const ReplayPanel: React.FC<{ replayUrl: string | null }> = ({ replayUrl }) => {
                   </Line>
                   <button onClick={() => call("enqueue_replay", { file: c.file })} className={`${grey} w-28 h-7`}>
                     キューに追加
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (confirmDelete === c.file) {
+                        setConfirmDelete(undefined);
+                        call("delete_replay", { file: c.file });
+                      } else {
+                        setConfirmDelete(c.file);
+                      }
+                    }}
+                    onMouseLeave={() => confirmDelete === c.file && setConfirmDelete(undefined)}
+                    className={`${button} w-24 h-7 ${
+                      confirmDelete === c.file ? "bg-rose-600 text-white hover:bg-rose-500" : "bg-[#2a2d36] text-rose-300 hover:bg-[#343845]"
+                    }`}
+                  >
+                    {confirmDelete === c.file ? "本当に削除" : "削除"}
                   </button>
                 </li>
               );
