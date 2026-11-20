@@ -29,6 +29,11 @@ use crate::repository::players::Player;
 /// after the kill; the same objective never comes back this soon.
 pub const SAME_TAKE_WINDOW_SECS: f64 = 30.0;
 
+/// The game time the client reports can step back a little without a rewind
+/// (a spectator or replay catching up): only a step back further than this
+/// drops what was recorded after it.
+pub const REWIND_SLACK_SECS: f64 = 3.0;
+
 /// Whether a take at `time` by `side` is one of the API's `takes`.
 pub fn reported_by_api(side: TeamSide, time: f64, api: &[(TeamSide, f64)]) -> bool {
     api.iter()
@@ -88,8 +93,14 @@ pub struct Timeline {
 impl Timeline {
     /// Switches to `game`, clearing everything if it is a different one.
     /// Returns whether it was cleared.
+    /// A player list that lacks some of the current game's players (still
+    /// loading, or someone reconnecting) is the same game, not a new one.
     pub fn enter_game(&mut self, game: &str) -> bool {
         if game.is_empty() || self.game == game {
+            return false;
+        }
+        let current: Vec<&str> = self.game.split(';').collect();
+        if game.split(';').all(|entry| current.contains(&entry)) {
             return false;
         }
         self.game = game.to_string();
@@ -107,7 +118,7 @@ impl Timeline {
     /// Returns whether anything was dropped.
     pub fn rewind_to(&mut self, time: f64) -> bool {
         let before = self.events.len();
-        self.events.retain(|e| e.time() <= time);
+        self.events.retain(|e| e.time() <= time + REWIND_SLACK_SECS);
         self.events.len() != before
     }
 
@@ -172,22 +183,19 @@ impl Timeline {
     }
 }
 
-/// Tells one game from another: its players and their champions, by team.
-/// Empty while the player list is.
+/// Tells one game from another: the champions on each team. Player names
+/// are left out: a spectator or replay may fill them in (or hide them) partway
+/// through. Empty while the player list is.
 pub fn game_key(players: &[Player]) -> String {
     let mut entries: Vec<String> = players
         .iter()
         .map(|p| {
-            let name = [&p.riot_id, &p.riot_id_game_name, &p.summoner_name]
-                .into_iter()
-                .find(|n| !n.is_empty())
-                .map_or("", |n| n.as_str());
             let champion = if p.raw_champion_name.is_empty() {
                 &p.champion_name
             } else {
                 &p.raw_champion_name
             };
-            format!("{}|{name}|{champion}", p.team)
+            format!("{}|{champion}", p.team)
         })
         .collect();
     entries.sort();
@@ -257,6 +265,25 @@ mod tests {
     }
 
     #[test]
+    fn a_partial_player_list_is_the_same_game() {
+        let mut t = Timeline::default();
+        t.enter_game("CHAOS|Zed;ORDER|Ahri");
+        t.push(dragon(Blue, 600.0));
+        assert!(!t.enter_game("ORDER|Ahri"));
+        assert!(!t.enter_game("CHAOS|Zed;ORDER|Ahri"));
+        assert_eq!(t.events.len(), 1);
+        assert!(t.enter_game("CHAOS|Zed;ORDER|Lux"));
+    }
+
+    #[test]
+    fn a_small_step_back_in_game_time_is_no_rewind() {
+        let mut t = Timeline::default();
+        t.push(dragon(Blue, 600.0));
+        assert!(!t.rewind_to(598.5));
+        assert!(t.rewind_to(590.0));
+    }
+
+    #[test]
     fn removes_the_latest_match() {
         let mut t = Timeline::default();
         t.push(dragon(Blue, 300.0));
@@ -289,7 +316,7 @@ mod tests {
     }
 
     #[test]
-    fn game_key_ignores_order_and_tells_champions_apart() {
+    fn game_key_ignores_order_and_names_and_tells_champions_apart() {
         let p = |team: &str, name: &str, champion: &str| Player {
             team: team.to_string(),
             riot_id: name.to_string(),
@@ -297,10 +324,12 @@ mod tests {
             ..Player::default()
         };
         let a = [p("ORDER", "x#1", "Ahri"), p("CHAOS", "y#1", "Zed")];
+        let renamed = [p("ORDER", "", "Ahri"), p("CHAOS", "y#1", "Zed")];
         let b = [p("CHAOS", "y#1", "Zed"), p("ORDER", "x#1", "Ahri")];
         let c = [p("ORDER", "x#1", "Lux"), p("CHAOS", "y#1", "Zed")];
         assert_eq!(game_key(&a), game_key(&b));
         assert_ne!(game_key(&a), game_key(&c));
+        assert_eq!(game_key(&a), game_key(&renamed));
         assert_eq!(game_key(&[]), "");
     }
 
