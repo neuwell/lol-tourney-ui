@@ -36,6 +36,21 @@ impl GameWindow {
     }
 }
 
+/// The game window's client area on screen (x, y, width, height in
+/// pixels), for the replay recorder; `None` when it isn't open.
+pub fn client_rect() -> Option<(i32, i32, i32, i32)> {
+    let hwnd = GameWindow::find()?;
+    let mut client = RECT::default();
+    unsafe { GetClientRect(hwnd, &mut client) }.ok()?;
+    let (w, h) = (client.right - client.left, client.bottom - client.top);
+    if w < 1 || h < 1 {
+        return None;
+    }
+    let mut origin = POINT::default();
+    unsafe { ClientToScreen(hwnd, &mut origin) }.ok().ok()?;
+    Some((origin.x, origin.y, w, h))
+}
+
 impl FrameSource for GameWindow {
     fn grab(&mut self, region: Region) -> Result<Option<Frame>, String> {
         let Some(hwnd) = Self::find() else {

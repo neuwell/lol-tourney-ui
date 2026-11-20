@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeDevCommand": "yarn fetch-ffmpeg && yarn dev",
+    "beforeBuildCommand": "yarn fetch-ffmpeg && yarn build"
+  },
+  "bundle": {
+    "externalBin": ["binaries/ffmpeg"]
+  }
+}

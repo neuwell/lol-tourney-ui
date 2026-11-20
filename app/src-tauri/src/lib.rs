@@ -1,4 +1,5 @@
 mod ocr;
+mod replay;
 mod repository;
 mod server;
 mod state;
@@ -9,6 +10,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use replay::Replays;
 use repository::{lcu::LcuClient, LiveClient};
 use state::{Teams, Tracker, ViewState};
 
@@ -19,6 +21,8 @@ pub struct ViewerInfo {
     url: Option<String>,
     /// The champion select scene.
     draft_url: Option<String>,
+    /// The replay scene.
+    replay_url: Option<String>,
     error: Option<String>,
 }
 
@@ -84,7 +88,50 @@ fn viewer_info(info: State<'_, ViewerInfo>) -> ViewerInfo {
     info.inner().clone()
 }
 
-/// Forward every state change to the app's windows as a `state` event.
+#[tauri::command]
+fn get_replay_state(replays: State<'_, Arc<Replays>>) -> replay::ReplayState {
+    replays.snapshot()
+}
+
+#[tauri::command]
+fn set_replay_recording(replays: State<'_, Arc<Replays>>, enabled: bool) {
+    replays.set_recording(enabled);
+}
+
+/// Saves the last `seconds` (15, 20 or 30) of the recording as a clip.
+#[tauri::command]
+async fn save_replay(replays: State<'_, Arc<Replays>>, seconds: u32) -> Result<replay::Clip, String> {
+    let replays = replays.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || replays.save(seconds))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn enqueue_replay(replays: State<'_, Arc<Replays>>, file: String) -> Result<(), String> {
+    replays.enqueue(&file)
+}
+
+#[tauri::command]
+fn remove_replay_from_queue(replays: State<'_, Arc<Replays>>, index: usize) {
+    replays.remove_from_queue(index);
+}
+
+#[tauri::command]
+fn clear_replay_queue(replays: State<'_, Arc<Replays>>) {
+    replays.clear_queue();
+}
+
+/// Opens the folder the clips are saved in (and re-reads it).
+#[tauri::command]
+fn open_replay_folder(app: AppHandle, replays: State<'_, Arc<Replays>>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    replays.refresh_clips();
+    app.opener()
+        .open_path(replays.dir().display().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn set_ocr_enabled(tracker: State<'_, Arc<Tracker>>, enabled: bool) {
     tracker.set_ocr_enabled(enabled);
@@ -192,6 +239,17 @@ fn run_ocr(tracker: Arc<Tracker>) {
     });
 }
 
+async fn emit_replay_changes(app: AppHandle, replays: Arc<Replays>) {
+    let mut rx = replays.subscribe();
+    while rx.changed().await.is_ok() {
+        let state = rx.borrow_and_update().clone();
+        if let Err(e) = app.emit("replay", state) {
+            log::warn!("failed to emit replay state: {e}");
+        }
+    }
+}
+
+/// Forward every state change to the app's windows as a `state` event.
 async fn emit_state_changes(app: AppHandle, tracker: Arc<Tracker>) {
     let mut rx = tracker.subscribe();
     while rx.changed().await.is_ok() {
@@ -216,13 +274,24 @@ pub fn run() {
             let handle = app.handle().clone();
             let tracker = Arc::new(Tracker::new(LiveClient::from_env()?, LcuClient::new()?));
             // The objectives the app recorded itself survive a restart mid-game.
-            match app.path().app_data_dir() {
-                Ok(dir) => match std::fs::create_dir_all(&dir) {
-                    Ok(()) => tracker.load_timeline(dir.join("timeline.json")),
-                    Err(e) => log::warn!("{}: {e}", dir.display()),
-                },
-                Err(e) => log::warn!("no app data folder: {e}"),
-            }
+            let data_dir = match app.path().app_data_dir() {
+                Ok(dir) => {
+                    match std::fs::create_dir_all(&dir) {
+                        Ok(()) => tracker.load_timeline(dir.join("timeline.json")),
+                        Err(e) => log::warn!("{}: {e}", dir.display()),
+                    }
+                    dir
+                }
+                Err(e) => {
+                    log::warn!("no app data folder: {e}");
+                    std::env::temp_dir().join("lol-tourney-ui")
+                }
+            };
+            let replays = Arc::new(Replays::new(&data_dir));
+            replay::recorder::run(replays.clone());
+            let expiry = replays.clone();
+            tauri::async_runtime::spawn(async move { expiry.run().await });
+            tauri::async_runtime::spawn(emit_replay_changes(handle.clone(), replays.clone()));
             // For working against the mock without clicking Start every launch.
             if std::env::var_os("DEV_AUTO_TRACK").is_some() {
                 tracker.set_tracking(true);
@@ -241,10 +310,17 @@ pub fn run() {
                     log::info!("viewer: {}", viewer.url);
                     let url = viewer.url.clone();
                     let draft_url = viewer.draft_url.clone();
-                    tauri::async_runtime::spawn(server::serve(viewer, handle, tracker.clone()));
+                    let replay_url = viewer.replay_url.clone();
+                    tauri::async_runtime::spawn(server::serve(
+                        viewer,
+                        handle,
+                        tracker.clone(),
+                        replays.clone(),
+                    ));
                     ViewerInfo {
                         url: Some(url),
                         draft_url: Some(draft_url),
+                        replay_url: Some(replay_url),
                         error: None,
                     }
                 }
@@ -253,12 +329,14 @@ pub fn run() {
                     ViewerInfo {
                         url: None,
                         draft_url: None,
+                        replay_url: None,
                         error: Some(e.to_string()),
                     }
                 }
             };
 
             app.manage(tracker);
+            app.manage(replays);
             app.manage(info);
             Ok(())
         })
@@ -277,8 +355,27 @@ pub fn run() {
             set_ocr_debug,
             set_grubs,
             set_teams,
-            viewer_info
+            viewer_info,
+            get_replay_state,
+            set_replay_recording,
+            save_replay,
+            enqueue_replay,
+            remove_replay_from_queue,
+            clear_replay_queue,
+            open_replay_folder
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Don't leave ffmpeg recording after the app quits: the recorder
+            // stops it within its next tick once recording is off.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(replays) = app.try_state::<Arc<Replays>>() {
+                    if replays.snapshot().recorder.enabled {
+                        replays.set_recording(false);
+                        replay::recorder::wait_stopped(&replays);
+                    }
+                }
+            }
+        });
 }

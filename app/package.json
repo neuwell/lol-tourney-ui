@@ -15,6 +15,7 @@
     "mock:reset": "node mock/ctl.mjs reset",
     "mock:speed": "node mock/ctl.mjs speed",
     "mock:status": "node mock/ctl.mjs status",
+    "fetch-ffmpeg": "node scripts/fetch-ffmpeg.mjs",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {

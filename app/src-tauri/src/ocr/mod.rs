@@ -14,6 +14,10 @@ mod sheet;
 #[cfg(windows)]
 mod windows;
 
+/// The game window's client area on screen (x, y, width, height), on Windows.
+#[cfg(windows)]
+pub use windows::client_rect as game_window_rect;
+
 use std::time::{Duration, Instant};
 
 use serde::Serialize;

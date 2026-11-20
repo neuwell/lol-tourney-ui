@@ -38,6 +38,7 @@ export default defineConfig(async () => ({
     proxy: {
       "/api": `http://127.0.0.1:${viewerPort}`,
       "/ws": { target: `ws://127.0.0.1:${viewerPort}`, ws: true },
+      "/replays": `http://127.0.0.1:${viewerPort}`,
     },
     watch: {
       // 3. tell vite to ignore watching `src-tauri`
@@ -50,6 +51,7 @@ export default defineConfig(async () => ({
         main: 'index.html',
         viewer: 'viewer.html',
         draft: 'draft.html',
+        replay: 'replay.html',
       }
     }
   }

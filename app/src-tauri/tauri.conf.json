@@ -14,10 +14,10 @@
       {
         "label": "main",
         "title": "LOL TOURNEY UI",
-        "width": 820,
-        "height": 880,
-        "minWidth": 720,
-        "minHeight": 480,
+        "width": 1320,
+        "height": 820,
+        "minWidth": 1100,
+        "minHeight": 560,
         "center": true
       }
     ],
