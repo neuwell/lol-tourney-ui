@@ -7,7 +7,9 @@
 //! and the last N seconds of that copied (not re-encoded) into an MP4.
 //!
 //! On Windows the video is the game window's client area at 60 fps (the
-//! game should run borderless or windowed), scaled to 1920x1080 if needed.
+//! game should run borderless or windowed), cropped to the middle of the
+//! play field (see [`crop`]) and kept at its size: the replay scene scales
+//! it up.
 //! With NVENC (an NVIDIA GPU) it is captured on the GPU (Desktop
 //! Duplication) and never leaves it; otherwise, or if that fails, it is
 //! copied with GDI as the OCR does. The sound is the game's only (WASAPI
@@ -29,8 +31,10 @@ use std::time::{Duration, Instant, SystemTime};
 use super::{RecorderStatus, Replays, LENGTHS};
 
 const FPS: u32 = 60;
-const WIDTH: u32 = 1920;
-const HEIGHT: u32 = 1080;
+/// How far down the crop reaches, as a fraction of the window's height:
+/// just above the spectator's scoreboard and replay timeline (from y≈785 at
+/// 1080p; 774 is the nearest 16:9 height in steps of 18 px).
+const CROP_BOTTOM: f64 = 774.0 / 1080.0;
 /// Segment file names reused in turn: more than the longest clip plus margin.
 const SEGMENTS: u32 = 45;
 /// After ffmpeg stops on its own, wait this long before starting it again.
@@ -124,15 +128,25 @@ fn source() -> Result<Option<Source>, String> {
     }
     #[cfg(windows)]
     {
-        Ok(crate::ocr::game_window_rect().map(|(x, y, width, height)| Source::Window {
-            x,
-            y,
-            width,
-            height,
+        Ok(crate::ocr::game_window_rect().map(|rect| {
+            let (x, y, width, height) = crop(rect);
+            Source::Window { x, y, width, height }
         }))
     }
     #[cfg(not(windows))]
     Err("録画は Windows でのみ使えます".to_string())
+}
+
+/// The part of the game window recorded: from the top down to just above
+/// the scoreboard, 16:9, centred (the side panels and the minimap fall
+/// outside). Sizes are multiples of 18 px high (32 px wide), so they stay
+/// exactly 16:9 and even for the encoder. At 1080p: 1376x774 from x=272.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn crop((x, y, width, height): (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    let h = ((height as f64 * CROP_BOTTOM) as i32 / 18 * 18).max(18);
+    let w = (h / 9 * 16).min(width / 32 * 32);
+    let h = w / 16 * 9;
+    (x + (width - w) / 2, y, w, h)
 }
 
 /// The first encoder that works on this PC (a GPU's may be listed but fail
@@ -180,24 +194,20 @@ fn record_args(source: Source, capture: Capture, encoder: &str, audio: Option<(&
     let mut a: Vec<String> = Vec::new();
     let mut push = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
     push(&["-loglevel", "warning"]);
-    let scale = format!("scale={WIDTH}:{HEIGHT}:flags=bicubic,format=yuv420p");
     let (fps, filter) = match (source, capture) {
         (Source::Window { width, height, .. }, Capture::Dda { output, x, y }) => {
             let dda = format!(
                 "ddagrab=output_idx={output}:framerate={FPS}:draw_mouse=0:offset_x={x}:offset_y={y}:video_size={width}x{height}"
             );
             push(&["-f", "lavfi", "-i", &dda]);
-            // GPU frames go to NVENC as they are; only another size is
-            // copied back to be scaled.
-            let filter = (width as u32 != WIDTH || height as u32 != HEIGHT)
-                .then(|| format!("hwdownload,format=bgra,{scale}"));
-            (FPS, filter)
+            // GPU frames go to NVENC as they are.
+            (FPS, None)
         }
         (Source::Window { x, y, width, height }, Capture::Gdi) => {
             push(&["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", &FPS.to_string()]);
             push(&["-draw_mouse", "0", "-offset_x", &x.to_string(), "-offset_y", &y.to_string()]);
             push(&["-video_size", &format!("{width}x{height}"), "-i", "desktop"]);
-            (FPS, Some(scale))
+            (FPS, Some("format=yuv420p".to_string()))
         }
         // Small and slow, so it runs anywhere.
         (Source::Test, _) => {
@@ -515,14 +525,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn window_args_capture_the_client_area_scaled_to_1080p() {
+    fn crops_the_middle_above_the_scoreboard() {
+        assert_eq!(crop((0, 0, 1920, 1080)), (272, 0, 1376, 774));
+        assert_eq!(crop((100, 50, 2560, 1440)), (100 + 368, 50, 1824, 1026));
+        for rect in [(0, 0, 1920, 1080), (0, 0, 2560, 1440), (0, 0, 1280, 720), (0, 0, 3840, 2160)] {
+            let (_, _, w, h) = crop(rect);
+            assert_eq!(w * 9, h * 16, "{rect:?}");
+            assert!(w % 2 == 0 && h % 2 == 0 && w <= rect.2 && h <= rect.3, "{rect:?}");
+        }
+    }
+
+    #[test]
+    fn window_args_capture_the_area_at_its_size() {
         let src = Source::Window { x: 10, y: 20, width: 2560, height: 1440 };
         let args = record_args(src, Capture::Gdi, "libx264", Some(("tcp://127.0.0.1:5000?listen=1", 48000, 2)), Path::new("buf"));
         let joined = args.join(" ");
         assert!(joined.contains("-f gdigrab -framerate 60 -draw_mouse 0 -offset_x 10 -offset_y 20 -video_size 2560x1440 -i desktop"));
         assert!(joined.contains("-f f32le -ar 48000 -ac 2 -i tcp://127.0.0.1:5000?listen=1"));
         assert!(joined.contains("-map 0:v -map 1:a"));
-        assert!(joined.contains("scale=1920:1080"));
+        assert!(!joined.contains("scale="));
         assert!(joined.contains("-c:v libx264 -preset veryfast"));
         assert!(joined.contains("-g 30"));
         assert!(joined.contains("-segment_wrap 45"));
@@ -539,7 +560,7 @@ mod tests {
     }
 
     #[test]
-    fn gpu_capture_goes_straight_to_nvenc_at_1080p() {
+    fn gpu_capture_goes_straight_to_nvenc() {
         let src = Source::Window { x: 1920, y: 0, width: 1920, height: 1080 };
         let dda = Capture::Dda { output: 1, x: 0, y: 0 };
         let joined = record_args(src, dda, "h264_nvenc", None, Path::new("buf")).join(" ");
@@ -549,10 +570,6 @@ mod tests {
         assert!(!joined.contains("-vf"), "{joined}");
         assert!(joined.contains("-c:v h264_nvenc"));
 
-        // Another size is copied back from the GPU and scaled.
-        let src = Source::Window { x: 0, y: 0, width: 2560, height: 1440 };
-        let joined = record_args(src, dda, "h264_nvenc", None, Path::new("buf")).join(" ");
-        assert!(joined.contains("-vf hwdownload,format=bgra,scale=1920:1080"), "{joined}");
     }
 
     /// Records the test pattern for a few seconds and saves a clip: needs
