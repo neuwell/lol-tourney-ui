@@ -3,11 +3,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Clip } from "../bindings/Clip";
 import { useReplayState } from "../hooks/useReplayState";
-import { BAD, button, card, code, faint, GOOD, grey, Line, muted, sectionTitle, Toggle, WARN } from "./panel";
+import { BAD, button, card, code, faint, GOOD, grey, Line, muted, sectionTitle, WARN } from "./panel";
 
 /*
  * The Control Panel's リプレイ tab, in two columns:
- * - left: the recorder (on/off, what it is doing), the buttons that save the
+ * - left: the recorder (what it is doing; turned on above the tabs), the buttons that save the
  *   last 15/20/30 seconds, what the replay scene is playing with the seconds
  *   left, and the scene's URL for OBS.
  * - right: the queue (played in order the next time the replay scene loads,
@@ -16,7 +16,7 @@ import { BAD, button, card, code, faint, GOOD, grey, Line, muted, sectionTitle, 
 
 const LENGTHS = [15, 20, 30] as const;
 
-const RECORDER_STATE: Record<string, { label: string; className: string }> = {
+export const RECORDER_STATE: Record<string, { label: string; className: string }> = {
   off: { label: "停止中", className: muted },
   starting: { label: "起動中", className: WARN },
   recording: { label: "録画中", className: GOOD },
@@ -44,7 +44,6 @@ const ReplayPanel: React.FC<{ replayUrl: string | null }> = ({ replayUrl }) => {
       .catch((e) => setError(String(e)));
 
   const recorder = state?.recorder;
-  const recordingOn = recorder?.enabled ?? false;
   const recording = recorder?.state === "recording";
   const recorderState = RECORDER_STATE[recorder?.state ?? "off"] ?? { label: recorder?.state ?? "", className: muted };
   const recorderLine = {
@@ -83,17 +82,13 @@ const ReplayPanel: React.FC<{ replayUrl: string | null }> = ({ replayUrl }) => {
         {/* 録画 */}
         <section className={card}>
           <h2 className={sectionTitle}>録画</h2>
-          <div className="flex items-center gap-3">
-            <Toggle on={recordingOn} onClick={() => call("set_replay_recording", { enabled: !recordingOn })} labels={["ON", "OFF"]} />
-            <div className="flex-1 min-w-0">
-              <Line className={recorderLine.className} title={recorderLine.text}>
-                {recorderLine.text}
-              </Line>
-              <Line className={`text-xs ${faint}`} title={detail}>
-                {detail}
-              </Line>
-            </div>
-          </div>
+          {/* Turned on and off with the switch above the tabs. */}
+          <Line className={recorderLine.className} title={recorderLine.text}>
+            {recorderLine.text}
+          </Line>
+          <Line className={`text-xs ${faint}`} title={detail}>
+            {detail}
+          </Line>
           <div className="mt-3 grid grid-cols-3 gap-2">
             {LENGTHS.map((s) => (
               <button
@@ -164,7 +159,7 @@ const ReplayPanel: React.FC<{ replayUrl: string | null }> = ({ replayUrl }) => {
             <Line className={BAD}>Viewer サーバーを起動できませんでした</Line>
           )}
           <p className={`mt-2 text-xs ${faint}`}>
-            幅 1920・高さ 1080 で追加し、「シーンがアクティブになったときにブラウザを更新」を ON にしてください。読み込むたびに、キューがあればキューを順に、なければ最新の保存動画を再生します
+            幅 1920・高さ 1080 で追加し、「シーンがアクティブになったときにブラウザを更新」を ON、「表示されていないときにソースをシャットダウン」を OFF にしてください。読み込むたびに、キューがあればキューを順に、なければ最新の保存動画を再生し、別のシーンに切り替えても最後まで再生します
           </p>
         </section>
       </div>

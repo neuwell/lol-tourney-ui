@@ -9,14 +9,16 @@ import { formatTime } from "../lib/time";
 import type { Objective } from "../bindings/Objective";
 import type { DragonTake } from "../bindings/DragonTake";
 import { BAD, card, type Side, code, faint, field, GOOD, grey, Line, muted, sectionTitle, sideButton, sideText, Toggle, WARN } from "./panel";
-import ReplayPanel from "./ReplayPanel";
+import ReplayPanel, { RECORDER_STATE } from "./ReplayPanel";
+import { useReplayState } from "../hooks/useReplayState";
 import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
 
 /*
- * The Control Panel, dark and wide (two columns side by side), in four tabs:
- * - 配信: what is used during a broadcast. The two switches pressed at the
- *   start (getting the game data, reading the screen) side by side, what the
- *   screen reading has picked up, and the URLs for OBS.
+ * The Control Panel, dark and wide (two columns side by side). Above the
+ * tabs, always on screen: the three switches turned on before a game
+ * (getting the game data, reading the screen, recording for replays).
+ * Then four tabs:
+ * - 配信: what the screen reading has picked up, and the URLs for OBS.
  * - 設定: set up before or adjusted during a game: team names, objective
  *   counts (when OCR missed or misread), the overlay, the screen reading.
  * - リプレイ: recording the game, saving the last seconds, and what the
@@ -95,6 +97,7 @@ const StartSwitch: React.FC<{
 
 const GameStatus: React.FC = () => {
   const state = useViewState();
+  const replay = useReplayState();
   const [tab, setTab] = useState<Tab>("live");
   const [viewer, setViewer] = useState<ViewerInfo>();
   const [blue, setBlue] = useState("");
@@ -146,6 +149,10 @@ const GameStatus: React.FC = () => {
       : lcu?.connected
         ? { text: `League クライアントに接続中${state?.draft ? "（前回のバンピックを表示中）" : "（チャンピオンセレクト待ち）"}`, className: muted }
         : { text: `League クライアントに未接続: ${lcu?.error ?? "待機中"}`, className: BAD };
+  const recorder = replay?.recorder;
+  const recordingOn = recorder?.enabled ?? false;
+  const recorderState = RECORDER_STATE[recorder?.state ?? "off"] ?? { label: recorder?.state ?? "", className: muted };
+  const recorderLine = { text: `${recorderState.label}${recorder?.error ? `: ${recorder.error}` : ""}`, className: recorderState.className };
   const reading = { text: `${ocrState.label}${ocr?.error ? `: ${ocr.error}` : ""}`, className: ocrState.className };
 
   const applyTeams = (e: React.FormEvent) => {
@@ -200,36 +207,45 @@ const GameStatus: React.FC = () => {
           <span className={`w-14 shrink-0 text-right text-xs tabular-nums ${faint}`}>{version ? `v${version}` : ""}</span>
         </header>
 
+        {/*
+          * 試合前に入れるスイッチ: always on screen above every tab, and
+          * stays at the top while scrolling.
+          */}
+        <section className={`${card} sticky top-0 z-10 shadow-[0_8px_16px_#121318]`}>
+          <div className="grid grid-cols-3 gap-3">
+            <StartSwitch
+              on={tracking}
+              onClick={() => call("set_tracking", { tracking: !tracking })}
+              title="データ取得"
+              hint="ゲームの観戦データを読み込み、オーバーレイに反映します"
+              status={connection}
+            />
+            <StartSwitch
+              on={ocrOn}
+              onClick={() => call("set_ocr_enabled", { enabled: !ocrOn })}
+              title="画面の読み取り"
+              hint="アナウンスとスコアボードを OCR で読みます（Windows）"
+              status={reading}
+            />
+            <StartSwitch
+              on={recordingOn}
+              onClick={() => call("set_replay_recording", { enabled: !recordingOn })}
+              title="録画（インスタントリプレイ）"
+              hint="直前の場面を保存できるように録り続けます（Windows）"
+              status={recorderLine}
+            />
+          </div>
+          <div className="mt-2 flex items-center gap-2 text-xs">
+            <span className={`shrink-0 ${muted}`}>バンピック:</span>
+            <Line className={draftStatus.className} title={draftStatus.text}>
+              {draftStatus.text}
+            </Line>
+          </div>
+        </section>
+
         {tab === "live" && (
           <div className={columns}>
             <div className={column}>
-              {/* 配信の開始: the two switches pressed at the start of a broadcast. */}
-              <section className={card}>
-                <h2 className={sectionTitle}>配信の開始</h2>
-                <div className="grid grid-cols-2 gap-3">
-                  <StartSwitch
-                    on={tracking}
-                    onClick={() => call("set_tracking", { tracking: !tracking })}
-                    title="データ取得"
-                    hint="ゲームの観戦データを読み込み、オーバーレイに反映します"
-                    status={connection}
-                  />
-                  <StartSwitch
-                    on={ocrOn}
-                    onClick={() => call("set_ocr_enabled", { enabled: !ocrOn })}
-                    title="画面の読み取り"
-                    hint="アナウンスとスコアボードを OCR で読みます（Windows）"
-                    status={reading}
-                  />
-                </div>
-                <div className="mt-3 flex items-center gap-2 text-xs">
-                  <span className={`shrink-0 ${muted}`}>バンピック:</span>
-                  <Line className={draftStatus.className} title={draftStatus.text}>
-                    {draftStatus.text}
-                  </Line>
-                </div>
-              </section>
-
               {/* What the screen reading has picked up. */}
               <section className={card}>
                 <h2 className={sectionTitle}>読み取りの結果</h2>

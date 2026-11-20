@@ -9,7 +9,12 @@ import ReactDOM from "react-dom/client";
  * order, or the newest saved clip when nothing is queued. While playing it
  * reports the clip and its position, so the Control Panel can show the
  * seconds left; a queued clip that played to the end leaves the queue. After
- * the last clip the final frame stays on screen. To play something else,
+ * the last clip the final frame stays on screen.
+ *
+ * Once started, the playlist plays to the end even while the source isn't
+ * shown (another scene is live, the window is inactive): if the browser
+ * pauses the video on its own, it is started again. (In OBS, leave "Shut
+ * down source when not visible" off, or OBS closes the page.) To play something else,
  * reload the page (OBS: refresh the source, or turn on "Refresh browser when
  * scene becomes active").
  */
@@ -26,6 +31,12 @@ const post = (path: string, body?: unknown) =>
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => undefined);
+
+const start = (v: HTMLVideoElement) =>
+  v.play().catch(() => {
+    v.muted = true;
+    v.play().catch(console.error);
+  });
 
 const ReplayPage: React.FC = () => {
   const video = useRef<HTMLVideoElement>(null);
@@ -46,10 +57,27 @@ const ReplayPage: React.FC = () => {
     const v = video.current;
     if (!v || !item) return;
     v.muted = false;
-    v.play().catch(() => {
-      v.muted = true;
-      v.play().catch(console.error);
-    });
+    start(v);
+  }, [item]);
+
+  // Keep playing while hidden: browsers may pause media in a page that isn't
+  // visible, so a pause this page didn't ask for (only "ended" ends a clip)
+  // is undone, also when the page becomes hidden or visible again.
+  useEffect(() => {
+    const v = video.current;
+    if (!v || !item) return;
+    const resume = () => {
+      if (v.paused && !v.ended) start(v);
+    };
+    v.addEventListener("pause", resume);
+    document.addEventListener("visibilitychange", resume);
+    // Timers slow down in hidden pages; a check every second is enough.
+    const watchdog = setInterval(resume, 1000);
+    return () => {
+      v.removeEventListener("pause", resume);
+      document.removeEventListener("visibilitychange", resume);
+      clearInterval(watchdog);
+    };
   }, [item]);
 
   // Report what is playing while it plays.
@@ -60,8 +88,14 @@ const ReplayPage: React.FC = () => {
       if (!v || v.paused || v.ended || !Number.isFinite(v.duration)) return;
       post("/api/replay/playing", { file: item.file, position: v.currentTime, duration: v.duration, from_queue: playlist.from_queue });
     };
+    // Also on each timeupdate: interval timers are slowed in hidden pages.
+    const v = video.current;
+    v?.addEventListener("timeupdate", report);
     const timer = setInterval(report, REPORT_MS);
-    return () => clearInterval(timer);
+    return () => {
+      v?.removeEventListener("timeupdate", report);
+      clearInterval(timer);
+    };
   }, [item, playlist]);
 
   const next = () => {
