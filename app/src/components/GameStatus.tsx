@@ -7,7 +7,8 @@ import type { ViewerInfo } from "../bindings/ViewerInfo";
 import { useViewState } from "../hooks/useViewState";
 import { formatTime } from "../lib/time";
 import type { Objective } from "../bindings/Objective";
-import { BaronIcon, ElementIcon, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
+import type { DragonTake } from "../bindings/DragonTake";
+import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
 
 /*
  * The Control Panel, dark, in three tabs:
@@ -341,34 +342,33 @@ const GameStatus: React.FC = () => {
                 <h2 className={sectionTitle}>オブジェクトの数</h2>
                 <span className={`text-xs ${faint}`}>OCR で読めなかったときや誤読したときに、手で直します</span>
               </div>
-              <div className="grid grid-cols-[6rem_auto_auto_auto_1fr] items-center gap-x-2 gap-y-1">
-                {/* ドラゴン */}
+              {/* ドラゴン: per side, as on the overlay. */}
+              <div className="flex items-baseline justify-between">
                 <span className="font-medium">ドラゴン</span>
+                <Line className={`${muted} text-right`}>
+                  {dragons?.soul_owner ? `ソウル: ${dragons.soul_owner === "blue" ? "BLUE SIDE" : "RED SIDE"}` : ""}
+                </Line>
+              </div>
+              <div className="mt-1 flex gap-2">
                 {(["blue", "red"] as const).map((side) => (
-                  <button
+                  <DragonSide
                     key={side}
-                    onClick={() => call("add_dragon", { side })}
+                    side={side}
+                    takes={(dragons?.takes ?? []).filter((t) => t.side === side)}
+                    soulTaken={!!dragons?.soul_owner}
+                    riftElement={game?.next_drake.soul ?? null}
                     disabled={!game}
-                    className={`${sideButton[side]} w-28 truncate px-2`}
-                  >
-                    {teamLabel(side)} +1
-                  </button>
+                    onAdd={(element) => call("add_dragon", { side, element })}
+                    onUndo={() => call("undo_dragon", { side })}
+                  />
                 ))}
-                <button
-                  onClick={() => call("undo_dragon")}
-                  disabled={dragons?.source !== "manual" || !dragons.takes.length}
-                  className={`${grey} w-20`}
-                >
-                  取り消し
-                </button>
-                <Line className={muted}>{dragons?.soul_owner ? `ソウル: ${teamLabel(dragons.soul_owner)}` : ""}</Line>
-                <span />
-                <History
-                  className="col-span-4"
-                  items={(dragons?.takes ?? []).map((t) => ({ time: t.time, side: t.side, text: t.element ?? "属性不明" }))}
-                  teamLabel={teamLabel}
-                />
-
+              </div>
+              <History
+                className="mt-1 mb-2"
+                items={(dragons?.takes ?? []).map((t) => ({ time: t.time, side: t.side, text: drakeName(t.element) }))}
+                teamLabel={(side) => (side === "blue" ? "Blue" : "Red")}
+              />
+              <div className="grid grid-cols-[6rem_auto_auto_auto_1fr] items-center gap-x-2 gap-y-1">
                 {/* バロン */}
                 <span className="font-medium mt-1">バロン</span>
                 {(["blue", "red"] as const).map((side) => (
@@ -542,6 +542,97 @@ const GameStatus: React.FC = () => {
   );
 };
 
+/** The dragons by element (as in mapTerrain), Elder last, with their names. */
+const DRAKES = [
+  ["Infernal", "インファーナル"],
+  ["Ocean", "オーシャン"],
+  ["Mountain", "マウンテン"],
+  ["Cloud", "クラウド"],
+  ["Hextech", "ヘクステック"],
+  ["Chemtech", "ケミテック"],
+  ["Elder", "エルダー"],
+] as const;
+const drakeName = (element: string | null) => DRAKES.find(([e]) => e === element)?.[1] ?? "属性不明";
+
+/** Slots always drawn per side: four dragons give the soul. */
+const DRAGON_SLOTS = 4;
+
+/**
+ * One side's dragons, laid out as on the overlay: the first next to the
+ * middle, each new one further out (blue grows to the left, red to the
+ * right). "削除" at the outer end takes back the newest, if the app recorded
+ * it (one from the game's own events can't be). Below, a button per dragon
+ * adds one of that kind at the outer end, now: the elements until a soul is
+ * taken, then only Elder; "?" when the kind isn't known. The rift's element,
+ * once known, is marked.
+ */
+const DragonSide: React.FC<{
+  side: Side;
+  takes: DragonTake[];
+  soulTaken: boolean;
+  riftElement: string | null;
+  disabled: boolean;
+  onAdd: (element: string | null) => void;
+  onUndo: () => void;
+}> = ({ side, takes, soulTaken, riftElement, disabled, onAdd, onUndo }) => {
+  const newest = takes[takes.length - 1];
+  const empty = Math.max(0, DRAGON_SLOTS - takes.length);
+  // Blue reads from the middle (right) outwards: reversed rows.
+  const row = side === "blue" ? "flex-row-reverse" : "";
+  return (
+    <div className="flex-1 min-w-0 rounded border border-[#2a2d36] bg-[#121318] px-3 py-2">
+      <div className={`flex items-center ${side === "blue" ? "" : "flex-row-reverse"}`}>
+        <span className={`text-xs font-semibold tracking-wide ${sideText[side]}`}>{side === "blue" ? "BLUE SIDE" : "RED SIDE"}</span>
+      </div>
+      <div className={`mt-1.5 h-9 flex items-center gap-1.5 overflow-x-auto ${row} ${side === "blue" ? "justify-start" : ""}`}>
+        {takes.map((t, i) => (
+          <span
+            key={i}
+            title={`${formatTime(t.time)} ${drakeName(t.element)}${t.own ? "" : "（ゲームのイベント）"}`}
+            className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center bg-[#1b1d23]"
+            style={{ boxShadow: `inset 0 0 0 2px ${elementHex(t.element) ?? ICON_GOLD}` }}
+          >
+            <ElementIcon element={t.element} className="w-5 h-5" />
+          </span>
+        ))}
+        {Array.from({ length: empty }, (_, i) => (
+          <span key={`e${i}`} className="w-8 h-8 shrink-0 rounded-full bg-white/5" />
+        ))}
+        <button onClick={onUndo} disabled={disabled || !newest?.own} className={`${grey} w-14 shrink-0`} title="いちばん外側（最新）を消す">
+          削除
+        </button>
+      </div>
+      <div className={`mt-2 flex flex-wrap gap-1 ${row}`}>
+        {DRAKES.map(([element, label]) => {
+          const isElder = element === "Elder";
+          const rift = !isElder && element === riftElement;
+          return (
+            <button
+              key={element}
+              onClick={() => onAdd(element)}
+              disabled={disabled || isElder !== soulTaken}
+              title={`${label}${rift ? "（このマップの属性）" : ""} を追加`}
+              aria-label={`${label} を追加`}
+              className={`${grey} w-8 px-0 flex items-center justify-center ${rift ? "ring-2 ring-[#d9bd82]" : ""}`}
+            >
+              <ElementIcon element={element} className="w-5 h-5" />
+            </button>
+          );
+        })}
+        <button
+          onClick={() => onAdd(null)}
+          disabled={disabled || soulTaken}
+          title="属性不明 を追加"
+          aria-label="属性不明 を追加"
+          className={`${grey} w-8 px-0 text-[#d9bd82] font-bold`}
+        >
+          ?
+        </button>
+      </div>
+    </div>
+  );
+};
+
 // The overlay's gold (--arcane-gold in css/overlay.css), for the icons drawn in the text colour.
 const ICON_GOLD = "#d9bd82";
 
@@ -555,17 +646,7 @@ const ICONS: { label: string; icon: (className: string) => React.ReactNode }[] =
   { label: "リフトヘラルド", icon: (c) => <HeraldIcon className={c} /> },
   { label: "バロン", icon: (c) => <BaronIcon className={c} /> },
   { label: "属性不明", icon: (c) => <ElementIcon className={c} /> },
-  ...(
-    [
-      ["Infernal", "インファーナル"],
-      ["Ocean", "オーシャン"],
-      ["Mountain", "マウンテン"],
-      ["Cloud", "クラウド"],
-      ["Hextech", "ヘクステック"],
-      ["Chemtech", "ケミテック"],
-      ["Elder", "エルダー"],
-    ] as const
-  ).map(([element, label]) => ({ label, icon: (c: string) => <ElementIcon element={element} className={c} /> })),
+  ...DRAKES.map(([element, label]) => ({ label, icon: (c: string) => <ElementIcon element={element} className={c} /> })),
 ];
 const FIRST_DRAKE = ICONS.findIndex(({ label }) => label === "属性不明");
 

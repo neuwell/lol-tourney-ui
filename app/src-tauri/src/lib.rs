@@ -46,8 +46,9 @@ fn set_overlay_background(tracker: State<'_, Arc<Tracker>>, colour: String) -> R
 fn add_dragon(
     tracker: State<'_, Arc<Tracker>>,
     side: usecase::side::TeamSide,
+    element: Option<String>,
 ) -> Result<(), String> {
-    tracker.add_manual_dragon(side)
+    tracker.add_manual_dragon(side, element)
 }
 
 #[tauri::command]
@@ -64,8 +65,8 @@ fn undo_baron(tracker: State<'_, Arc<Tracker>>) {
 }
 
 #[tauri::command]
-fn undo_dragon(tracker: State<'_, Arc<Tracker>>) {
-    tracker.undo_manual_dragon();
+fn undo_dragon(tracker: State<'_, Arc<Tracker>>, side: Option<usecase::side::TeamSide>) {
+    tracker.undo_manual_dragon(side);
 }
 
 #[tauri::command]
