@@ -11,9 +11,9 @@
 //!   clip and the seconds left. A queued clip leaves the queue once it has
 //!   played to the end.
 
-pub mod recorder;
 #[cfg(windows)]
 mod audio;
+pub mod recorder;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

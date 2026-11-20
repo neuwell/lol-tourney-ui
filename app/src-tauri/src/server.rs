@@ -23,9 +23,9 @@ use axum::{
     Json, Router,
 };
 use serde::Deserialize;
-use tower_http::services::ServeDir;
 use tauri::{AppHandle, Url};
 use tokio::net::TcpListener;
+use tower_http::services::ServeDir;
 
 use crate::replay::{Playing, Playlist, Replays};
 use crate::state::{Tracker, ViewState};

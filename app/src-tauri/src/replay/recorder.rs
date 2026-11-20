@@ -51,7 +51,11 @@ const ENCODERS: [&str; 4] = ["h264_nvenc", "h264_qsv", "h264_amf", "libx264"];
 
 /// The ffmpeg to run: next to the app, `FFMPEG_PATH`, or the `PATH`.
 pub fn ffmpeg_path() -> PathBuf {
-    let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let exe = if cfg!(windows) {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    };
     if let Some(bundled) = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join(exe)))
@@ -82,7 +86,12 @@ fn ffmpeg() -> Command {
 enum Source {
     /// The game window's client area on screen.
     #[cfg_attr(not(windows), allow(dead_code))]
-    Window { x: i32, y: i32, width: i32, height: i32 },
+    Window {
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    },
     /// A test pattern and tone, for development.
     Test,
 }
@@ -111,7 +120,16 @@ impl Capture {
 /// monitor of the first GPU; GDI otherwise.
 fn capture_for(source: Source, encoder: &str) -> Capture {
     #[cfg(windows)]
-    if let (Source::Window { x, y, width, height }, "h264_nvenc") = (source, encoder) {
+    if let (
+        Source::Window {
+            x,
+            y,
+            width,
+            height,
+        },
+        "h264_nvenc",
+    ) = (source, encoder)
+    {
         if let Some((output, x, y)) = crate::ocr::dxgi_output_for((x, y, width, height)) {
             return Capture::Dda { output, x, y };
         }
@@ -130,7 +148,12 @@ fn source() -> Result<Option<Source>, String> {
     {
         Ok(crate::ocr::game_window_rect().map(|rect| {
             let (x, y, width, height) = crop(rect);
-            Source::Window { x, y, width, height }
+            Source::Window {
+                x,
+                y,
+                width,
+                height,
+            }
         }))
     }
     #[cfg(not(windows))]
@@ -159,8 +182,25 @@ fn encoder() -> Result<&'static str, String> {
     let found = FOUND.get_or_init(|| {
         ENCODERS.into_iter().find(|enc| {
             ffmpeg()
-                .args(["-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=640x360:r=30"])
-                .args(["-frames:v", "5", "-pix_fmt", "yuv420p", "-c:v", enc, "-f", "null", "-"])
+                .args([
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=black:s=640x360:r=30",
+                ])
+                .args([
+                    "-frames:v",
+                    "5",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:v",
+                    enc,
+                    "-f",
+                    "null",
+                    "-",
+                ])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -170,18 +210,39 @@ fn encoder() -> Result<&'static str, String> {
     });
     match found {
         Some(enc) => Ok(enc),
-        None => match ffmpeg().arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status() {
+        None => match ffmpeg()
+            .arg("-version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+        {
             Ok(_) => Err("使える H.264 エンコーダーが見つかりません".to_string()),
-            Err(e) => Err(format!("ffmpeg を起動できません（{}）: {e}", ffmpeg_path().display())),
+            Err(e) => Err(format!(
+                "ffmpeg を起動できません（{}）: {e}",
+                ffmpeg_path().display()
+            )),
         },
     }
 }
 
 fn encoder_args(encoder: &str) -> &'static [&'static str] {
     match encoder {
-        "h264_nvenc" => &["-preset", "p4", "-rc", "vbr", "-cq", "21", "-b:v", "12M", "-forced-idr", "1"],
+        "h264_nvenc" => &[
+            "-preset",
+            "p4",
+            "-rc",
+            "vbr",
+            "-cq",
+            "21",
+            "-b:v",
+            "12M",
+            "-forced-idr",
+            "1",
+        ],
         "h264_qsv" => &["-preset", "faster", "-global_quality", "23"],
-        "h264_amf" => &["-quality", "speed", "-rc", "cqp", "-qp_i", "21", "-qp_p", "21"],
+        "h264_amf" => &[
+            "-quality", "speed", "-rc", "cqp", "-qp_i", "21", "-qp_p", "21",
+        ],
         "libx264" => &["-preset", "veryfast", "-crf", "21", "-sc_threshold", "0"],
         _ => &[],
     }
@@ -190,7 +251,13 @@ fn encoder_args(encoder: &str) -> &'static [&'static str] {
 /// The ffmpeg arguments for recording `source` into `buffer_dir`.
 /// `audio` is the raw sound input (`tcp://…`, its rate and channels) when the
 /// PC's sound is recorded.
-fn record_args(source: Source, capture: Capture, encoder: &str, audio: Option<(&str, u32, u16)>, buffer_dir: &Path) -> Vec<String> {
+fn record_args(
+    source: Source,
+    capture: Capture,
+    encoder: &str,
+    audio: Option<(&str, u32, u16)>,
+    buffer_dir: &Path,
+) -> Vec<String> {
     let mut a: Vec<String> = Vec::new();
     let mut push = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
     push(&["-loglevel", "warning"]);
@@ -203,9 +270,31 @@ fn record_args(source: Source, capture: Capture, encoder: &str, audio: Option<(&
             // GPU frames go to NVENC as they are.
             (FPS, None)
         }
-        (Source::Window { x, y, width, height }, Capture::Gdi) => {
-            push(&["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", &FPS.to_string()]);
-            push(&["-draw_mouse", "0", "-offset_x", &x.to_string(), "-offset_y", &y.to_string()]);
+        (
+            Source::Window {
+                x,
+                y,
+                width,
+                height,
+            },
+            Capture::Gdi,
+        ) => {
+            push(&[
+                "-thread_queue_size",
+                "512",
+                "-f",
+                "gdigrab",
+                "-framerate",
+                &FPS.to_string(),
+            ]);
+            push(&[
+                "-draw_mouse",
+                "0",
+                "-offset_x",
+                &x.to_string(),
+                "-offset_y",
+                &y.to_string(),
+            ]);
             push(&["-video_size", &format!("{width}x{height}"), "-i", "desktop"]);
             (FPS, Some("format=yuv420p".to_string()))
         }
@@ -217,11 +306,24 @@ fn record_args(source: Source, capture: Capture, encoder: &str, audio: Option<(&
     };
     let has_audio = match (source, audio) {
         (Source::Test, _) => {
-            push(&["-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"]);
+            push(&[
+                "-re",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=48000",
+            ]);
             true
         }
         (_, Some((url, rate, channels))) => {
-            push(&["-thread_queue_size", "1024", "-f", "f32le", "-ar", &rate.to_string()]);
+            push(&[
+                "-thread_queue_size",
+                "1024",
+                "-f",
+                "f32le",
+                "-ar",
+                &rate.to_string(),
+            ]);
             push(&["-ac", &channels.to_string(), "-i", url]);
             true
         }
@@ -238,12 +340,29 @@ fn record_args(source: Source, capture: Capture, encoder: &str, audio: Option<(&
     push(&["-c:v", encoder]);
     push(encoder_args(encoder));
     // A key frame every half second: clips are cut at key frames.
-    push(&["-g", &(fps / 2).to_string(), "-force_key_frames", "expr:gte(t,n_forced*0.5)"]);
+    push(&[
+        "-g",
+        &(fps / 2).to_string(),
+        "-force_key_frames",
+        "expr:gte(t,n_forced*0.5)",
+    ]);
     if has_audio {
         push(&["-c:a", "aac", "-b:a", "160k"]);
     }
-    push(&["-f", "segment", "-segment_time", "1", "-segment_format", "mpegts"]);
-    push(&["-segment_wrap", &SEGMENTS.to_string(), "-reset_timestamps", "0"]);
+    push(&[
+        "-f",
+        "segment",
+        "-segment_time",
+        "1",
+        "-segment_format",
+        "mpegts",
+    ]);
+    push(&[
+        "-segment_wrap",
+        &SEGMENTS.to_string(),
+        "-reset_timestamps",
+        "0",
+    ]);
     a.push(buffer_dir.join("seg%02d.ts").display().to_string());
     a
 }
@@ -265,7 +384,11 @@ impl Recording {
     /// `gpu`: whether GPU capture may be used (it is given up on after it fails).
     fn start(source: Source, gpu: bool, buffer_dir: &Path) -> Result<Self, String> {
         let encoder = encoder()?;
-        let capture = if gpu { capture_for(source, encoder) } else { Capture::Gdi };
+        let capture = if gpu {
+            capture_for(source, encoder)
+        } else {
+            Capture::Gdi
+        };
         clear_buffer(buffer_dir);
 
         #[cfg(windows)]
@@ -281,7 +404,13 @@ impl Recording {
         #[cfg(not(windows))]
         let audio: Option<(String, u32, u16)> = None;
 
-        let args = record_args(source, capture, encoder, audio.as_ref().map(|(u, r, c)| (u.as_str(), *r, *c)), buffer_dir);
+        let args = record_args(
+            source,
+            capture,
+            encoder,
+            audio.as_ref().map(|(u, r, c)| (u.as_str(), *r, *c)),
+            buffer_dir,
+        );
         log::info!("replay recorder: ffmpeg {}", args.join(" "));
         let mut child = ffmpeg()
             .args(&args)
@@ -289,7 +418,12 @@ impl Recording {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("ffmpeg を起動できません（{}）: {e}", ffmpeg_path().display()))?;
+            .map_err(|e| {
+                format!(
+                    "ffmpeg を起動できません（{}）: {e}",
+                    ffmpeg_path().display()
+                )
+            })?;
 
         let log = Arc::new(Mutex::new(VecDeque::new()));
         if let Some(stderr) = child.stderr.take() {
@@ -376,17 +510,18 @@ pub fn run(replays: Arc<Replays>) {
         loop {
             thread::sleep(TICK);
             let enabled = replays.snapshot().recorder.enabled;
-            let status = |state: &str, error: Option<String>, rec: Option<&Recording>| RecorderStatus {
-                enabled,
-                state: state.to_string(),
-                error,
-                encoder: rec.map(|r| r.encoder.to_string()),
-                capture: rec.map(|r| r.capture.label().to_string()),
-                audio: rec.is_some_and(Recording::has_audio),
-                buffered: rec.map_or(0, |r| {
-                    (r.started.elapsed().as_secs() as u32).min(LENGTHS[LENGTHS.len() - 1])
-                }),
-            };
+            let status =
+                |state: &str, error: Option<String>, rec: Option<&Recording>| RecorderStatus {
+                    enabled,
+                    state: state.to_string(),
+                    error,
+                    encoder: rec.map(|r| r.encoder.to_string()),
+                    capture: rec.map(|r| r.capture.label().to_string()),
+                    audio: rec.is_some_and(Recording::has_audio),
+                    buffered: rec.map_or(0, |r| {
+                        (r.started.elapsed().as_secs() as u32).min(LENGTHS[LENGTHS.len() - 1])
+                    }),
+                };
             if !enabled {
                 if let Some(r) = recording.take() {
                     r.stop();
@@ -487,7 +622,9 @@ pub fn save_clip(buffer_dir: &Path, out: &Path, seconds: u32) -> Result<(), Stri
             std::fs::File::create(&joined).map_err(|e| format!("{}: {e}", joined.display()))?,
         );
         for seg in &segments {
-            let Ok(f) = std::fs::File::open(seg) else { continue };
+            let Ok(f) = std::fs::File::open(seg) else {
+                continue;
+            };
             // The newest is still being written: whole packets only.
             let len = f.metadata().map(|m| m.len()).unwrap_or(0);
             let whole = len - len % TS_PACKET;
@@ -497,15 +634,36 @@ pub fn save_clip(buffer_dir: &Path, out: &Path, seconds: u32) -> Result<(), Stri
     }
     let tmp_out = out.with_extension("tmp.mp4");
     let output = ffmpeg()
-        .args(["-y", "-loglevel", "error", "-sseof", &format!("-{seconds}"), "-i"])
+        .args([
+            "-y",
+            "-loglevel",
+            "error",
+            "-sseof",
+            &format!("-{seconds}"),
+            "-i",
+        ])
         .arg(&joined)
-        .args(["-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart"])
+        .args([
+            "-map",
+            "0",
+            "-c",
+            "copy",
+            "-avoid_negative_ts",
+            "make_zero",
+            "-movflags",
+            "+faststart",
+        ])
         .arg(&tmp_out)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .output()
-        .map_err(|e| format!("ffmpeg を起動できません（{}）: {e}", ffmpeg_path().display()));
+        .map_err(|e| {
+            format!(
+                "ffmpeg を起動できません（{}）: {e}",
+                ffmpeg_path().display()
+            )
+        });
     let _ = std::fs::remove_file(&joined);
     let output = output?;
     if !output.status.success() {
@@ -528,17 +686,36 @@ mod tests {
     fn crops_the_middle_above_the_scoreboard() {
         assert_eq!(crop((0, 0, 1920, 1080)), (272, 0, 1376, 774));
         assert_eq!(crop((100, 50, 2560, 1440)), (100 + 368, 50, 1824, 1026));
-        for rect in [(0, 0, 1920, 1080), (0, 0, 2560, 1440), (0, 0, 1280, 720), (0, 0, 3840, 2160)] {
+        for rect in [
+            (0, 0, 1920, 1080),
+            (0, 0, 2560, 1440),
+            (0, 0, 1280, 720),
+            (0, 0, 3840, 2160),
+        ] {
             let (_, _, w, h) = crop(rect);
             assert_eq!(w * 9, h * 16, "{rect:?}");
-            assert!(w % 2 == 0 && h % 2 == 0 && w <= rect.2 && h <= rect.3, "{rect:?}");
+            assert!(
+                w % 2 == 0 && h % 2 == 0 && w <= rect.2 && h <= rect.3,
+                "{rect:?}"
+            );
         }
     }
 
     #[test]
     fn window_args_capture_the_area_at_its_size() {
-        let src = Source::Window { x: 10, y: 20, width: 2560, height: 1440 };
-        let args = record_args(src, Capture::Gdi, "libx264", Some(("tcp://127.0.0.1:5000?listen=1", 48000, 2)), Path::new("buf"));
+        let src = Source::Window {
+            x: 10,
+            y: 20,
+            width: 2560,
+            height: 1440,
+        };
+        let args = record_args(
+            src,
+            Capture::Gdi,
+            "libx264",
+            Some(("tcp://127.0.0.1:5000?listen=1", 48000, 2)),
+            Path::new("buf"),
+        );
         let joined = args.join(" ");
         assert!(joined.contains("-f gdigrab -framerate 60 -draw_mouse 0 -offset_x 10 -offset_y 20 -video_size 2560x1440 -i desktop"));
         assert!(joined.contains("-f f32le -ar 48000 -ac 2 -i tcp://127.0.0.1:5000?listen=1"));
@@ -552,7 +729,12 @@ mod tests {
 
     #[test]
     fn window_args_without_sound_map_video_only() {
-        let src = Source::Window { x: 0, y: 0, width: 1920, height: 1080 };
+        let src = Source::Window {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
         let joined = record_args(src, Capture::Gdi, "h264_nvenc", None, Path::new("buf")).join(" ");
         assert!(!joined.contains("1:a"));
         assert!(!joined.contains("-c:a"));
@@ -561,15 +743,23 @@ mod tests {
 
     #[test]
     fn gpu_capture_goes_straight_to_nvenc() {
-        let src = Source::Window { x: 1920, y: 0, width: 1920, height: 1080 };
-        let dda = Capture::Dda { output: 1, x: 0, y: 0 };
+        let src = Source::Window {
+            x: 1920,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        let dda = Capture::Dda {
+            output: 1,
+            x: 0,
+            y: 0,
+        };
         let joined = record_args(src, dda, "h264_nvenc", None, Path::new("buf")).join(" ");
         assert!(joined.contains(
             "-f lavfi -i ddagrab=output_idx=1:framerate=60:draw_mouse=0:offset_x=0:offset_y=0:video_size=1920x1080"
         ));
         assert!(!joined.contains("-vf"), "{joined}");
         assert!(joined.contains("-c:v h264_nvenc"));
-
     }
 
     /// Records the test pattern for a few seconds and saves a clip: needs
@@ -588,14 +778,25 @@ mod tests {
         rec.stop();
         saved.unwrap();
         let probe = Command::new("ffprobe")
-            .args(["-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "csv=p=0"])
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration:stream=codec_type",
+                "-of",
+                "csv=p=0",
+            ])
             .arg(&out)
             .output()
             .unwrap();
         let text = String::from_utf8_lossy(&probe.stdout).to_string();
         println!("{text}");
         assert!(text.contains("video") && text.contains("audio"), "{text}");
-        let duration: f64 = text.lines().filter_map(|l| l.trim().parse().ok()).next().unwrap();
+        let duration: f64 = text
+            .lines()
+            .filter_map(|l| l.trim().parse().ok())
+            .next()
+            .unwrap();
         assert!((14.0..=16.5).contains(&duration), "duration {duration}");
     }
 }

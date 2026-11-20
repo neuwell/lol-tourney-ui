@@ -100,7 +100,10 @@ fn set_replay_recording(replays: State<'_, Arc<Replays>>, enabled: bool) {
 
 /// Saves the last `seconds` (15, 20 or 30) of the recording as a clip.
 #[tauri::command]
-async fn save_replay(replays: State<'_, Arc<Replays>>, seconds: u32) -> Result<replay::Clip, String> {
+async fn save_replay(
+    replays: State<'_, Arc<Replays>>,
+    seconds: u32,
+) -> Result<replay::Clip, String> {
     let replays = replays.inner().clone();
     tauri::async_runtime::spawn_blocking(move || replays.save(seconds))
         .await

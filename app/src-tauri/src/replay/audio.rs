@@ -149,9 +149,17 @@ fn pump(loopback: &Loopback, stop: &AtomicBool) -> Result<(), String> {
 /// `running` turns false, sending it as f32 samples.
 fn capture(pid: u32, tx: &mpsc::Sender<Vec<f32>>, running: &AtomicBool) -> Result<(), String> {
     let _ = wasapi::initialize_mta();
-    let format = WaveFormat::new(32, 32, &SampleType::Float, RATE as usize, CHANNELS as usize, None);
-    let mut client = AudioClient::new_application_loopback_client(pid, true)
-        .map_err(|e| format!("ゲームの音を取り込めません（Windows 10 2004 以降が必要です）: {e}"))?;
+    let format = WaveFormat::new(
+        32,
+        32,
+        &SampleType::Float,
+        RATE as usize,
+        CHANNELS as usize,
+        None,
+    );
+    let mut client = AudioClient::new_application_loopback_client(pid, true).map_err(|e| {
+        format!("ゲームの音を取り込めません（Windows 10 2004 以降が必要です）: {e}")
+    })?;
     let mode = StreamMode::EventsShared {
         autoconvert: true,
         buffer_duration_hns: 0,
@@ -175,8 +183,10 @@ fn capture(pid: u32, tx: &mpsc::Sender<Vec<f32>>, running: &AtomicBool) -> Resul
         let samples: Vec<f32> = bytes
             .drain(..whole)
             .collect::<Vec<u8>>()
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
             .collect();
         if !samples.is_empty() && tx.send(samples).is_err() {
             break;

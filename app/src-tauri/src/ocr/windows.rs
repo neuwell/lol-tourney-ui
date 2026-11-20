@@ -70,7 +70,9 @@ pub fn dxgi_output_for(rect: (i32, i32, i32, i32)) -> Option<(u32, i32, i32)> {
     let adapter = unsafe { factory.EnumAdapters1(0) }.ok()?;
     for i in 0.. {
         let output = unsafe { adapter.EnumOutputs(i) }.ok()?;
-        let Ok(desc) = (unsafe { output.GetDesc() }) else { continue };
+        let Ok(desc) = (unsafe { output.GetDesc() }) else {
+            continue;
+        };
         let d = desc.DesktopCoordinates;
         if x >= d.left && y >= d.top && x + w <= d.right && y + h <= d.bottom {
             return Some((i, x - d.left, y - d.top));
