@@ -51,6 +51,34 @@ pub fn client_rect() -> Option<(i32, i32, i32, i32)> {
     Some((origin.x, origin.y, w, h))
 }
 
+/// The game's process id (its window's), for recording only its sound.
+pub fn process_id() -> Option<u32> {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    let hwnd = GameWindow::find()?;
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    (pid != 0).then_some(pid)
+}
+
+/// The DXGI output (monitor) of the first GPU that wholly contains the
+/// screen rectangle `(x, y, width, height)`: its index and the rectangle's
+/// offset in it, as ffmpeg's ddagrab takes them.
+pub fn dxgi_output_for(rect: (i32, i32, i32, i32)) -> Option<(u32, i32, i32)> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    let (x, y, w, h) = rect;
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
+    let adapter = unsafe { factory.EnumAdapters1(0) }.ok()?;
+    for i in 0.. {
+        let output = unsafe { adapter.EnumOutputs(i) }.ok()?;
+        let Ok(desc) = (unsafe { output.GetDesc() }) else { continue };
+        let d = desc.DesktopCoordinates;
+        if x >= d.left && y >= d.top && x + w <= d.right && y + h <= d.bottom {
+            return Some((i, x - d.left, y - d.top));
+        }
+    }
+    None
+}
+
 impl FrameSource for GameWindow {
     fn grab(&mut self, region: Region) -> Result<Option<Frame>, String> {
         let Some(hwnd) = Self::find() else {

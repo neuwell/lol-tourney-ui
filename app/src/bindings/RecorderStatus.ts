@@ -14,7 +14,11 @@ state: string, error: string | null,
  */
 encoder: string | null, 
 /**
- * Whether the PC's sound is being recorded too.
+ * How the game window is captured ("GPU（ddagrab）" or "GDI").
+ */
+capture: string | null, 
+/**
+ * Whether the game's sound is being recorded too.
  */
 audio: boolean, 
 /**

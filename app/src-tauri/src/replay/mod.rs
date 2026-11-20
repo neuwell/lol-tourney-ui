@@ -58,7 +58,9 @@ pub struct RecorderStatus {
     pub error: Option<String>,
     /// The video encoder in use (e.g. h264_nvenc).
     pub encoder: Option<String>,
-    /// Whether the PC's sound is being recorded too.
+    /// How the game window is captured ("GPU（ddagrab）" or "GDI").
+    pub capture: Option<String>,
+    /// Whether the game's sound is being recorded too.
     pub audio: bool,
     /// Seconds of buffer recorded so far (up to the longest clip).
     pub buffered: u32,

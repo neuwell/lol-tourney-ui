@@ -51,7 +51,7 @@ const ReplayPanel: React.FC<{ replayUrl: string | null }> = ({ replayUrl }) => {
     className: recorderState.className,
   };
   const detail = recording
-    ? `${recorder?.encoder ?? ""}・${recorder?.audio ? "音声あり" : "音声なし"}・${recorder?.buffered ?? 0} 秒たまっています`
+    ? `${recorder?.encoder ?? ""}・${recorder?.capture ?? ""}・${recorder?.audio ? "ゲームの音あり" : "音声なし"}・${recorder?.buffered ?? 0} 秒たまっています`
     : "—";
 
   const clips = state?.clips ?? [];
@@ -105,7 +105,7 @@ const ReplayPanel: React.FC<{ replayUrl: string | null }> = ({ replayUrl }) => {
             {lastError ?? (state?.saving ? "保存しています…" : clips.length ? `最新: ${clipName(clips[clips.length - 1].file)}` : "—")}
           </Line>
           <p className={`mt-1 text-xs ${faint}`}>
-            ON の間はゲームのウィンドウ（1920×1080・60fps）と PC の音を録り続け、ボタンを押した時点から直前の秒数を保存します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください
+            ON の間はゲームのウィンドウ（1920×1080・60fps）とゲームの音（ボイスチャットや BGM は入りません）を録り続け、ボタンを押した時点から直前の秒数を保存します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください
           </p>
         </section>
 

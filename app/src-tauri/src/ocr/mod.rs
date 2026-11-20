@@ -17,6 +17,9 @@ mod windows;
 /// The game window's client area on screen (x, y, width, height), on Windows.
 #[cfg(windows)]
 pub use windows::client_rect as game_window_rect;
+/// The game's process id, and the monitor (DXGI output) holding a screen area.
+#[cfg(windows)]
+pub use windows::{dxgi_output_for, process_id as game_process_id};
 
 use std::time::{Duration, Instant};
 

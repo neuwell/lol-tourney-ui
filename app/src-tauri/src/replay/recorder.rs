@@ -6,10 +6,12 @@
 //! files can be joined byte by byte; a clip is the newest segments joined
 //! and the last N seconds of that copied (not re-encoded) into an MP4.
 //!
-//! On Windows the video is the game window's client area (GDI, as the OCR
-//! reads it: the game should run borderless or windowed), scaled to
-//! 1920x1080 at 60 fps, and the sound is what the PC plays (WASAPI loopback,
-//! see `audio.rs`). Elsewhere recording is unavailable, except for a test
+//! On Windows the video is the game window's client area at 60 fps (the
+//! game should run borderless or windowed), scaled to 1920x1080 if needed.
+//! With NVENC (an NVIDIA GPU) it is captured on the GPU (Desktop
+//! Duplication) and never leaves it; otherwise, or if that fails, it is
+//! copied with GDI as the OCR does. The sound is the game's only (WASAPI
+//! process loopback, see `audio.rs`). Elsewhere recording is unavailable, except for a test
 //! pattern with `REPLAY_TEST_SOURCE=1` (for development).
 //!
 //! ffmpeg is shipped next to the app's executable on Windows (a Tauri
@@ -34,6 +36,8 @@ const SEGMENTS: u32 = 45;
 /// After ffmpeg stops on its own, wait this long before starting it again.
 const RESTART_DELAY: Duration = Duration::from_secs(3);
 const TICK: Duration = Duration::from_millis(500);
+/// GPU capture that stops within this long is taken as not working here.
+const GPU_GRACE: Duration = Duration::from_secs(10);
 /// MPEG-TS packets are this many bytes; a segment still being written is cut
 /// to whole packets.
 const TS_PACKET: u64 = 188;
@@ -77,6 +81,39 @@ enum Source {
     Window { x: i32, y: i32, width: i32, height: i32 },
     /// A test pattern and tone, for development.
     Test,
+}
+
+/// How the game window is captured.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Capture {
+    /// GDI screen copy (CPU): works everywhere.
+    Gdi,
+    /// Desktop Duplication on the GPU (ffmpeg's ddagrab), straight into
+    /// NVENC: the monitor (DXGI output) and the window's offset in it.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Dda { output: u32, x: i32, y: i32 },
+}
+
+impl Capture {
+    fn label(self) -> &'static str {
+        match self {
+            Capture::Gdi => "GDI",
+            Capture::Dda { .. } => "GPU（ddagrab）",
+        }
+    }
+}
+
+/// GPU capture for `source` when NVENC encodes and the window sits on one
+/// monitor of the first GPU; GDI otherwise.
+fn capture_for(source: Source, encoder: &str) -> Capture {
+    #[cfg(windows)]
+    if let (Source::Window { x, y, width, height }, "h264_nvenc") = (source, encoder) {
+        if let Some((output, x, y)) = crate::ocr::dxgi_output_for((x, y, width, height)) {
+            return Capture::Dda { output, x, y };
+        }
+    }
+    let _ = (source, encoder);
+    Capture::Gdi
 }
 
 /// The source to record, `Ok(None)` while the game window isn't open, or why
@@ -139,21 +176,33 @@ fn encoder_args(encoder: &str) -> &'static [&'static str] {
 /// The ffmpeg arguments for recording `source` into `buffer_dir`.
 /// `audio` is the raw sound input (`tcp://…`, its rate and channels) when the
 /// PC's sound is recorded.
-fn record_args(source: Source, encoder: &str, audio: Option<(&str, u32, u16)>, buffer_dir: &Path) -> Vec<String> {
+fn record_args(source: Source, capture: Capture, encoder: &str, audio: Option<(&str, u32, u16)>, buffer_dir: &Path) -> Vec<String> {
     let mut a: Vec<String> = Vec::new();
     let mut push = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
     push(&["-loglevel", "warning"]);
-    let (fps, scale) = match source {
-        Source::Window { x, y, width, height } => {
+    let scale = format!("scale={WIDTH}:{HEIGHT}:flags=bicubic,format=yuv420p");
+    let (fps, filter) = match (source, capture) {
+        (Source::Window { width, height, .. }, Capture::Dda { output, x, y }) => {
+            let dda = format!(
+                "ddagrab=output_idx={output}:framerate={FPS}:draw_mouse=0:offset_x={x}:offset_y={y}:video_size={width}x{height}"
+            );
+            push(&["-f", "lavfi", "-i", &dda]);
+            // GPU frames go to NVENC as they are; only another size is
+            // copied back to be scaled.
+            let filter = (width as u32 != WIDTH || height as u32 != HEIGHT)
+                .then(|| format!("hwdownload,format=bgra,{scale}"));
+            (FPS, filter)
+        }
+        (Source::Window { x, y, width, height }, Capture::Gdi) => {
             push(&["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", &FPS.to_string()]);
             push(&["-draw_mouse", "0", "-offset_x", &x.to_string(), "-offset_y", &y.to_string()]);
             push(&["-video_size", &format!("{width}x{height}"), "-i", "desktop"]);
-            (FPS, true)
+            (FPS, Some(scale))
         }
         // Small and slow, so it runs anywhere.
-        Source::Test => {
+        (Source::Test, _) => {
             push(&["-re", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30"]);
-            (30, false)
+            (30, Some("format=yuv420p".to_string()))
         }
     };
     let has_audio = match (source, audio) {
@@ -172,12 +221,10 @@ fn record_args(source: Source, encoder: &str, audio: Option<(&str, u32, u16)>, b
     if has_audio {
         push(&["-map", "1:a"]);
     }
-    let filter = if scale {
-        format!("scale={WIDTH}:{HEIGHT}:flags=bicubic,format=yuv420p")
-    } else {
-        "format=yuv420p".to_string()
-    };
-    push(&["-vf", &filter, "-r", &fps.to_string()]);
+    if let Some(filter) = &filter {
+        push(&["-vf", filter]);
+    }
+    push(&["-r", &fps.to_string()]);
     push(&["-c:v", encoder]);
     push(encoder_args(encoder));
     // A key frame every half second: clips are cut at key frames.
@@ -195,6 +242,7 @@ fn record_args(source: Source, encoder: &str, audio: Option<(&str, u32, u16)>, b
 struct Recording {
     child: Child,
     source: Source,
+    capture: Capture,
     started: Instant,
     encoder: &'static str,
     /// The last lines ffmpeg wrote to stderr, for the error shown.
@@ -204,8 +252,10 @@ struct Recording {
 }
 
 impl Recording {
-    fn start(source: Source, buffer_dir: &Path) -> Result<Self, String> {
+    /// `gpu`: whether GPU capture may be used (it is given up on after it fails).
+    fn start(source: Source, gpu: bool, buffer_dir: &Path) -> Result<Self, String> {
         let encoder = encoder()?;
+        let capture = if gpu { capture_for(source, encoder) } else { Capture::Gdi };
         clear_buffer(buffer_dir);
 
         #[cfg(windows)]
@@ -221,7 +271,7 @@ impl Recording {
         #[cfg(not(windows))]
         let audio: Option<(String, u32, u16)> = None;
 
-        let args = record_args(source, encoder, audio.as_ref().map(|(u, r, c)| (u.as_str(), *r, *c)), buffer_dir);
+        let args = record_args(source, capture, encoder, audio.as_ref().map(|(u, r, c)| (u.as_str(), *r, *c)), buffer_dir);
         log::info!("replay recorder: ffmpeg {}", args.join(" "));
         let mut child = ffmpeg()
             .args(&args)
@@ -249,6 +299,7 @@ impl Recording {
         Ok(Self {
             child,
             source,
+            capture,
             started: Instant::now(),
             encoder,
             log,
@@ -311,6 +362,7 @@ pub fn run(replays: Arc<Replays>) {
         let mut recording: Option<Recording> = None;
         let mut retry_at = Instant::now();
         let mut last_error: Option<String> = None;
+        let mut gpu = true;
         loop {
             thread::sleep(TICK);
             let enabled = replays.snapshot().recorder.enabled;
@@ -319,6 +371,7 @@ pub fn run(replays: Arc<Replays>) {
                 state: state.to_string(),
                 error,
                 encoder: rec.map(|r| r.encoder.to_string()),
+                capture: rec.map(|r| r.capture.label().to_string()),
                 audio: rec.is_some_and(Recording::has_audio),
                 buffered: rec.map_or(0, |r| {
                     (r.started.elapsed().as_secs() as u32).min(LENGTHS[LENGTHS.len() - 1])
@@ -336,6 +389,12 @@ pub fn run(replays: Arc<Replays>) {
             if let Some(r) = recording.as_mut() {
                 if let Some(e) = r.exited() {
                     log::warn!("{e}");
+                    // GPU capture that fails right away (another GPU, an old
+                    // driver): use GDI from now on.
+                    if matches!(r.capture, Capture::Dda { .. }) && r.started.elapsed() < GPU_GRACE {
+                        log::warn!("replay recorder: GPU capture failed, using GDI");
+                        gpu = false;
+                    }
                     recording = None;
                     last_error = Some(e.clone());
                     retry_at = Instant::now() + RESTART_DELAY;
@@ -362,7 +421,7 @@ pub fn run(replays: Arc<Replays>) {
                 Ok(None) => replays.set_recorder_status(status("no-window", None, None)),
                 Ok(Some(src)) => {
                     replays.set_recorder_status(status("starting", last_error.clone(), None));
-                    match Recording::start(src, replays.buffer_dir()) {
+                    match Recording::start(src, gpu, replays.buffer_dir()) {
                         Ok(r) => recording = Some(r),
                         Err(e) => {
                             last_error = Some(e.clone());
@@ -458,7 +517,7 @@ mod tests {
     #[test]
     fn window_args_capture_the_client_area_scaled_to_1080p() {
         let src = Source::Window { x: 10, y: 20, width: 2560, height: 1440 };
-        let args = record_args(src, "libx264", Some(("tcp://127.0.0.1:5000?listen=1", 48000, 2)), Path::new("buf"));
+        let args = record_args(src, Capture::Gdi, "libx264", Some(("tcp://127.0.0.1:5000?listen=1", 48000, 2)), Path::new("buf"));
         let joined = args.join(" ");
         assert!(joined.contains("-f gdigrab -framerate 60 -draw_mouse 0 -offset_x 10 -offset_y 20 -video_size 2560x1440 -i desktop"));
         assert!(joined.contains("-f f32le -ar 48000 -ac 2 -i tcp://127.0.0.1:5000?listen=1"));
@@ -473,10 +532,27 @@ mod tests {
     #[test]
     fn window_args_without_sound_map_video_only() {
         let src = Source::Window { x: 0, y: 0, width: 1920, height: 1080 };
-        let joined = record_args(src, "h264_nvenc", None, Path::new("buf")).join(" ");
+        let joined = record_args(src, Capture::Gdi, "h264_nvenc", None, Path::new("buf")).join(" ");
         assert!(!joined.contains("1:a"));
         assert!(!joined.contains("-c:a"));
         assert!(joined.contains("-c:v h264_nvenc -preset p4"));
+    }
+
+    #[test]
+    fn gpu_capture_goes_straight_to_nvenc_at_1080p() {
+        let src = Source::Window { x: 1920, y: 0, width: 1920, height: 1080 };
+        let dda = Capture::Dda { output: 1, x: 0, y: 0 };
+        let joined = record_args(src, dda, "h264_nvenc", None, Path::new("buf")).join(" ");
+        assert!(joined.contains(
+            "-f lavfi -i ddagrab=output_idx=1:framerate=60:draw_mouse=0:offset_x=0:offset_y=0:video_size=1920x1080"
+        ));
+        assert!(!joined.contains("-vf"), "{joined}");
+        assert!(joined.contains("-c:v h264_nvenc"));
+
+        // Another size is copied back from the GPU and scaled.
+        let src = Source::Window { x: 0, y: 0, width: 2560, height: 1440 };
+        let joined = record_args(src, dda, "h264_nvenc", None, Path::new("buf")).join(" ");
+        assert!(joined.contains("-vf hwdownload,format=bgra,scale=1920:1080"), "{joined}");
     }
 
     /// Records the test pattern for a few seconds and saves a clip: needs
@@ -488,7 +564,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("REPLAY_ENCODER", "libx264");
-        let rec = Recording::start(Source::Test, &dir).unwrap();
+        let rec = Recording::start(Source::Test, true, &dir).unwrap();
         thread::sleep(Duration::from_secs(18));
         let out = dir.join("clip.mp4");
         let saved = save_clip(&dir, &out, 15);
