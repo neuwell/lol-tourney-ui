@@ -15,7 +15,7 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
 
 /*
  * The Control Panel, dark and wide (two columns side by side). Above the
- * tabs, always on screen: the three switches turned on before a game
+ * tabs (under the app's name), always on screen: the three switches turned on before a game
  * (getting the game data, reading the screen, recording for replays).
  * Then four tabs:
  * - 配信: what the screen reading has picked up, and the URLs for OBS.
@@ -183,28 +183,13 @@ const GameStatus: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#121318] text-sm text-[#e6e8ee]">
       <div className="max-w-[1600px] mx-auto p-4 space-y-3">
-        {/* The app's name and the tabs on one row. */}
+        {/* The app's name and version. */}
         <header className="flex items-center gap-4 px-1">
           <div className="flex items-center gap-2.5 shrink-0">
             <img src={appIcon} alt="" className="w-8 h-8" />
             <h1 className="text-base font-bold tracking-wide">LOL TOURNEY UI</h1>
           </div>
-          <nav className="flex-1 flex gap-1 p-1 rounded-lg bg-[#1b1d23] border border-[#2a2d36]" role="tablist">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                role="tab"
-                aria-selected={tab === t.id}
-                onClick={() => setTab(t.id)}
-                className={`flex-1 h-9 rounded-md text-sm font-semibold transition-colors ${
-                  tab === t.id ? "bg-[#2f3340] text-white shadow-[inset_0_-2px_0_#d9bd82]" : `${muted} hover:text-[#e6e8ee] hover:bg-[#23262e]`
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </nav>
-          <span className={`w-14 shrink-0 text-right text-xs tabular-nums ${faint}`}>{version ? `v${version}` : ""}</span>
+          <span className={`ml-auto w-14 shrink-0 text-right text-xs tabular-nums ${faint}`}>{version ? `v${version}` : ""}</span>
         </header>
 
         {/*
@@ -242,6 +227,23 @@ const GameStatus: React.FC = () => {
             </Line>
           </div>
         </section>
+
+        {/* The tabs, under the switches. */}
+        <nav className="flex gap-1 p-1 rounded-lg bg-[#1b1d23] border border-[#2a2d36]" role="tablist">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={`flex-1 h-9 rounded-md text-sm font-semibold transition-colors ${
+                tab === t.id ? "bg-[#2f3340] text-white shadow-[inset_0_-2px_0_#d9bd82]" : `${muted} hover:text-[#e6e8ee] hover:bg-[#23262e]`
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </nav>
 
         {tab === "live" && (
           <div className={columns}>
