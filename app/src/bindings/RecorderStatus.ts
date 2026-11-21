@@ -6,7 +6,8 @@ export type RecorderStatus = {
  */
 enabled: boolean, 
 /**
- * "off", "starting", "recording", "no-window", "unsupported" or "error".
+ * "off", "starting", "recording", "no-window", "minimized", "unsupported"
+ * or "error".
  */
 state: string, error: string | null, 
 /**

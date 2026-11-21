@@ -36,6 +36,34 @@ impl GameWindow {
     }
 }
 
+/// Whether the game window is open, minimized or closed.
+pub enum GameWindowState {
+    Closed,
+    Minimized,
+    /// Its handle and client area on screen (x, y, width, height).
+    Open {
+        hwnd: isize,
+        rect: (i32, i32, i32, i32),
+    },
+}
+
+/// The game window, for the replay recorder.
+pub fn game_window_state() -> GameWindowState {
+    let Ok(hwnd) = (unsafe { FindWindowW(None, w!("League of Legends (TM) Client")) }) else {
+        return GameWindowState::Closed;
+    };
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        return GameWindowState::Minimized;
+    }
+    match client_rect() {
+        Some(rect) => GameWindowState::Open {
+            hwnd: hwnd.0 as isize,
+            rect,
+        },
+        None => GameWindowState::Closed,
+    }
+}
+
 /// The game window's client area on screen (x, y, width, height in
 /// pixels), for the replay recorder; `None` when it isn't open.
 pub fn client_rect() -> Option<(i32, i32, i32, i32)> {

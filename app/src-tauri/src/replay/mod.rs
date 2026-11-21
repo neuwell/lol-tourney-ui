@@ -16,7 +16,7 @@ mod audio;
 pub mod recorder;
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -87,7 +87,8 @@ impl RecordSettings {
 pub struct RecorderStatus {
     /// Turned on from the Control Panel.
     pub enabled: bool,
-    /// "off", "starting", "recording", "no-window", "unsupported" or "error".
+    /// "off", "starting", "recording", "no-window", "minimized", "unsupported"
+    /// or "error".
     pub state: String,
     pub error: Option<String>,
     /// The video encoder in use (e.g. h264_nvenc).
@@ -136,7 +137,9 @@ pub struct PlaylistItem {
 pub struct Replays {
     /// Where the clips are saved.
     dir: PathBuf,
-    /// Where the recorder writes its rolling segments.
+    /// The recording's last seconds, in memory.
+    buffer: Arc<recorder::RingBuffer>,
+    /// Where a clip is put together while saving.
     buffer_dir: PathBuf,
     /// Where the settings are saved.
     settings_file: PathBuf,
@@ -152,6 +155,14 @@ impl Replays {
         for d in [&dir, &buffer_dir] {
             if let Err(e) = std::fs::create_dir_all(d) {
                 log::warn!("{}: {e}", d.display());
+            }
+        }
+        // Segments left by versions that buffered on disk.
+        if let Ok(entries) = std::fs::read_dir(&buffer_dir) {
+            for e in entries.flatten() {
+                if e.path().extension().is_some_and(|x| x == "ts") {
+                    let _ = std::fs::remove_file(e.path());
+                }
             }
         }
         let settings_file = data_dir.join("replay-settings.json");
@@ -172,6 +183,7 @@ impl Replays {
                 ..ReplayState::default()
             }),
             dir,
+            buffer: Default::default(),
             buffer_dir,
             last_report: Mutex::new(None),
         };
@@ -191,8 +203,8 @@ impl Replays {
         &self.dir
     }
 
-    pub fn buffer_dir(&self) -> &Path {
-        &self.buffer_dir
+    pub fn buffer(&self) -> &Arc<recorder::RingBuffer> {
+        &self.buffer
     }
 
     fn update(&self, change: impl FnOnce(&mut ReplayState)) {
@@ -262,7 +274,12 @@ impl Replays {
         }
         let saved_at = now_ms();
         let file = clip_name(saved_at, seconds);
-        let result = recorder::save_clip(&self.buffer_dir, &self.dir.join(&file), seconds);
+        let result = recorder::save_clip(
+            &self.buffer,
+            &self.buffer_dir,
+            &self.dir.join(&file),
+            seconds,
+        );
         self.update(|s| {
             s.saving = false;
             s.save_error = result.as_ref().err().cloned();

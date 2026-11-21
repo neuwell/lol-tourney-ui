@@ -4,8 +4,9 @@
 // (tauri.windows.conf.json). Runs before `tauri dev` / `tauri build` on
 // Windows; does nothing when the file is already there.
 //
-// The build is Gyan's "essentials" ffmpeg 7.1.1 (GPL; with libx264, NVENC,
-// Quick Sync, AMF and gdigrab), checked against its SHA-256.
+// The build is Gyan's "essentials" ffmpeg 9.1 (GPL; with libx264, NVENC,
+// Quick Sync, AMF, gdigrab, ddagrab and gfxcapture (Windows Graphics
+// Capture, since 8.0)), checked against its SHA-256.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, copyFileSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -13,9 +14,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "7.1.1";
+const VERSION = "9.1";
 const URL = `https://github.com/GyanD/codexffmpeg/releases/download/${VERSION}/ffmpeg-${VERSION}-essentials_build.zip`;
-const SHA256 = "04861d3339c5ebe38b56c19a15cf2c0cc97f5de4fa8910e4d47e5e6404e4a2d4";
+const SHA256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
 const TRIPLE = "x86_64-pc-windows-msvc";
 
 const binaries = join(dirname(fileURLToPath(import.meta.url)), "..", "src-tauri", "binaries");

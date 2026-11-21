@@ -23,6 +23,7 @@ export const RECORDER_STATE: Record<string, { label: string; className: string }
   starting: { label: "起動中", className: WARN },
   recording: { label: "録画中", className: GOOD },
   "no-window": { label: "ゲームのウィンドウが見つかりません", className: WARN },
+  minimized: { label: "最小化中（録画していません）", className: WARN },
   unsupported: { label: "この環境では使えません", className: muted },
   error: { label: "エラー", className: BAD },
 };

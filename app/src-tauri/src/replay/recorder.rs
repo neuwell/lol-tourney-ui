@@ -1,18 +1,22 @@
 //! Recording the game window into a rolling buffer with ffmpeg, and cutting
 //! clips out of it.
 //!
-//! ffmpeg writes one-second MPEG-TS segments, reusing [`SEGMENTS`] file
-//! names in turn, so the buffer always holds the last ~45 seconds. MPEG-TS
-//! files can be joined byte by byte; a clip is the newest segments joined
-//! and the last N seconds of that copied (not re-encoded) into an MP4.
+//! ffmpeg writes MPEG-TS to its standard output and the app keeps it in
+//! memory ([`RingBuffer`]): one-second chunks, the oldest dropped past
+//! [`BUFFER_KEEP`], so nothing is written to disk while recording. MPEG-TS
+//! can be joined byte by byte; a clip is the newest chunks joined and the
+//! last N seconds of that copied (not re-encoded) into an MP4.
 //!
 //! On Windows the video is the game window's client area at 60 fps (the
 //! game should run borderless or windowed), cropped to the middle of the
 //! play field (see [`crop`]) and kept at its size: the replay scene scales
 //! it up.
-//! With NVENC (an NVIDIA GPU) it is captured on the GPU (Desktop
-//! Duplication) and never leaves it; otherwise, or if that fails, it is
-//! copied with GDI as the OCR does. The sound is the game's only (WASAPI
+//! With NVENC (an NVIDIA GPU) it is captured on the GPU and never leaves
+//! it: the game window alone with Windows Graphics Capture (other windows
+//! on top of it don't show), or, if that fails, its area of the screen with
+//! Desktop Duplication. Without NVENC, or if both fail, it is copied with
+//! GDI as the OCR does. A minimized game window isn't recorded (the
+//! Control Panel says so). The sound is the game's only (WASAPI
 //! process loopback, see `audio.rs`). Elsewhere recording is unavailable, except for a test
 //! pattern with `REPLAY_TEST_SOURCE=1` (for development).
 //!
@@ -26,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use super::{RecordSettings, RecorderStatus, Replays, LENGTHS};
 
@@ -34,16 +38,18 @@ use super::{RecordSettings, RecorderStatus, Replays, LENGTHS};
 /// just above the spectator's scoreboard and replay timeline (from y≈785 at
 /// 1080p; 774 is the nearest 16:9 height in steps of 18 px).
 const CROP_BOTTOM: f64 = 774.0 / 1080.0;
-/// Segment file names reused in turn: more than the longest clip plus margin.
-const SEGMENTS: u32 = 45;
+/// How much the buffer keeps: the longest clip plus a margin for the cut
+/// starting at a key frame.
+const BUFFER_KEEP: Duration = Duration::from_secs(33);
+/// The buffer's chunks: a clip's start is picked to this precision.
+const CHUNK: Duration = Duration::from_secs(1);
 /// After ffmpeg stops on its own, wait this long before starting it again.
 const RESTART_DELAY: Duration = Duration::from_secs(3);
 const TICK: Duration = Duration::from_millis(500);
 /// GPU capture that stops within this long is taken as not working here.
 const GPU_GRACE: Duration = Duration::from_secs(10);
-/// MPEG-TS packets are this many bytes; a segment still being written is cut
-/// to whole packets.
-const TS_PACKET: u64 = 188;
+/// MPEG-TS packets are this many bytes; the buffer holds whole packets only.
+const TS_PACKET: usize = 188;
 
 /// Encoders tried in order: the GPU's first, then the CPU.
 const ENCODERS: [&str; 4] = ["h264_nvenc", "h264_qsv", "h264_amf", "libx264"];
@@ -83,13 +89,17 @@ fn ffmpeg() -> Command {
 /// What is recorded.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Source {
-    /// The game window's client area on screen.
+    /// The recorded part of the game window ([`crop`]): its window handle,
+    /// the part's place on screen and size, and the client area's size.
     #[cfg_attr(not(windows), allow(dead_code))]
     Window {
+        hwnd: isize,
         x: i32,
         y: i32,
         width: i32,
         height: i32,
+        client_width: i32,
+        client_height: i32,
     },
     /// A test pattern and tone, for development.
     Test,
@@ -100,6 +110,10 @@ enum Source {
 enum Capture {
     /// GDI screen copy (CPU): works everywhere.
     Gdi,
+    /// Windows Graphics Capture of the game window alone (ffmpeg's
+    /// gfxcapture), straight into NVENC.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Wgc,
     /// Desktop Duplication on the GPU (ffmpeg's ddagrab), straight into
     /// NVENC: the monitor (DXGI output) and the window's offset in it.
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -110,14 +124,16 @@ impl Capture {
     fn label(self) -> &'static str {
         match self {
             Capture::Gdi => "GDI",
-            Capture::Dda { .. } => "GPU（ddagrab）",
+            Capture::Wgc => "GPU・ウィンドウ単位（WGC）",
+            Capture::Dda { .. } => "GPU・画面単位（ddagrab）",
         }
     }
 }
 
-/// GPU capture for `source` when NVENC encodes and the window sits on one
-/// monitor of the first GPU; GDI otherwise.
-fn capture_for(source: Source, encoder: &str) -> Capture {
+/// How to capture `source`, after `failed` ways have failed here: with
+/// NVENC, Windows Graphics Capture, then Desktop Duplication (when the window
+/// sits on one monitor of the first GPU); GDI otherwise.
+fn capture_for(source: Source, encoder: &str, failed: u8) -> Capture {
     #[cfg(windows)]
     if let (
         Source::Window {
@@ -125,35 +141,58 @@ fn capture_for(source: Source, encoder: &str) -> Capture {
             y,
             width,
             height,
+            ..
         },
         "h264_nvenc",
     ) = (source, encoder)
     {
-        if let Some((output, x, y)) = crate::ocr::dxgi_output_for((x, y, width, height)) {
-            return Capture::Dda { output, x, y };
+        if failed == 0 {
+            return Capture::Wgc;
+        }
+        if failed == 1 {
+            if let Some((output, x, y)) = crate::ocr::dxgi_output_for((x, y, width, height)) {
+                return Capture::Dda { output, x, y };
+            }
         }
     }
-    let _ = (source, encoder);
+    let _ = (source, encoder, failed);
     Capture::Gdi
 }
 
-/// The source to record, `Ok(None)` while the game window isn't open, or why
-/// recording is unavailable here.
-fn source() -> Result<Option<Source>, String> {
+/// Whether the game window is there to record.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+enum Found {
+    Closed,
+    Minimized,
+    Open(Source),
+}
+
+/// The source to record, whether the game window is closed or minimized,
+/// or why recording is unavailable here.
+fn source() -> Result<Found, String> {
     if std::env::var_os("REPLAY_TEST_SOURCE").is_some() {
-        return Ok(Some(Source::Test));
+        return Ok(Found::Open(Source::Test));
     }
     #[cfg(windows)]
     {
-        Ok(crate::ocr::game_window_rect().map(|rect| {
-            let (x, y, width, height) = crop(rect);
-            Source::Window {
-                x,
-                y,
-                width,
-                height,
+        use crate::ocr::GameWindowState;
+        Ok(match crate::ocr::game_window_state() {
+            GameWindowState::Closed => Found::Closed,
+            GameWindowState::Minimized => Found::Minimized,
+            GameWindowState::Open { hwnd, rect } => {
+                let (x, y, width, height) = crop(rect);
+                Found::Open(Source::Window {
+                    hwnd,
+                    x,
+                    y,
+                    width,
+                    height,
+                    client_width: rect.2,
+                    client_height: rect.3,
+                })
             }
-        }))
+        })
     }
     #[cfg(not(windows))]
     Err("録画は Windows でのみ使えます".to_string())
@@ -288,7 +327,8 @@ fn encoder_args(encoder: &str, settings: &RecordSettings) -> Vec<String> {
     args.into_iter().map(str::to_string).collect()
 }
 
-/// The ffmpeg arguments for recording `source` into `buffer_dir`.
+/// The ffmpeg arguments for recording `source` as MPEG-TS on its standard
+/// output.
 /// `audio` is the raw sound input (`tcp://…`, its rate and channels) when the
 /// PC's sound is recorded.
 fn record_args(
@@ -297,13 +337,36 @@ fn record_args(
     encoder: &str,
     audio: Option<(&str, u32, u16)>,
     settings: &RecordSettings,
-    buffer_dir: &Path,
 ) -> Vec<String> {
     let fps_wanted = settings.fps;
     let mut a: Vec<String> = Vec::new();
     let mut push = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
     push(&["-loglevel", "warning"]);
+    // Windows Graphics Capture sends a frame only when the window changes.
+    let mut constant_rate = false;
     let (fps, filter) = match (source, capture) {
+        (
+            Source::Window {
+                hwnd,
+                width,
+                height,
+                client_width,
+                client_height,
+                ..
+            },
+            Capture::Wgc,
+        ) => {
+            // The crop is in the client area, not on the screen.
+            let left = (client_width - width) / 2;
+            let right = client_width - width - left;
+            let bottom = client_height - height;
+            let wgc = format!(
+                "gfxcapture=hwnd={hwnd}:capture_cursor=0:capture_border=0:display_border=0:max_framerate={fps_wanted}:crop_left={left}:crop_top=0:crop_right={right}:crop_bottom={bottom}"
+            );
+            push(&["-f", "lavfi", "-i", &wgc]);
+            constant_rate = true;
+            (fps_wanted, None)
+        }
         (Source::Window { width, height, .. }, Capture::Dda { output, x, y }) => {
             let dda = format!(
                 "ddagrab=output_idx={output}:framerate={fps_wanted}:draw_mouse=0:offset_x={x}:offset_y={y}:video_size={width}x{height}"
@@ -318,6 +381,7 @@ fn record_args(
                 y,
                 width,
                 height,
+                ..
             },
             Capture::Gdi,
         ) => {
@@ -379,6 +443,9 @@ fn record_args(
         push(&["-vf", filter]);
     }
     push(&["-r", &fps.to_string()]);
+    if constant_rate {
+        push(&["-fps_mode", "cfr"]);
+    }
     push(&["-c:v", encoder]);
     a.extend(encoder_args(encoder, settings));
     let mut push = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
@@ -392,21 +459,7 @@ fn record_args(
     if has_audio {
         push(&["-c:a", "aac", "-b:a", "160k"]);
     }
-    push(&[
-        "-f",
-        "segment",
-        "-segment_time",
-        "1",
-        "-segment_format",
-        "mpegts",
-    ]);
-    push(&[
-        "-segment_wrap",
-        &SEGMENTS.to_string(),
-        "-reset_timestamps",
-        "0",
-    ]);
-    a.push(buffer_dir.join("seg%02d.ts").display().to_string());
+    push(&["-f", "mpegts", "pipe:1"]);
     a
 }
 
@@ -425,20 +478,17 @@ struct Recording {
 }
 
 impl Recording {
-    /// `gpu`: whether GPU capture may be used (it is given up on after it fails).
+    /// `failed`: how many ways to capture failed here (see [`capture_for`]).
+    /// What ffmpeg writes goes into `buffer`, emptied first.
     fn start(
         source: Source,
-        gpu: bool,
+        failed: u8,
         settings: RecordSettings,
-        buffer_dir: &Path,
+        buffer: Arc<RingBuffer>,
     ) -> Result<Self, String> {
         let encoder = encoder()?;
-        let capture = if gpu {
-            capture_for(source, encoder)
-        } else {
-            Capture::Gdi
-        };
-        clear_buffer(buffer_dir);
+        let capture = capture_for(source, encoder, failed);
+        buffer.clear();
 
         #[cfg(windows)]
         let loopback = match super::audio::Loopback::prepare() {
@@ -459,13 +509,12 @@ impl Recording {
             encoder,
             audio.as_ref().map(|(u, r, c)| (u.as_str(), *r, *c)),
             &settings,
-            buffer_dir,
         );
         log::info!("replay recorder: ffmpeg {}", args.join(" "));
         let mut child = ffmpeg()
             .args(&args)
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| {
@@ -474,6 +523,23 @@ impl Recording {
                     ffmpeg_path().display()
                 )
             })?;
+
+        if let Some(mut stdout) = child.stdout.take() {
+            thread::spawn(move || {
+                let mut read = vec![0u8; 64 * 1024];
+                // A packet split between two reads waits here for its rest.
+                let mut carry: Vec<u8> = Vec::new();
+                while let Ok(n) = stdout.read(&mut read) {
+                    if n == 0 {
+                        break; // ffmpeg stopped
+                    }
+                    carry.extend_from_slice(&read[..n]);
+                    let whole = carry.len() - carry.len() % TS_PACKET;
+                    buffer.push(&carry[..whole]);
+                    carry.drain(..whole);
+                }
+            });
+        }
 
         let log = Arc::new(Mutex::new(VecDeque::new()));
         if let Some(stderr) = child.stderr.take() {
@@ -540,13 +606,67 @@ impl Recording {
     }
 }
 
-fn clear_buffer(buffer_dir: &Path) {
-    if let Ok(entries) = std::fs::read_dir(buffer_dir) {
-        for e in entries.flatten() {
-            if e.path().extension().is_some_and(|x| x == "ts") {
-                let _ = std::fs::remove_file(e.path());
-            }
+/// The recording's last [`BUFFER_KEEP`] in memory: MPEG-TS in chunks of
+/// about [`CHUNK`], whole packets only.
+#[derive(Default)]
+pub struct RingBuffer {
+    chunks: Mutex<VecDeque<(Instant, Vec<u8>)>>,
+}
+
+impl RingBuffer {
+    fn clear(&self) {
+        self.chunks.lock().unwrap().clear();
+    }
+
+    fn push(&self, packets: &[u8]) {
+        if packets.is_empty() {
+            return;
         }
+        let now = Instant::now();
+        let mut chunks = self.chunks.lock().unwrap();
+        match chunks.back_mut() {
+            Some((started, bytes)) if now.duration_since(*started) < CHUNK => {
+                bytes.extend_from_slice(packets)
+            }
+            _ => chunks.push_back((now, packets.to_vec())),
+        }
+        while chunks
+            .front()
+            .is_some_and(|(started, _)| now.duration_since(*started) > BUFFER_KEEP)
+        {
+            chunks.pop_front();
+        }
+    }
+
+    /// The chunks begun in the last `within`, joined.
+    fn recent(&self, within: Duration) -> Vec<u8> {
+        let now = Instant::now();
+        let chunks = self.chunks.lock().unwrap();
+        chunks
+            .iter()
+            .filter(|(started, _)| now.duration_since(*started) <= within)
+            .flat_map(|(_, bytes)| bytes.iter().copied())
+            .collect()
+    }
+
+    /// Seconds recorded so far (up to the longest clip).
+    pub fn seconds(&self) -> u32 {
+        let chunks = self.chunks.lock().unwrap();
+        let held = chunks
+            .front()
+            .map_or(0, |(started, _)| started.elapsed().as_secs() as u32);
+        held.min(LENGTHS[LENGTHS.len() - 1])
+    }
+
+    /// Bytes held, for the tests.
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.chunks
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, b)| b.len())
+            .sum()
     }
 }
 
@@ -557,7 +677,8 @@ pub fn run(replays: Arc<Replays>) {
         let mut recording: Option<Recording> = None;
         let mut retry_at = Instant::now();
         let mut last_error: Option<String> = None;
-        let mut gpu = true;
+        // Ways to capture that failed here (see `capture_for`).
+        let mut failed: u8 = 0;
         loop {
             thread::sleep(TICK);
             let snapshot = replays.snapshot();
@@ -571,9 +692,7 @@ pub fn run(replays: Arc<Replays>) {
                     encoder: rec.map(|r| r.encoder.to_string()),
                     capture: rec.map(|r| r.capture.label().to_string()),
                     audio: rec.is_some_and(Recording::has_audio),
-                    buffered: rec.map_or(0, |r| {
-                        (r.started.elapsed().as_secs() as u32).min(LENGTHS[LENGTHS.len() - 1])
-                    }),
+                    buffered: rec.map_or(0, |_| replays.buffer().seconds()),
                 };
             if !enabled {
                 if let Some(r) = recording.take() {
@@ -589,9 +708,12 @@ pub fn run(replays: Arc<Replays>) {
                     log::warn!("{e}");
                     // GPU capture that fails right away (another GPU, an old
                     // driver): use GDI from now on.
-                    if matches!(r.capture, Capture::Dda { .. }) && r.started.elapsed() < GPU_GRACE {
-                        log::warn!("replay recorder: GPU capture failed, using GDI");
-                        gpu = false;
+                    if r.capture != Capture::Gdi && r.started.elapsed() < GPU_GRACE {
+                        log::warn!(
+                            "replay recorder: {} failed, trying the next way",
+                            r.capture.label()
+                        );
+                        failed += 1;
                     }
                     recording = None;
                     last_error = Some(e.clone());
@@ -601,8 +723,8 @@ pub fn run(replays: Arc<Replays>) {
                 }
                 // The window moved or was resized (or closed), or the
                 // settings changed: start over.
-                let current = source().ok().flatten();
-                if current != Some(r.source) || r.settings != settings {
+                let current = source().ok();
+                if current != Some(Found::Open(r.source)) || r.settings != settings {
                     if let Some(r) = recording.take() {
                         r.stop();
                     }
@@ -617,10 +739,14 @@ pub fn run(replays: Arc<Replays>) {
             }
             match source() {
                 Err(e) => replays.set_recorder_status(status("unsupported", Some(e), None)),
-                Ok(None) => replays.set_recorder_status(status("no-window", None, None)),
-                Ok(Some(src)) => {
+                Ok(Found::Closed) => replays.set_recorder_status(status("no-window", None, None)),
+                Ok(Found::Minimized) => {
+                    replays.set_recorder_status(status("minimized", None, None))
+                }
+                Ok(Found::Open(src)) => {
                     replays.set_recorder_status(status("starting", last_error.clone(), None));
-                    match Recording::start(src, gpu, settings.clone(), replays.buffer_dir()) {
+                    match Recording::start(src, failed, settings.clone(), replays.buffer().clone())
+                    {
                         Ok(r) => recording = Some(r),
                         Err(e) => {
                             last_error = Some(e.clone());
@@ -643,49 +769,22 @@ pub fn wait_stopped(replays: &Replays) {
     }
 }
 
-/// The buffer's segments written in the last `within`, oldest first.
-fn recent_segments(buffer_dir: &Path, within: Duration) -> Vec<PathBuf> {
-    let now = SystemTime::now();
-    let Ok(entries) = std::fs::read_dir(buffer_dir) else {
-        return Vec::new();
-    };
-    let mut segments: Vec<(SystemTime, PathBuf)> = entries
-        .flatten()
-        .filter(|e| {
-            let name = e.file_name();
-            let name = name.to_string_lossy();
-            name.starts_with("seg") && name.ends_with(".ts")
-        })
-        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
-        .filter(|(t, _)| now.duration_since(*t).map_or(true, |age| age <= within))
-        .collect();
-    segments.sort();
-    segments.into_iter().map(|(_, p)| p).collect()
-}
-
 /// Cuts the last `seconds` of the buffer into an MP4 at `out`.
-pub fn save_clip(buffer_dir: &Path, out: &Path, seconds: u32) -> Result<(), String> {
-    // A few segments more than needed: the cut starts at a key frame.
-    let segments = recent_segments(buffer_dir, Duration::from_secs(seconds as u64 + 4));
-    if segments.is_empty() {
+pub fn save_clip(
+    buffer: &RingBuffer,
+    tmp_dir: &Path,
+    out: &Path,
+    seconds: u32,
+) -> Result<(), String> {
+    // A few seconds more than needed: the cut starts at a key frame.
+    let recent = buffer.recent(Duration::from_secs(seconds as u64 + 3));
+    if recent.is_empty() {
         return Err("録画されていません（録画を ON にしてください）".to_string());
     }
-    let joined = buffer_dir.join("clip.tmp.ts");
-    {
-        let mut w = std::io::BufWriter::new(
-            std::fs::File::create(&joined).map_err(|e| format!("{}: {e}", joined.display()))?,
-        );
-        for seg in &segments {
-            let Ok(f) = std::fs::File::open(seg) else {
-                continue;
-            };
-            // The newest is still being written: whole packets only.
-            let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-            let whole = len - len % TS_PACKET;
-            std::io::copy(&mut f.take(whole), &mut w).map_err(|e| e.to_string())?;
-        }
-        w.flush().map_err(|e| e.to_string())?;
-    }
+    // ffmpeg cuts from the end of a file it can seek in: the snapshot goes
+    // to a temporary file while saving only.
+    let joined = tmp_dir.join("clip.tmp.ts");
+    std::fs::write(&joined, &recent).map_err(|e| format!("{}: {e}", joined.display()))?;
     let tmp_out = out.with_extension("tmp.mp4");
     let output = ffmpeg()
         .args([
@@ -758,10 +857,13 @@ mod tests {
     #[test]
     fn window_args_capture_the_area_at_its_size() {
         let src = Source::Window {
+            hwnd: 0x1234,
             x: 10,
             y: 20,
             width: 2560,
             height: 1440,
+            client_width: 2560,
+            client_height: 1440,
         };
         let args = record_args(
             src,
@@ -769,7 +871,6 @@ mod tests {
             "libx264",
             Some(("tcp://127.0.0.1:5000?listen=1", 48000, 2)),
             &RecordSettings::default(),
-            Path::new("buf"),
         );
         let joined = args.join(" ");
         assert!(joined.contains("-f gdigrab -framerate 60 -draw_mouse 0 -offset_x 10 -offset_y 20 -video_size 2560x1440 -i desktop"));
@@ -778,17 +879,19 @@ mod tests {
         assert!(!joined.contains("scale="));
         assert!(joined.contains("-c:v libx264 -preset veryfast"));
         assert!(joined.contains("-g 30"));
-        assert!(joined.contains("-segment_wrap 45"));
-        assert!(args.last().unwrap().ends_with("seg%02d.ts"));
+        assert!(joined.ends_with("-f mpegts pipe:1"));
     }
 
     #[test]
     fn window_args_without_sound_map_video_only() {
         let src = Source::Window {
+            hwnd: 0x1234,
             x: 0,
             y: 0,
             width: 1920,
             height: 1080,
+            client_width: 1920,
+            client_height: 1080,
         };
         let joined = record_args(
             src,
@@ -796,7 +899,6 @@ mod tests {
             "h264_nvenc",
             None,
             &RecordSettings::default(),
-            Path::new("buf"),
         )
         .join(" ");
         assert!(!joined.contains("1:a"));
@@ -807,10 +909,13 @@ mod tests {
     #[test]
     fn gpu_capture_goes_straight_to_nvenc() {
         let src = Source::Window {
+            hwnd: 0x1234,
             x: 1920,
             y: 0,
             width: 1920,
             height: 1080,
+            client_width: 1920,
+            client_height: 1080,
         };
         let dda = Capture::Dda {
             output: 1,
@@ -822,7 +927,7 @@ mod tests {
             quality: "light".to_string(),
             speed: "fast".to_string(),
         };
-        let joined = record_args(src, dda, "h264_nvenc", None, &light, Path::new("buf")).join(" ");
+        let joined = record_args(src, dda, "h264_nvenc", None, &light).join(" ");
         assert!(joined.contains(
             "-f lavfi -i ddagrab=output_idx=1:framerate=30:draw_mouse=0:offset_x=0:offset_y=0:video_size=1920x1080"
         ));
@@ -831,6 +936,48 @@ mod tests {
         assert!(joined.contains("-maxrate 6M"));
         assert!(joined.contains("-r 30"));
         assert!(joined.contains("-g 15"));
+    }
+
+    #[test]
+    fn wgc_captures_the_window_cropped_in_its_client_area() {
+        let src = Source::Window {
+            hwnd: 4660,
+            x: 272,
+            y: 0,
+            width: 1376,
+            height: 774,
+            client_width: 1920,
+            client_height: 1080,
+        };
+        let joined = record_args(
+            src,
+            Capture::Wgc,
+            "h264_nvenc",
+            None,
+            &RecordSettings::default(),
+        )
+        .join(" ");
+        assert!(joined.contains(
+            "gfxcapture=hwnd=4660:capture_cursor=0:capture_border=0:display_border=0:max_framerate=60:crop_left=272:crop_top=0:crop_right=272:crop_bottom=306"
+        ), "{joined}");
+        assert!(joined.contains("-fps_mode cfr"));
+        assert!(!joined.contains("-vf"));
+    }
+
+    #[test]
+    fn ring_buffer_keeps_whole_chunks_and_forgets_on_clear() {
+        let buffer = RingBuffer::default();
+        buffer.push(&[1u8; TS_PACKET * 2]);
+        buffer.push(&[2u8; TS_PACKET]);
+        assert_eq!(buffer.len(), TS_PACKET * 3);
+        assert_eq!(buffer.recent(Duration::from_secs(5)).len(), TS_PACKET * 3);
+        // Chunks begun too long ago are dropped at the next push.
+        buffer.chunks.lock().unwrap().front_mut().unwrap().0 -= BUFFER_KEEP + CHUNK;
+        buffer.push(&[3u8; TS_PACKET]);
+        assert_eq!(buffer.recent(Duration::from_secs(5)), vec![3u8; TS_PACKET]);
+        buffer.clear();
+        assert_eq!(buffer.len(), 0);
+        assert_eq!(buffer.seconds(), 0);
     }
 
     /// Records the test pattern for a few seconds and saves a clip: needs
@@ -842,10 +989,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("REPLAY_ENCODER", "libx264");
-        let rec = Recording::start(Source::Test, true, RecordSettings::default(), &dir).unwrap();
+        let buffer = Arc::new(RingBuffer::default());
+        let rec =
+            Recording::start(Source::Test, 0, RecordSettings::default(), buffer.clone()).unwrap();
         thread::sleep(Duration::from_secs(18));
         let out = dir.join("clip.mp4");
-        let saved = save_clip(&dir, &out, 15);
+        let saved = save_clip(&buffer, &dir, &out, 15);
         rec.stop();
         saved.unwrap();
         let probe = Command::new("ffprobe")
