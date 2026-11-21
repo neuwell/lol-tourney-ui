@@ -518,6 +518,11 @@ impl Tracker {
         self.update_timeline(|t| {
             new_game = t.enter_game(&game);
             let rewound = t.rewind_to(stats.game_time);
+            if new_game {
+                log::info!("own timeline: a different game started");
+            } else if rewound {
+                log::info!("own timeline: rewound to {:.1}s", stats.game_time);
+            }
             new_game || rewound
         });
         if new_game {
