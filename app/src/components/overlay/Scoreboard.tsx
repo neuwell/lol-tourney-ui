@@ -17,8 +17,9 @@ const Stat: React.FC<{ icon: React.ReactNode; value: React.ReactNode; large?: bo
   </div>
 );
 
-// The three dragons before the soul, growing outwards towards the soul slot (px).
-const DRAGON_SLOTS = [16, 19, 22];
+// The three dragons before the soul, all one size (px); only the soul slot,
+// the fourth, is larger.
+const DRAGON_SLOTS = [22, 22, 22];
 const SOUL_SLOT = 28;
 // An empty slot: a plain disc a shade lighter than the bar.
 const SLOT_BG = "bg-white/10";
