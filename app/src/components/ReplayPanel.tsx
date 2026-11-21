@@ -115,9 +115,14 @@ const ReplayPanel: React.FC<{ replayUrl: string | null }> = ({ replayUrl }) => {
         <section className={card}>
           <h2 className={sectionTitle}>録画</h2>
           {/* Turned on and off with the switch above the tabs. */}
-          <Line className={recorderLine.className} title={recorderLine.text}>
-            {recorderLine.text}
-          </Line>
+          {recorder?.error ? (
+            // Shown whole (not cut off): it names what failed.
+            <p className={`${recorderLine.className} text-xs break-all select-text`}>{recorderLine.text}</p>
+          ) : (
+            <Line className={recorderLine.className} title={recorderLine.text}>
+              {recorderLine.text}
+            </Line>
+          )}
           <Line className={`text-xs ${faint}`} title={detail}>
             {detail}
           </Line>

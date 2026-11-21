@@ -549,7 +549,7 @@ impl Recording {
                     log::warn!("ffmpeg: {line}");
                     let mut l = log.lock().unwrap();
                     l.push_back(line);
-                    if l.len() > 5 {
+                    if l.len() > 4 {
                         l.pop_front();
                     }
                 }
@@ -581,10 +581,15 @@ impl Recording {
     fn exited(&mut self) -> Option<String> {
         let status = self.child.try_wait().ok()??;
         let log = self.log.lock().unwrap();
-        Some(match log.back() {
-            Some(line) => format!("ffmpeg が止まりました（{status}）: {line}"),
-            None => format!("ffmpeg が止まりました（{status}）"),
-        })
+        // The generic last line ("Error opening input files: …") says little:
+        // the lines before it name what failed.
+        let lines: Vec<&str> = log.iter().map(String::as_str).collect();
+        Some(format!(
+            "ffmpeg が止まりました（{}、{status}）{}{}",
+            self.capture.label(),
+            if lines.is_empty() { "" } else { ": " },
+            lines.join(" / ")
+        ))
     }
 
     /// Asks ffmpeg to finish ("q"), then kills it if it doesn't.
