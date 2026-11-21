@@ -241,9 +241,16 @@ fn encoder() -> Result<&'static str, String> {
                 ])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success())
+                .stderr(Stdio::piped())
+                .output()
+                .is_ok_and(|out| {
+                    if !out.status.success() {
+                        // Why a GPU's encoder can't be used (often its driver's age).
+                        let err = String::from_utf8_lossy(&out.stderr);
+                        log::warn!("replay recorder: {enc} unusable: {}", err.trim());
+                    }
+                    out.status.success()
+                })
         })
     });
     match found {
@@ -385,14 +392,7 @@ fn record_args(
             },
             Capture::Gdi,
         ) => {
-            push(&[
-                "-thread_queue_size",
-                "512",
-                "-f",
-                "gdigrab",
-                "-framerate",
-                &fps_wanted.to_string(),
-            ]);
+            push(&["-f", "gdigrab", "-framerate", &fps_wanted.to_string()]);
             push(&[
                 "-draw_mouse",
                 "0",
@@ -422,14 +422,7 @@ fn record_args(
             true
         }
         (_, Some((url, rate, channels))) => {
-            push(&[
-                "-thread_queue_size",
-                "1024",
-                "-f",
-                "f32le",
-                "-ar",
-                &rate.to_string(),
-            ]);
+            push(&["-f", "f32le", "-ar", &rate.to_string()]);
             push(&["-ac", &channels.to_string(), "-i", url]);
             true
         }
