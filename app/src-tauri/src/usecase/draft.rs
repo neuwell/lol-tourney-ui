@@ -524,7 +524,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn players_without_a_role_get_the_roles_left() {
         let mut s = mock_session();
         // Lobby order: support, (AI), jungle, (AI), middle.
