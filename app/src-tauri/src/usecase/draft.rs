@@ -557,26 +557,24 @@ mod tests {
             m.assigned_position.clear();
         }
         // Two players on one role: the second gets a role left.
-        s.my_team[1].assigned_position = "top".to_string();
-        s.my_team[0].assigned_position.clear();
+        s.my_team[0].assigned_position = "jungle".to_string();
+        s.my_team[1].assigned_position = "jungle".to_string();
         let d = compute(&s, &HashMap::new());
-        for team in [&d.blue, &d.red] {
-            let got: Vec<_> = team
-                .picks
+        let roles = |team: &DraftTeam| -> Vec<(i64, String)> {
+            team.picks
                 .iter()
-                .map(|p| (p.cell_id % 5, p.position.as_str()))
-                .collect();
-            assert_eq!(
-                got,
-                vec![
-                    (0, "top"),
-                    (1, "jungle"),
-                    (2, "middle"),
-                    (3, "bottom"),
-                    (4, "utility")
-                ]
-            );
-        }
+                .map(|p| (p.cell_id % 5, p.position.clone()))
+                .collect()
+        };
+        let lobby = |order: [i64; 5]| -> Vec<(i64, String)> {
+            order
+                .into_iter()
+                .zip(ROLES)
+                .map(|(c, r)| (c, r.to_string()))
+                .collect()
+        };
+        assert_eq!(roles(&d.red), lobby([0, 1, 2, 3, 4]));
+        assert_eq!(roles(&d.blue), lobby([1, 0, 2, 3, 4]));
     }
 
     #[test]
