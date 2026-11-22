@@ -146,21 +146,31 @@ fn side_of(member: &Member) -> TeamSide {
 /// Role order, top first.
 const ROLES: [&str; 5] = ["top", "jungle", "middle", "bottom", "utility"];
 
-/// Puts a team's players in role order. When the client assigned no roles
-/// (custom games) or not one each, keeps the lobby order and names the roles
-/// after it.
+/// Puts a team's players in role order. A player whose role the client
+/// didn't send (an AI player, or a custom game that assigns none) or whose
+/// role another player already has gets the first role left, in lobby order;
+/// the others keep theirs.
 fn order_by_role(picks: &mut [DraftPick]) {
-    let rank = |p: &DraftPick| ROLES.iter().position(|r| *r == p.position);
-    let mut ranks: Vec<usize> = picks.iter().filter_map(rank).collect();
-    ranks.sort_unstable();
-    ranks.dedup();
-    if ranks.len() == picks.len() {
-        picks.sort_by_key(|p| rank(p));
-    } else {
-        for (p, role) in picks.iter_mut().zip(ROLES) {
-            p.position = role.to_string();
+    let mut taken = [false; ROLES.len()];
+    let mut unknown = Vec::new();
+    for (i, p) in picks.iter().enumerate() {
+        match ROLES.iter().position(|r| *r == p.position) {
+            Some(r) if !taken[r] => taken[r] = true,
+            _ => unknown.push(i),
         }
     }
+    let mut left = (0..ROLES.len()).filter(|r| !taken[*r]);
+    for i in unknown {
+        picks[i].position = left.next().map_or("", |r| ROLES[r]).to_string();
+    }
+    let rank = |p: &DraftPick| {
+        ROLES
+            .iter()
+            .position(|r| *r == p.position)
+            .unwrap_or(ROLES.len())
+    };
+    // Stable: players with no role left (more than five) stay in lobby order, last.
+    picks.sort_by_key(rank);
 }
 
 fn nonzero(id: i32) -> Option<i32> {
@@ -514,13 +524,41 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn players_without_a_role_get_the_roles_left() {
+        let mut s = mock_session();
+        // Lobby order: support, (AI), jungle, (AI), middle.
+        let roles = ["utility", "", "jungle", "", "middle"];
+        for (m, role) in s.my_team.iter_mut().zip(roles) {
+            m.assigned_position = role.to_string();
+        }
+        let d = compute(&s, &HashMap::new());
+        let got: Vec<_> = d
+            .blue
+            .picks
+            .iter()
+            .map(|p| (p.cell_id, p.position.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (1, "top"),
+                (2, "jungle"),
+                (4, "middle"),
+                (3, "bottom"),
+                (0, "utility")
+            ]
+        );
+    }
+
     fn custom_games_take_roles_from_lobby_order() {
         let mut s = mock_session();
         for m in s.their_team.iter_mut() {
             m.assigned_position.clear();
         }
-        // Two players on one role: not usable either.
+        // Two players on one role: the second gets a role left.
         s.my_team[1].assigned_position = "top".to_string();
+        s.my_team[0].assigned_position.clear();
         let d = compute(&s, &HashMap::new());
         for team in [&d.blue, &d.red] {
             let got: Vec<_> = team
