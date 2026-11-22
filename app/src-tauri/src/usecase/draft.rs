@@ -550,6 +550,7 @@ mod tests {
         );
     }
 
+    #[test]
     fn custom_games_take_roles_from_lobby_order() {
         let mut s = mock_session();
         for m in s.their_team.iter_mut() {
