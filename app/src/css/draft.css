@@ -158,17 +158,13 @@
   .draft-ban-slash {
     position: absolute;
     inset: 0;
-    /* A grey line with thin dark edges, to stand out on light art too. */
+    /* A flat grey line, no edges. */
     background: linear-gradient(
       to top right,
-      transparent calc(50% - 3px),
-      rgb(0 0 0 / 0.45) calc(50% - 3px),
-      rgb(0 0 0 / 0.45) calc(50% - 2px),
+      transparent calc(50% - 2px),
       #a8a8a8 calc(50% - 2px),
       #a8a8a8 calc(50% + 2px),
-      rgb(0 0 0 / 0.45) calc(50% + 2px),
-      rgb(0 0 0 / 0.45) calc(50% + 3px),
-      transparent calc(50% + 3px)
+      transparent calc(50% + 2px)
     );
     animation: draft-fade-in 400ms 200ms ease-out both;
   }
