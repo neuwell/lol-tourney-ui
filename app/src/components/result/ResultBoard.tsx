@@ -8,16 +8,17 @@ import type { TeamSide } from "../../bindings/TeamSide";
 import { championImage, itemImage, loadingArt, useDataDragonVersion, useItemCosts } from "../../hooks/useDataDragonVersion";
 import { type Champion, positionIcon, useChampions } from "../../hooks/useChampions";
 import { formatTime } from "../../lib/time";
+import Marquee from "../overlay/Marquee";
 import { BaronIcon, ElementIcon, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "../overlay/icons";
 
 /*
  * The result scene (1920x1080), for after the game. Each time it loads it
- * first shows the winner for a few seconds (the team's name and side over
- * its champions), then the result:
+ * first plays the result movie for a few seconds (the winning team's name
+ * and side over its champions and players), then shows the result:
  * - header: both teams' kills, WIN / LOSS and the game time;
- * - the players side by side by role: champion, name, K/D/A, items, CS (and
- *   the difference to the lane opponent at 15:00), vision score, and damage
- *   dealt to champions as a bar;
+ * - the players side by side by role: items (at the outer edge), champion,
+ *   name, K/D/A, damage dealt to champions (large, with a bar), gold, and
+ *   the CS difference to the lane opponent at 15:00;
  * - the teams' objectives and bans;
  * - the gold difference over time, with the barons, elders, souls and
  *   inhibitors on it, and the biggest swings labelled with what happened then.
@@ -25,8 +26,8 @@ import { BaronIcon, ElementIcon, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, 
  * gave them; the rest from what the app recorded during the game.
  */
 
-/** How long the winner is shown before the result (ms). */
-const INTRO_MS = 5000;
+/** How long the result movie (the winner) plays before the result (ms). */
+const MOVIE_MS = 5000;
 const SIDES: TeamSide[] = ["blue", "red"];
 /** Lane order: rows without a position from the game (custom games) take theirs from here. */
 const ROLES = ["top", "jungle", "middle", "bottom", "utility"];
@@ -113,23 +114,31 @@ const useGoldDiff = (result: GameResult, costs: Record<number, number>) =>
     return result.frames.map((f) => ({ minute: f.minute, diff: team(f.blue) - team(f.red) }));
   }, [result, costs]);
 
-// ---- The winner, first ----------------------------------------------------
+// ---- The result movie: the winner, first ------------------------------------
 
-const Intro: React.FC<{ result: GameResult; teams: { blue: string; red: string }; leaving: boolean }> = ({ result, teams, leaving }) => {
+/** The winning team for MOVIE_MS each time the page loads: its name and side over its champions and players. */
+const ResultMovie: React.FC<{ result: GameResult; teams: { blue: string; red: string }; leaving: boolean }> = ({ result, teams, leaving }) => {
   const winner = result.winner;
   const players = winner ? result[winner].players : [];
   return (
-    <div className={`absolute inset-0 result-intro ${leaving ? "result-intro-leave" : ""}`}>
-      {/* The winners' champions, fanned out behind the title. */}
-      <div className="absolute inset-0 flex justify-center items-end gap-3 opacity-60">
+    <div className={`absolute inset-0 result-movie ${leaving ? "result-movie-leave" : ""}`}>
+      {/* The winners' champions, rising one by one, each with its player's name. */}
+      <div className="absolute inset-0 flex justify-center items-end gap-3">
         {players.map((p, i) => (
-          <div key={p.champion_key} className="result-intro-card" style={{ animationDelay: `${150 + i * 110}ms` }}>
-            <img src={loadingArt(p.champion_key, 0)} className="w-full h-full object-cover object-[50%_15%]" alt="" />
+          <div key={p.champion_key} className="result-movie-card" style={{ animationDelay: `${150 + i * 110}ms` }}>
+            <img src={loadingArt(p.champion_key, 0)} className="absolute inset-0 w-full h-full object-cover object-[50%_15%] opacity-60" alt="" />
+            <div className="absolute inset-x-0 bottom-0 h-[220px] result-movie-card-shade" />
+            <div className="absolute inset-x-0 bottom-[44px] px-4 flex flex-col items-center">
+              <div className="arcane-title text-[16px] tracking-[0.25em] arcane-gold">{ROLE_LABEL[(p.position || ROLES[i] || "").toLowerCase()] ?? ""}</div>
+              {/* A name too long for the card slides back and forth. */}
+              <Marquee text={p.name} align="center" className="w-full text-white font-bold text-[30px] leading-tight mt-1" />
+              <div className="arcane-title text-[15px] tracking-[0.15em] text-white/60 mt-1 truncate max-w-full">{p.champion}</div>
+            </div>
           </div>
         ))}
       </div>
-      <div className="absolute inset-0 result-intro-shade" />
-      <div className="absolute inset-x-0 top-[150px] flex flex-col items-center gap-5 result-intro-title">
+      <div className="absolute inset-0 result-movie-shade" />
+      <div className="absolute inset-x-0 top-[110px] flex flex-col items-center gap-5 result-movie-title">
         <div className="arcane-title arcane-gold text-[40px] tracking-[0.6em] pl-[0.6em]">VICTORY</div>
         <div
           className={`arcane-title font-black text-[150px] leading-none uppercase ${winner ? SIDE_TEXT[winner] : "text-white"}`}
@@ -196,43 +205,50 @@ const Items: React.FC<{ items: number[]; version: string; side: TeamSide }> = ({
   );
 };
 
+/**
+ * One player, from the screen's outer edge inwards: items, champion, name
+ * and K/D/A, damage dealt to champions (the most stands out), gold, and the
+ * CS difference to the lane opponent at 15:00.
+ */
 const PlayerCell: React.FC<{ row: Row; opp?: Row; side: TeamSide; version: string; maxDamage: number }> = ({ row, opp, side, version, maxDamage }) => {
   const red = side === "red";
-  const support = row.position.toLowerCase() === "utility";
   const cs15 = row.cs15 !== null && opp?.cs15 != null ? row.cs15 - opp.cs15 : null;
-  const stat = (label: string, value: React.ReactNode, strong = false, title?: string, width = 58) => (
-    <div className={`flex flex-col ${red ? "items-start" : "items-end"} shrink-0`} style={{ width }} title={title}>
-      <div className={`arcane-num font-bold text-[22px] leading-none ${strong ? "arcane-gold" : "text-white"}`}>{value}</div>
-      <div className="arcane-title text-[11px] tracking-[0.15em] text-white/45 mt-1">{label}</div>
-    </div>
-  );
+  const top = row.damage !== null && row.damage === maxDamage && maxDamage > 0;
+  const align = red ? "items-start" : "items-end";
   return (
     <div className={`flex-1 min-w-0 flex items-center gap-3 h-full ${red ? "flex-row-reverse" : ""}`}>
+      <Items items={row.items} version={version} side={side} />
       <img src={championImage(version, row.champion_key)} className="w-[68px] h-[68px] shrink-0 rounded-[6px] border border-white/15" alt="" />
-      <div className={`flex flex-col w-[190px] shrink-0 min-w-0 ${red ? "items-end" : ""}`}>
+      <div className={`flex flex-col w-[160px] shrink-0 min-w-0 ${red ? "items-end" : ""}`}>
         <div className="text-white font-bold text-[20px] leading-tight truncate max-w-full">{row.name}</div>
         <div className={`arcane-num text-[22px] font-bold text-white/85 ${red ? "text-right" : ""}`}>
           {row.kills} / <span className="text-[#ff7d8e]">{row.deaths}</span> / {row.assists}
         </div>
-        {/* Damage to champions, against the most in the game. */}
-        <div className={`w-full flex items-center gap-2 mt-1 ${red ? "flex-row-reverse" : ""}`}>
-          <div className={`flex-1 h-[8px] bg-white/10 rounded-full overflow-hidden flex ${red ? "justify-end" : ""}`}>
-            {row.damage !== null && (
-              <div className="h-full rounded-full" style={{ width: `${(row.damage / Math.max(1, maxDamage)) * 100}%`, background: SIDE_HEX[side] }} />
-            )}
-          </div>
-          <div className="arcane-num text-[15px] text-white/70 w-[56px]" style={{ textAlign: red ? "left" : "right" }}>
-            {row.damage !== null ? k(row.damage) : "—"}
-          </div>
-        </div>
       </div>
-      <Items items={row.items} version={version} side={side} />
-      <div className="flex-1" />
-      <div className={`flex gap-2 shrink-0 ${red ? "flex-row-reverse" : ""}`}>
-        {stat("CS", row.creep_score)}
-        {stat("CS@15", cs15 === null ? "—" : `${cs15 > 0 ? "+" : ""}${cs15}`, cs15 !== null && cs15 > 0, "15:00 の CS の差（対面と）")}
-        {stat("VISION", Math.round(row.vision), support)}
-        {stat("GOLD", row.gold !== null ? k(row.gold) : "—", false, undefined, 80)}
+      {/* Damage to champions: the number large, the bar against the most in the game. */}
+      <div className={`flex-1 min-w-[130px] flex flex-col ${align}`}>
+        <div className={`arcane-num font-bold text-[30px] leading-none ${top ? "arcane-gold" : "text-white"}`}>
+          {row.damage !== null ? k(row.damage) : "—"}
+        </div>
+        <div className={`w-full h-[12px] mt-1.5 bg-white/10 rounded-full overflow-hidden flex ${red ? "" : "justify-end"}`}>
+          {row.damage !== null && (
+            <div
+              className="h-full rounded-full result-damage-bar"
+              style={{ width: `${(row.damage / Math.max(1, maxDamage)) * 100}%`, background: top ? "#d9bd82" : SIDE_HEX[side] }}
+            />
+          )}
+        </div>
+        <div className="arcane-title text-[11px] tracking-[0.15em] text-white/45 mt-1">DAMAGE</div>
+      </div>
+      <div className={`flex flex-col ${align} w-[76px] shrink-0`}>
+        <div className="arcane-num font-bold text-[22px] leading-none text-white">{row.gold !== null ? k(row.gold) : "—"}</div>
+        <div className="arcane-title text-[11px] tracking-[0.15em] text-white/45 mt-1">GOLD</div>
+      </div>
+      <div className={`flex flex-col ${align} w-[64px] shrink-0`} title="15:00 の CS の差（対面と）">
+        <div className={`arcane-num font-bold text-[22px] leading-none ${cs15 !== null && cs15 > 0 ? "arcane-gold" : "text-white"}`}>
+          {cs15 === null ? "—" : `${cs15 > 0 ? "+" : ""}${cs15}`}
+        </div>
+        <div className="arcane-title text-[11px] tracking-[0.15em] text-white/45 mt-1">CS@15</div>
       </div>
     </div>
   );
@@ -250,7 +266,7 @@ const Players: React.FC<{ rows: Record<TeamSide, Row[]>; version: string }> = ({
         return (
           <div key={i} className="h-[90px] flex items-center gap-3 result-row px-3">
             {b ? <PlayerCell row={b} opp={r} side="blue" version={version} maxDamage={maxDamage} /> : <div className="flex-1" />}
-            <div className="w-[60px] shrink-0 flex flex-col items-center">
+            <div className="shrink-0 flex flex-col items-center" style={{ width: 110 }}>
               {role && <img src={positionIcon(role)} className="w-[32px] h-[32px] opacity-80" alt="" />}
               <div className="arcane-title text-[11px] tracking-[0.15em] text-white/50 mt-1">{ROLE_LABEL[role] ?? ""}</div>
             </div>
@@ -429,16 +445,16 @@ const Result: React.FC<{ result: GameResult; teams: { blue: string; red: string 
   );
 };
 
-/** The winner for INTRO_MS after the page loads, then the result. */
+/** The winner for MOVIE_MS after the page loads, then the result. */
 const ResultBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const result = state?.result ?? null;
   const teams = state?.teams ?? { blue: "Blue", red: "Red" };
-  const [phase, setPhase] = useState<"intro" | "leaving" | "result">("intro");
+  const [phase, setPhase] = useState<"movie" | "leaving" | "result">("movie");
   const hasResult = result !== null;
   useEffect(() => {
     if (!hasResult) return;
-    const leave = setTimeout(() => setPhase("leaving"), INTRO_MS - 600);
-    const done = setTimeout(() => setPhase("result"), INTRO_MS);
+    const leave = setTimeout(() => setPhase("leaving"), MOVIE_MS - 600);
+    const done = setTimeout(() => setPhase("result"), MOVIE_MS);
     return () => {
       clearTimeout(leave);
       clearTimeout(done);
@@ -451,7 +467,7 @@ const ResultBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
       ) : phase === "result" ? (
         <Result result={result} teams={teams} />
       ) : (
-        <Intro result={result} teams={teams} leaving={phase === "leaving"} />
+        <ResultMovie result={result} teams={teams} leaving={phase === "leaving"} />
       )}
     </div>
   );

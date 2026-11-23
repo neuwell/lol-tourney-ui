@@ -202,6 +202,16 @@ impl GameResult {
         changed
     }
 
+    /// The draft's bans, if it has more of them than recorded so far.
+    pub fn take_bans(&mut self, (blue, red): (Vec<i32>, Vec<i32>)) {
+        if blue.len() > self.blue.bans.len() {
+            self.blue.bans = blue;
+        }
+        if red.len() > self.red.bans.len() {
+            self.red.bans = red;
+        }
+    }
+
     /// The end-of-game stats arrived.
     pub fn set_eog(&mut self, eog: Eog) {
         self.winner = self.winner_manual.or(eog.winner);
@@ -464,6 +474,8 @@ mod tests {
         );
         assert!(r.record(70.0, &roster, &sb, &d, &b, &[]));
         assert_eq!(r.frames.len(), 2);
+        r.take_bans((vec![1, 3, 5], vec![]));
+        assert_eq!((r.blue.bans.len(), r.red.bans.len()), (3, 1));
     }
 
     #[test]

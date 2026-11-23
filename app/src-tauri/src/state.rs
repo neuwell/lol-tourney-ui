@@ -516,16 +516,21 @@ impl Tracker {
                 Ok((game, key)) => {
                     // The result scene's record of this game: a new one
                     // when a different game starts (its bans from the draft).
+                    let bans = |t: &draft::DraftTeam| -> Vec<i32> {
+                        t.bans.iter().filter_map(|b| b.champion_id).collect()
+                    };
+                    let bans = s
+                        .draft
+                        .as_ref()
+                        .map(|d| (bans(&d.blue), bans(&d.red)))
+                        .unwrap_or_default();
                     if !key.is_empty() && s.result.as_ref().is_none_or(|r| r.game != key) {
-                        let bans = |t: &draft::DraftTeam| -> Vec<i32> {
-                            t.bans.iter().filter_map(|b| b.champion_id).collect()
-                        };
-                        let bans = s
-                            .draft
-                            .as_ref()
-                            .map(|d| (bans(&d.blue), bans(&d.red)))
-                            .unwrap_or_default();
-                        s.result = Some(GameResult::new(&key, bans));
+                        s.result = Some(GameResult::new(&key, bans.clone()));
+                    }
+                    // The draft stays on screen into the game: bans locked
+                    // after the record began (or a draft seen late) still count.
+                    if let Some(r) = s.result.as_mut() {
+                        r.take_bans(bans);
                     }
                     if let Some(r) = s.result.as_mut() {
                         let new_minute = r.record(
