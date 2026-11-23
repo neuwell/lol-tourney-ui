@@ -32,6 +32,16 @@ frames: Array<ResultFrame>,
  */
 events: Array<ResultEvent>, 
 /**
- * The League client's end-of-game stats, once the game is over.
+ * The League client's record of the game, once the game is over.
  */
-eog: Eog | null, };
+eog: Eog | null, 
+/**
+ * The game's id in the League client, saved during the game, to fetch
+ * its match history after it.
+ */
+game_id: number | null, 
+/**
+ * The match history: "" (no game id), "waiting" (being fetched),
+ * "ready" or "unavailable" (given up on).
+ */
+match_status: string, };

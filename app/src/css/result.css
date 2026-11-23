@@ -56,6 +56,10 @@
   .result-damage-bar { animation: result-grow 1200ms cubic-bezier(0.2, 0.8, 0.2, 1) 300ms both; transform-origin: inherit; }
   .result-swing { animation: result-fade-in 500ms ease-out 2400ms both; }
 
+  /* Waiting for the client's record: the line breathes. */
+  .result-waiting { animation: result-breathe 1.6s ease-in-out infinite; }
+  @keyframes result-breathe { 50% { opacity: 0.35; } }
+
   @keyframes result-fade-in { from { opacity: 0; } to { opacity: 1; } }
   @keyframes result-fade-out { from { opacity: 1; } to { opacity: 0; } }
   @keyframes result-rise { from { opacity: 0; transform: translateY(120px); } to { opacity: 1; transform: none; } }
@@ -64,6 +68,6 @@
   @keyframes result-draw { from { stroke-dashoffset: 4000; } to { stroke-dashoffset: 0; } }
 
   @media (prefers-reduced-motion: reduce) {
-    .result-movie, .result-movie-leave, .result-movie-card, .result-movie-title, .result-show, .result-graph-line, .result-swing, .result-damage-bar { animation: none; }
+    .result-movie, .result-movie-leave, .result-movie-card, .result-movie-title, .result-show, .result-graph-line, .result-swing, .result-damage-bar, .result-waiting { animation: none; }
   }
 }

@@ -74,17 +74,37 @@ type Row = ResultPlayer & { damage: number | null; vision: number; gold: number 
 const matchEog = (players: ResultPlayer[], eog: EogPlayer[], champions: Record<number, Champion>) =>
   players.map((p) => eog.find((e) => champions[e.champion_id]?.key === p.champion_key));
 
+/** The client's match history, when it came (the end-of-game stats have no frames, events, bans or objectives). */
+const matchOf = (result: GameResult) => (result.eog?.source === "match" ? result.eog : null);
+
 const useRows = (result: GameResult, champions: Record<number, Champion>, costs: Record<number, number>) =>
   useMemo(() => {
+    const match = matchOf(result);
     const at15 = result.frames.find((f) => f.minute === 15);
+    const matchAt15 = match?.frames.find((f) => f.minute === 15);
     const rows = {} as Record<TeamSide, Row[]>;
     for (const side of SIDES) {
-      const players = result[side].players;
-      const eog = matchEog(
-        players,
-        (result.eog?.players ?? []).filter((e) => e.side === side),
-        champions,
-      );
+      const eogPlayers = (result.eog?.players ?? []).filter((e) => e.side === side);
+      // Not recorded during the game (the app wasn't on): the client's
+      // players, in its order (roles unknown).
+      const players: ResultPlayer[] =
+        result[side].players.length > 0
+          ? result[side].players
+          : eogPlayers.map((e, i) => ({
+              name: e.name,
+              champion: champions[e.champion_id]?.name ?? "",
+              champion_key: champions[e.champion_id]?.key ?? "",
+              position: ROLES[i] ?? "",
+              level: 0,
+              kills: e.kills,
+              deaths: e.deaths,
+              assists: e.assists,
+              creep_score: e.creep_score,
+              ward_score: e.vision_score,
+              items: e.items,
+              total_gold: e.gold,
+            }));
+      const eog = matchEog(players, eogPlayers, champions);
       rows[side] = players.map((p, i) => {
         const e = eog[i];
         const itemValue = p.items.reduce((sum, id) => sum + (costs[id] ?? 0), 0);
@@ -98,7 +118,10 @@ const useRows = (result: GameResult, champions: Record<number, Champion>, costs:
           damage: e ? e.damage_to_champions : null,
           vision: e?.vision_score ?? p.ward_score,
           gold: e?.gold ?? p.total_gold ?? (Object.keys(costs).length ? itemValue : null),
-          cs15: at15?.[side][i]?.creep_score ?? null,
+          // The client's timeline when it came, else the app's record.
+          cs15: matchAt15
+            ? (matchAt15.players.find((f) => f.side === side && f.champion_id === e?.champion_id)?.creep_score ?? null)
+            : (at15?.[side][i]?.creep_score ?? null),
         };
       });
     }
@@ -108,6 +131,12 @@ const useRows = (result: GameResult, champions: Record<number, Champion>, costs:
 /** Blue minus red gold at each recorded minute (totals, else the items held). */
 const useGoldDiff = (result: GameResult, costs: Record<number, number>) =>
   useMemo(() => {
+    const match = matchOf(result);
+    if (match && match.frames.length > 0) {
+      const team = (f: (typeof match.frames)[number], side: TeamSide) =>
+        f.players.filter((p) => p.side === side).reduce((sum, p) => sum + p.total_gold, 0);
+      return match.frames.map((f) => ({ minute: f.minute, diff: team(f, "blue") - team(f, "red") }));
+    }
     if (Object.keys(costs).length === 0) return [];
     const team = (ps: { total_gold: number | null; items: number[] }[]) =>
       ps.reduce((sum, p) => sum + (p.total_gold ?? p.items.reduce((s, id) => s + (costs[id] ?? 0), 0)), 0);
@@ -117,7 +146,26 @@ const useGoldDiff = (result: GameResult, costs: Record<number, number>) =>
 // ---- The result movie: the winner, first ------------------------------------
 
 /** The winning team for MOVIE_MS each time the page loads: its name and side over its champions and players. */
-const ResultMovie: React.FC<{ result: GameResult; teams: { blue: string; red: string }; leaving: boolean }> = ({ result, teams, leaving }) => {
+const ResultMovie: React.FC<{ result: GameResult; teams: { blue: string; red: string }; leaving: boolean; waiting: boolean }> = ({
+  result,
+  teams,
+  leaving,
+  waiting,
+}) => {
+  // Waiting for the client's record: the winner isn't known yet.
+  if (waiting) {
+    return (
+      <div className="absolute inset-0 result-movie flex flex-col items-center justify-center gap-6">
+        <div className="arcane-title arcane-gold text-[40px] tracking-[0.6em] pl-[0.6em]">GAME OVER</div>
+        <div className="flex items-center gap-10 arcane-title font-black text-[96px] leading-none uppercase">
+          <span className={SIDE_TEXT.blue}>{teams.blue}</span>
+          <span className="text-white/40 text-[48px]">VS</span>
+          <span className={SIDE_TEXT.red}>{teams.red}</span>
+        </div>
+        <div className="arcane-title text-white/60 text-[24px] tracking-[0.4em] pl-[0.4em] result-waiting">TALLYING THE RESULT</div>
+      </div>
+    );
+  }
   const winner = result.winner;
   const players = winner ? result[winner].players : [];
   return (
@@ -288,20 +336,26 @@ const Objectives: React.FC<{ result: GameResult; rows: Record<TeamSide, Row[]>; 
     const gs = rows[side].map((r) => r.gold);
     return gs.some((g) => g === null) ? null : gs.reduce<number>((s, g) => s + (g ?? 0), 0);
   };
-  const count = (side: TeamSide, kinds: string[]) => result.events.filter((e) => e.side === side && kinds.includes(e.kind)).length;
+  const match = matchOf(result);
+  const events = match && match.events.length > 0 ? match.events : result.events;
+  const count = (side: TeamSide, kinds: string[]) => events.filter((e) => e.side === side && kinds.includes(e.kind)).length;
+  const objectives = (side: TeamSide) => (side === "blue" ? match?.blue_objectives : match?.red_objectives) ?? null;
   const lines: { label: string; icon: React.ReactNode; value: (side: TeamSide) => React.ReactNode }[] = [
     { label: "GOLD", icon: <GoldIcon className="w-5 h-5" />, value: (s) => (gold(s) !== null ? k(gold(s)!) : "—") },
     { label: "KILLS", icon: <KillsIcon className="w-5 h-5" />, value: (s) => result[s].score.kills },
-    { label: "TOWERS", icon: <TowerIcon className="w-5 h-5" />, value: (s) => result[s].score.towers },
+    { label: "TOWERS", icon: <TowerIcon className="w-5 h-5" />, value: (s) => objectives(s)?.towers ?? result[s].score.towers },
     { label: "DRAGONS", icon: <ElementIcon className="w-5 h-5" />, value: (s) => count(s, ["dragon", "soul"]) },
     { label: "ELDERS", icon: <ElementIcon element="Elder" className="w-5 h-5" />, value: (s) => count(s, ["elder"]) },
-    { label: "BARONS", icon: <BaronIcon className="w-5 h-5" />, value: (s) => result[s].score.barons ?? count(s, ["baron"]) },
-    { label: "HERALDS", icon: <HeraldIcon className="w-5 h-5" />, value: (s) => result[s].score.heralds ?? 0 },
-    { label: "VOIDGRUBS", icon: <GrubIcon className="w-5 h-5" />, value: (s) => result[s].score.grubs ?? 0 },
+    { label: "BARONS", icon: <BaronIcon className="w-5 h-5" />, value: (s) => objectives(s)?.barons ?? result[s].score.barons ?? count(s, ["baron"]) },
+    { label: "HERALDS", icon: <HeraldIcon className="w-5 h-5" />, value: (s) => objectives(s)?.heralds ?? result[s].score.heralds ?? 0 },
+    { label: "VOIDGRUBS", icon: <GrubIcon className="w-5 h-5" />, value: (s) => objectives(s)?.grubs ?? result[s].score.grubs ?? 0 },
   ];
   const bans = (side: TeamSide) => (
     <div className={`flex gap-1.5 ${side === "red" ? "flex-row-reverse" : ""}`}>
-      {result[side].bans.map((id, i) => {
+      {(() => {
+        const fromMatch = side === "blue" ? match?.blue_bans : match?.red_bans;
+        return fromMatch && fromMatch.length > 0 ? fromMatch : result[side].bans;
+      })().map((id, i) => {
         const c = champions[id];
         return (
           <div key={i} className="relative w-[40px] h-[40px] rounded-[4px] overflow-hidden border border-white/10 bg-black/40">
@@ -440,26 +494,36 @@ const Result: React.FC<{ result: GameResult; teams: { blue: string; red: string 
       <Header result={result} teams={teams} />
       <Players rows={rows} version={version} />
       <Objectives result={result} rows={rows} version={version} champions={champions} />
-      <GoldGraph diff={diff} events={result.events} length={result.eog?.game_length || result.game_time} />
+      <GoldGraph
+        diff={diff}
+        events={matchOf(result)?.events.length ? matchOf(result)!.events : result.events}
+        length={result.eog?.game_length || result.game_time}
+      />
     </div>
   );
 };
 
-/** The winner for MOVIE_MS after the page loads, then the result. */
+/**
+ * The result movie for MOVIE_MS after the page loads, then the result. While
+ * the client's match history is still being fetched (and no winner was set
+ * by hand), the movie holds at "GAME OVER" and plays the winner once it has
+ * come.
+ */
 const ResultBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const result = state?.result ?? null;
   const teams = state?.teams ?? { blue: "Blue", red: "Red" };
   const [phase, setPhase] = useState<"movie" | "leaving" | "result">("movie");
   const hasResult = result !== null;
+  const waiting = result !== null && result.match_status === "waiting" && result.winner_manual === null;
   useEffect(() => {
-    if (!hasResult) return;
+    if (!hasResult || waiting) return;
     const leave = setTimeout(() => setPhase("leaving"), MOVIE_MS - 600);
     const done = setTimeout(() => setPhase("result"), MOVIE_MS);
     return () => {
       clearTimeout(leave);
       clearTimeout(done);
     };
-  }, [hasResult]);
+  }, [hasResult, waiting]);
   return (
     <div className="result-stage absolute inset-0 overflow-hidden">
       {result === null ? (
@@ -467,7 +531,7 @@ const ResultBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
       ) : phase === "result" ? (
         <Result result={result} teams={teams} />
       ) : (
-        <ResultMovie result={result} teams={teams} leaving={phase === "leaving"} />
+        <ResultMovie result={result} teams={teams} leaving={phase === "leaving"} waiting={waiting} />
       )}
     </div>
   );
