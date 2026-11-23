@@ -15,7 +15,7 @@ use super::dragons::Dragons;
 use super::side::{killer_side, side_of_team, TeamSide};
 use crate::repository::{game_events::GameEvent, players::Player};
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct TeamScore {
     pub kills: u32,

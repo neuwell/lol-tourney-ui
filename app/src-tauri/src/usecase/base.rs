@@ -81,7 +81,7 @@ fn lane_and_position(name: &str) -> Option<(usize, u32)> {
 }
 
 /// (owner, lane: 0 top / 1 mid / 2 bot).
-fn inhibitor(name: &str) -> Option<(TeamSide, usize)> {
+pub(crate) fn inhibitor(name: &str) -> Option<(TeamSide, usize)> {
     let lane = if name.starts_with("Inhib_") {
         lane_and_position(name)?.0
     } else {

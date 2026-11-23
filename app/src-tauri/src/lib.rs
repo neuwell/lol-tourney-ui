@@ -23,7 +23,18 @@ pub struct ViewerInfo {
     draft_url: Option<String>,
     /// The replay scene.
     replay_url: Option<String>,
+    /// The result scene.
+    result_url: Option<String>,
     error: Option<String>,
+}
+
+/// The winner shown on the result scene; `None` goes back to the client's.
+#[tauri::command]
+fn set_result_winner(
+    tracker: State<'_, Arc<Tracker>>,
+    winner: Option<usecase::side::TeamSide>,
+) -> Result<(), String> {
+    tracker.set_result_winner(winner)
 }
 
 #[tauri::command]
@@ -293,7 +304,10 @@ pub fn run() {
             let data_dir = match app.path().app_data_dir() {
                 Ok(dir) => {
                     match std::fs::create_dir_all(&dir) {
-                        Ok(()) => tracker.load_timeline(dir.join("timeline.json")),
+                        Ok(()) => {
+                            tracker.load_timeline(dir.join("timeline.json"));
+                            tracker.load_result(dir.join("result.json"));
+                        }
                         Err(e) => log::warn!("{}: {e}", dir.display()),
                     }
                     dir
@@ -327,6 +341,7 @@ pub fn run() {
                     let url = viewer.url.clone();
                     let draft_url = viewer.draft_url.clone();
                     let replay_url = viewer.replay_url.clone();
+                    let result_url = viewer.result_url.clone();
                     tauri::async_runtime::spawn(server::serve(
                         viewer,
                         handle,
@@ -337,6 +352,7 @@ pub fn run() {
                         url: Some(url),
                         draft_url: Some(draft_url),
                         replay_url: Some(replay_url),
+                        result_url: Some(result_url),
                         error: None,
                     }
                 }
@@ -346,6 +362,7 @@ pub fn run() {
                         url: None,
                         draft_url: None,
                         replay_url: None,
+                        result_url: None,
                         error: Some(e.to_string()),
                     }
                 }
@@ -358,6 +375,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            set_result_winner,
             set_tracking,
             set_show_player_stats,
             set_overlay_background,

@@ -24,6 +24,7 @@ use crate::usecase::camps;
 use crate::usecase::draft::{self, Draft};
 use crate::usecase::dragons;
 use crate::usecase::gold::{GoldBook, ScoreboardReading};
+use crate::usecase::result::{self, GameResult};
 use crate::usecase::side::TeamSide;
 use crate::usecase::timeline::{self, OwnEvent, Timeline};
 use crate::usecase::{baron, base, drake, roster, scoreboard};
@@ -53,6 +54,8 @@ pub struct ViewState {
     pub lcu: LcuStatus,
     /// The last champion select seen; kept after it ends, until the next one.
     pub draft: Option<Draft>,
+    /// The last game, for the result scene; kept until the next game starts.
+    pub result: Option<GameResult>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -123,6 +126,9 @@ pub struct Tracker {
     gold: std::sync::Mutex<GoldBook>,
     /// The latest player list, to match scoreboard rows to players.
     players: std::sync::Mutex<Vec<Player>>,
+    /// Where the result is saved, so it survives a restart; and the raw
+    /// end-of-game stats next to it (`last-eog.json`), for checking.
+    result_file: std::sync::Mutex<Option<PathBuf>>,
 }
 
 /// A team's gold: the sum of its players' totals, once every one of them is known.
@@ -149,6 +155,7 @@ impl Tracker {
             last_recorded: Default::default(),
             gold: Default::default(),
             players: Default::default(),
+            result_file: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
                 overlay_background: DEFAULT_OVERLAY_BACKGROUND.to_string(),
@@ -211,6 +218,99 @@ impl Tracker {
             Err(e) => log::warn!("can't read {}: {e}", path.display()),
         }
         *self.timeline_file.lock().unwrap() = Some(path);
+    }
+
+    /// Loads the result saved at `path` (if any) and saves it there from now on.
+    pub fn load_result(&self, path: PathBuf) {
+        if let Ok(json) = std::fs::read_to_string(&path) {
+            match serde_json::from_str::<GameResult>(&json) {
+                Ok(saved) => self.tx.send_modify(|s| s.result = Some(saved)),
+                Err(e) => log::warn!("ignoring {}: {e}", path.display()),
+            }
+        }
+        *self.result_file.lock().unwrap() = Some(path);
+    }
+
+    fn save_result(&self, result: &GameResult) {
+        let Some(path) = self.result_file.lock().unwrap().clone() else {
+            return;
+        };
+        let tmp = path.with_extension("json.tmp");
+        let saved = serde_json::to_vec(result)
+            .map_err(|e| e.to_string())
+            .and_then(|json| std::fs::write(&tmp, json).map_err(|e| e.to_string()))
+            .and_then(|()| std::fs::rename(&tmp, &path).map_err(|e| e.to_string()));
+        if let Err(e) = saved {
+            log::warn!("can't save {}: {e}", path.display());
+        }
+    }
+
+    /// Sets the winner shown on the result scene; `None` goes back to the
+    /// League client's.
+    pub fn set_result_winner(&self, winner: Option<TeamSide>) -> Result<(), String> {
+        let mut saved = None;
+        self.tx.send_if_modified(|s| match s.result.as_mut() {
+            Some(r) => {
+                r.set_winner(winner);
+                saved = Some(r.clone());
+                true
+            }
+            None => false,
+        });
+        let saved = saved.ok_or("まだ試合の記録がありません")?;
+        self.save_result(&saved);
+        Ok(())
+    }
+
+    /// Once the game is over: reads the end-of-game stats into the result
+    /// (once a game), and keeps the raw block next to the result file.
+    async fn fetch_end_of_game(&self) {
+        let pending = self
+            .tx
+            .borrow()
+            .result
+            .as_ref()
+            .is_some_and(|r| r.eog.is_none());
+        if !pending {
+            return;
+        }
+        let block = match self
+            .lcu
+            .get::<serde_json::Value>("/lol-end-of-game/v1/eog-stats-block")
+            .await
+        {
+            Ok(Some(block)) => block,
+            Ok(None) => return,
+            Err(e) => {
+                log::warn!("end-of-game stats: {e}");
+                return;
+            }
+        };
+        if let Some(path) = self.result_file.lock().unwrap().clone() {
+            let raw = path.with_file_name("last-eog.json");
+            if let Ok(json) = serde_json::to_vec_pretty(&block) {
+                let _ = std::fs::write(raw, json);
+            }
+        }
+        let Some(eog) = result::parse_eog(&block) else {
+            log::warn!("end-of-game stats without players");
+            return;
+        };
+        log::info!(
+            "end-of-game stats: game {} won by {:?}",
+            eog.game_id,
+            eog.winner
+        );
+        let mut saved = None;
+        self.tx.send_modify(|s| {
+            if let Some(r) = s.result.as_mut() {
+                r.set_eog(eog);
+                saved = Some(r.clone());
+            }
+        });
+        if let Some(r) = saved {
+            self.save_result(&r);
+        }
     }
 
     /// Writes the timeline to its file (through a temporary file, so a crash
@@ -411,8 +511,35 @@ impl Tracker {
                 continue;
             }
             let result = self.poll().await;
+            let mut to_save = None;
             self.tx.send_modify(|s| match result {
-                Ok(game) => {
+                Ok((game, key)) => {
+                    // The result scene's record of this game: a new one
+                    // when a different game starts (its bans from the draft).
+                    if !key.is_empty() && s.result.as_ref().is_none_or(|r| r.game != key) {
+                        let bans = |t: &draft::DraftTeam| -> Vec<i32> {
+                            t.bans.iter().filter_map(|b| b.champion_id).collect()
+                        };
+                        let bans = s
+                            .draft
+                            .as_ref()
+                            .map(|d| (bans(&d.blue), bans(&d.red)))
+                            .unwrap_or_default();
+                        s.result = Some(GameResult::new(&key, bans));
+                    }
+                    if let Some(r) = s.result.as_mut() {
+                        let new_minute = r.record(
+                            game.game_time,
+                            &game.roster,
+                            &game.scoreboard,
+                            &game.dragons,
+                            &game.barons,
+                            &game.events,
+                        );
+                        if new_minute {
+                            to_save = Some(r.clone());
+                        }
+                    }
                     if !s.connected {
                         log::info!("connected to game client");
                     }
@@ -428,6 +555,9 @@ impl Tracker {
                     s.last_error = Some(e);
                 }
             });
+            if let Some(r) = to_save {
+                self.save_result(&r);
+            }
         }
     }
 
@@ -458,6 +588,9 @@ impl Tracker {
                     if let Ok(Some(phase)) = self.lcu.gameflow_phase().await {
                         if draft::is_idle_phase(&phase) {
                             clear = true;
+                        }
+                        if matches!(phase.as_str(), "PreEndOfGame" | "EndOfGame") {
+                            self.fetch_end_of_game().await;
                         }
                     }
                     (
@@ -515,7 +648,8 @@ impl Tracker {
         }
     }
 
-    async fn poll(&self) -> Result<GameView, String> {
+    /// The game now, and which game it is ([`timeline::game_key`]).
+    async fn poll(&self) -> Result<(GameView, String), String> {
         let stats = self.client.game_stats().await.map_err(|e| e.to_string())?;
         let mut events = self.client.event_data().await.map_err(|e| e.to_string())?;
         let players = self.client.player_list().await.map_err(|e| e.to_string())?;
@@ -544,6 +678,9 @@ impl Tracker {
             .game_events
             .retain(|e| e.event_time <= stats.game_time + EVENT_TIME_SLACK_SECS);
         let own = self.timeline.lock().unwrap().clone();
+        // The timeline's game, not this poll's key: a partial player list is
+        // the same game (see `Timeline::enter_game`).
+        let key = own.game.clone();
 
         *self.players.lock().unwrap() = players.clone();
         let own_dragons = own.dragons();
@@ -571,7 +708,7 @@ impl Tracker {
         scoreboard.blue.gold = team_gold(&roster.blue);
         scoreboard.red.gold = team_gold(&roster.red);
 
-        Ok(GameView {
+        let view = GameView {
             game_time: stats.game_time,
             next_drake: drake::next_status(&dragons, rift_element),
             next_baron: baron::next_status(
@@ -589,7 +726,8 @@ impl Tracker {
             buffs,
             roster,
             events: events.game_events,
-        })
+        };
+        Ok((view, key))
     }
 }
 

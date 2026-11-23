@@ -29,7 +29,9 @@
 // turn (default 6). Point the app at it with DEV_LCU_URL:
 //   DEV_LCU_URL=http://localhost:3999/lcu yarn tauri dev
 //   GET /lcu/lol-champ-select/v1/session   the session (404 once the draft is over)
-//   GET /lcu/lol-gameflow/v1/gameflow-phase ChampSelect, then InProgress; Lobby after draft/lobby
+//   GET /lcu/lol-gameflow/v1/gameflow-phase ChampSelect, then InProgress, EndOfGame once the
+//                                          game has ended; Lobby after draft/lobby
+//   GET /lcu/lol-end-of-game/v1/eog-stats-block  end-of-game stats once the game has ended
 //   GET /mock/draft/lobby                  back to the lobby (no draft) until draft/reset or step
 //   GET /mock/draft/reset                  start the draft again
 //   GET /mock/draft/step?n=7               jump to the start of turn n (0-19; 20 = finalization)
@@ -190,7 +192,41 @@ const eventsSoFar = () => {
   return allEvents.filter((e) => e.EventTime <= now);
 };
 
+// Champion ids of db.json's champions, for the end-of-game stats.
+const CHAMPION_IDS = { Ornn: 516, Vi: 254, Ahri: 103, Jinx: 222, Lulu: 117, Darius: 122, LeeSin: 64, Zed: 238, Caitlyn: 51, Thresh: 412 };
+// Made-up damage to champions per role, for the end-of-game stats.
+const DAMAGE_PER_MIN = { TOP: 520, JUNGLE: 380, MIDDLE: 760, BOTTOM: 820, UTILITY: 230 };
+
 const routes = {
+  // The League client's end-of-game stats (LCU /lol-end-of-game/v1/eog-stats-block),
+  // from the players as they are now; blue wins. Only once the game has ended.
+  "/lcu/lol-end-of-game/v1/eog-stats-block": () => {
+    if (!status().ended) return undefined;
+    const now = gameTime();
+    const list = routes["/liveclientdata/playerlist"]();
+    const team = (side, id) => ({
+      teamId: id,
+      isWinningTeam: id === 100,
+      players: list
+        .filter((p) => p.team === side)
+        .map((p) => ({
+          championId: CHAMPION_IDS[p.rawChampionName.replace("game_character_displayname_", "")] ?? 0,
+          riotIdGameName: p.riotIdGameName,
+          items: [...[0, 1, 2, 3, 4, 5].map((slot) => p.items.find((i) => i.slot === slot)?.itemID ?? 0), p.items.find((i) => i.slot === 6)?.itemID ?? 0],
+          stats: {
+            CHAMPIONS_KILLED: p.scores.kills,
+            NUM_DEATHS: p.scores.deaths,
+            ASSISTS: p.scores.assists,
+            MINIONS_KILLED: p.scores.creepScore,
+            NEUTRAL_MINIONS_KILLED: 0,
+            GOLD_EARNED: p.totalGold,
+            TOTAL_DAMAGE_DEALT_TO_CHAMPIONS: Math.round((now / 60) * (DAMAGE_PER_MIN[p.position] ?? 400) * (0.8 + (p.scores.kills % 5) * 0.1)),
+            VISION_SCORE: Math.round((now / 60) * (p.position === "UTILITY" ? 2.6 : 0.9)),
+          },
+        })),
+    });
+    return { gameId: 4242, gameLength: Math.round(now), teams: [team("ORDER", 100), team("CHAOS", 200)] };
+  },
   // The rift transforms after the 2nd dragon: until then the terrain is Default.
   "/liveclientdata/gamestats": () => ({
     ...scenario.gamestats,
@@ -243,6 +279,7 @@ const routes = {
           deaths: kills.filter((e) => e.VictimName === p.riotIdGameName).length,
           assists: assists_,
           creepScore: Math.floor((now / 60) * csPerMinute),
+          wardScore: Math.round((now / 60) * (p.position === "UTILITY" ? 2.4 : 0.8) * 10) / 10,
         },
       };
     });
@@ -263,7 +300,14 @@ createServer((req, res) => {
   }
   if (path === "/lcu/lol-gameflow/v1/gameflow-phase") {
     // In champion select while the draft runs, then in the game; or in the lobby.
-    const phase = inLobby ? "Lobby" : sessionAt(draftTime(), { stepSec: draftStepSec }) ? "ChampSelect" : "InProgress";
+    // Once the game has ended (its GameEnd event): the end-of-game screen.
+    const phase = inLobby
+      ? "Lobby"
+      : sessionAt(draftTime(), { stepSec: draftStepSec })
+        ? "ChampSelect"
+        : status().ended
+          ? "EndOfGame"
+          : "InProgress";
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify(phase));
     return;
@@ -281,8 +325,14 @@ createServer((req, res) => {
     res.end(JSON.stringify({ errorCode: "RESOURCE_NOT_FOUND", httpStatus: 404 }));
     return;
   }
+  const body = route();
+  if (body === undefined) {
+    res.writeHead(404, { "content-type": "application/json" });
+    res.end(JSON.stringify({ errorCode: "RESOURCE_NOT_FOUND", httpStatus: 404 }));
+    return;
+  }
   res.writeHead(200, { "content-type": "application/json" });
-  res.end(JSON.stringify(route()));
+  res.end(JSON.stringify(body));
 }).listen(port, () => {
   console.log(`mock game client: http://localhost:${port}/liveclientdata`);
   console.log(`scenario: ${scenarioPath}  start: ${start}s  speed: ${clock.speed}x  events: ${allEvents.length}`);

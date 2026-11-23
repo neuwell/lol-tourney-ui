@@ -294,6 +294,7 @@ const GameStatus: React.FC = () => {
                     {urlRow("試合中", viewer.url)}
                     {viewer.draft_url && urlRow("バンピック", viewer.draft_url)}
                     {viewer.replay_url && urlRow("リプレイ", viewer.replay_url)}
+                    {viewer.result_url && urlRow("リザルト", viewer.result_url)}
                   </div>
                 ) : (
                   <Line className={BAD}>Viewer サーバーを起動できませんでした: {viewer?.error ?? "不明なエラー"}</Line>
@@ -303,6 +304,41 @@ const GameStatus: React.FC = () => {
                 </p>
               </section>
 
+              {/* リザルト */}
+              <section className={card}>
+                <h2 className={sectionTitle}>リザルト画面</h2>
+                {state?.result ? (
+                  <>
+                    <Line className={muted}>
+                      {`${formatTime(state.result.game_time)} まで記録（${state.result.frames.length} 分ぶん）・`}
+                      {state.result.eog ? <span className={GOOD}>試合終了の集計あり</span> : <span className={WARN}>試合終了の集計待ち</span>}
+                    </Line>
+                    <div className="mt-2 flex items-center gap-2">
+                      <span className={`w-16 ${muted}`}>勝利</span>
+                      {(
+                        [
+                          [null, state.result.eog?.winner ? `自動（${state.result.eog.winner === "blue" ? "Blue" : "Red"}）` : "自動（不明）"],
+                          ["blue", "Blue"],
+                          ["red", "Red"],
+                        ] as const
+                      ).map(([side, label]) => (
+                        <button
+                          key={label}
+                          onClick={() => call("set_result_winner", { winner: side })}
+                          className={`${grey} px-3 ${state.result?.winner_manual === side ? "ring-2 ring-[#d9bd82]" : ""}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <Line className={muted}>まだ試合を記録していません（データ取得が ON の間、試合中に記録します）</Line>
+                )}
+                <p className={`mt-2 text-xs ${faint}`}>
+                  試合が終わると、League クライアントの集計（勝敗・与ダメージなど）を読み込みます。観戦では集計が届かないことがあるので、そのときは勝利チームを選んでください。次の試合が始まるまで残ります
+                </p>
+              </section>
             </div>
           </div>
         )}

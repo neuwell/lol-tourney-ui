@@ -1,0 +1,460 @@
+import React, { useEffect, useMemo, useState } from "react";
+import type { ViewState } from "../../bindings/ViewState";
+import type { GameResult } from "../../bindings/GameResult";
+import type { ResultPlayer } from "../../bindings/ResultPlayer";
+import type { ResultEvent } from "../../bindings/ResultEvent";
+import type { EogPlayer } from "../../bindings/EogPlayer";
+import type { TeamSide } from "../../bindings/TeamSide";
+import { championImage, itemImage, loadingArt, useDataDragonVersion, useItemCosts } from "../../hooks/useDataDragonVersion";
+import { type Champion, positionIcon, useChampions } from "../../hooks/useChampions";
+import { formatTime } from "../../lib/time";
+import { BaronIcon, ElementIcon, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "../overlay/icons";
+
+/*
+ * The result scene (1920x1080), for after the game. Each time it loads it
+ * first shows the winner for a few seconds (the team's name and side over
+ * its champions), then the result:
+ * - header: both teams' kills, WIN / LOSS and the game time;
+ * - the players side by side by role: champion, name, K/D/A, items, CS (and
+ *   the difference to the lane opponent at 15:00), vision score, and damage
+ *   dealt to champions as a bar;
+ * - the teams' objectives and bans;
+ * - the gold difference over time, with the barons, elders, souls and
+ *   inhibitors on it, and the biggest swings labelled with what happened then.
+ * The final numbers come from the League client's end-of-game stats when it
+ * gave them; the rest from what the app recorded during the game.
+ */
+
+/** How long the winner is shown before the result (ms). */
+const INTRO_MS = 5000;
+const SIDES: TeamSide[] = ["blue", "red"];
+/** Lane order: rows without a position from the game (custom games) take theirs from here. */
+const ROLES = ["top", "jungle", "middle", "bottom", "utility"];
+const ROLE_LABEL: Record<string, string> = { top: "TOP", jungle: "JUNGLE", middle: "MID", bottom: "BOT", utility: "SUPPORT" };
+const SIDE_TEXT = { blue: "text-[#8fbcf5]", red: "text-[#f5949f]" } as const;
+const SIDE_HEX = { blue: "#4f97f0", red: "#ec5068" } as const;
+
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "ST" : n % 10 === 2 && n !== 12 ? "ND" : n % 10 === 3 && n !== 13 ? "RD" : "TH"}`;
+const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(Math.round(n)));
+
+/** "2ND BARON", "ELDER", "INFERNAL SOUL", "1ST INHIBITOR". */
+const eventLabel = (e: ResultEvent) => {
+  switch (e.kind) {
+    case "baron":
+      return `${ordinal(e.nth)} BARON`;
+    case "elder":
+      return e.nth > 1 ? `${ordinal(e.nth)} ELDER` : "ELDER DRAGON";
+    case "soul":
+      return `${(e.element ?? "").toUpperCase()} SOUL`;
+    case "inhibitor":
+      return `${ordinal(e.nth)} INHIBITOR`;
+    default:
+      return `${ordinal(e.nth)} DRAGON`;
+  }
+};
+
+const EventIcon: React.FC<{ e: ResultEvent; className: string }> = ({ e, className }) =>
+  e.kind === "baron" ? (
+    <span className="text-[#b07cf0] inline-flex">
+      <BaronIcon className={className} />
+    </span>
+  ) : e.kind === "inhibitor" ? (
+    <span className="arcane-gold inline-flex">
+      <InhibitorIcon className={className} />
+    </span>
+  ) : (
+    <ElementIcon element={e.kind === "elder" ? "Elder" : e.element} className={className} />
+  );
+
+/** A player with the end-of-game numbers when the client gave them. */
+type Row = ResultPlayer & { damage: number | null; vision: number; gold: number | null; cs15: number | null };
+
+/** The end-of-game player for each of `players` (by champion), or undefined. */
+const matchEog = (players: ResultPlayer[], eog: EogPlayer[], champions: Record<number, Champion>) =>
+  players.map((p) => eog.find((e) => champions[e.champion_id]?.key === p.champion_key));
+
+const useRows = (result: GameResult, champions: Record<number, Champion>, costs: Record<number, number>) =>
+  useMemo(() => {
+    const at15 = result.frames.find((f) => f.minute === 15);
+    const rows = {} as Record<TeamSide, Row[]>;
+    for (const side of SIDES) {
+      const players = result[side].players;
+      const eog = matchEog(
+        players,
+        (result.eog?.players ?? []).filter((e) => e.side === side),
+        champions,
+      );
+      rows[side] = players.map((p, i) => {
+        const e = eog[i];
+        const itemValue = p.items.reduce((sum, id) => sum + (costs[id] ?? 0), 0);
+        return {
+          ...p,
+          kills: e?.kills ?? p.kills,
+          deaths: e?.deaths ?? p.deaths,
+          assists: e?.assists ?? p.assists,
+          creep_score: e?.creep_score ?? p.creep_score,
+          items: e && e.items.length > 0 ? e.items : p.items,
+          damage: e ? e.damage_to_champions : null,
+          vision: e?.vision_score ?? p.ward_score,
+          gold: e?.gold ?? p.total_gold ?? (Object.keys(costs).length ? itemValue : null),
+          cs15: at15?.[side][i]?.creep_score ?? null,
+        };
+      });
+    }
+    return rows;
+  }, [result, champions, costs]);
+
+/** Blue minus red gold at each recorded minute (totals, else the items held). */
+const useGoldDiff = (result: GameResult, costs: Record<number, number>) =>
+  useMemo(() => {
+    if (Object.keys(costs).length === 0) return [];
+    const team = (ps: { total_gold: number | null; items: number[] }[]) =>
+      ps.reduce((sum, p) => sum + (p.total_gold ?? p.items.reduce((s, id) => s + (costs[id] ?? 0), 0)), 0);
+    return result.frames.map((f) => ({ minute: f.minute, diff: team(f.blue) - team(f.red) }));
+  }, [result, costs]);
+
+// ---- The winner, first ----------------------------------------------------
+
+const Intro: React.FC<{ result: GameResult; teams: { blue: string; red: string }; leaving: boolean }> = ({ result, teams, leaving }) => {
+  const winner = result.winner;
+  const players = winner ? result[winner].players : [];
+  return (
+    <div className={`absolute inset-0 result-intro ${leaving ? "result-intro-leave" : ""}`}>
+      {/* The winners' champions, fanned out behind the title. */}
+      <div className="absolute inset-0 flex justify-center items-end gap-3 opacity-60">
+        {players.map((p, i) => (
+          <div key={p.champion_key} className="result-intro-card" style={{ animationDelay: `${150 + i * 110}ms` }}>
+            <img src={loadingArt(p.champion_key, 0)} className="w-full h-full object-cover object-[50%_15%]" alt="" />
+          </div>
+        ))}
+      </div>
+      <div className="absolute inset-0 result-intro-shade" />
+      <div className="absolute inset-x-0 top-[150px] flex flex-col items-center gap-5 result-intro-title">
+        <div className="arcane-title arcane-gold text-[40px] tracking-[0.6em] pl-[0.6em]">VICTORY</div>
+        <div
+          className={`arcane-title font-black text-[150px] leading-none uppercase ${winner ? SIDE_TEXT[winner] : "text-white"}`}
+          style={winner ? { textShadow: `0 0 60px ${SIDE_HEX[winner]}80` } : undefined}
+        >
+          {winner ? teams[winner] : "GAME OVER"}
+        </div>
+        {winner && (
+          <div className="arcane-title text-white/70 text-[28px] tracking-[0.4em] pl-[0.4em]">{winner === "blue" ? "BLUE SIDE" : "RED SIDE"}</div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ---- The result -----------------------------------------------------------
+
+const Header: React.FC<{ result: GameResult; teams: { blue: string; red: string } }> = ({ result, teams }) => {
+  const length = result.eog?.game_length || result.game_time;
+  const team = (side: TeamSide) => {
+    const won = result.winner === side;
+    const lost = result.winner !== null && !won;
+    return (
+      <div className={`flex-1 flex items-center gap-10 ${side === "red" ? "flex-row-reverse" : ""}`}>
+        <div className={`flex flex-col ${side === "red" ? "items-end" : ""}`}>
+          <div className={`arcane-title text-[18px] tracking-[0.3em] ${SIDE_TEXT[side]}`}>{side === "blue" ? "BLUE SIDE" : "RED SIDE"}</div>
+          <div className="arcane-title font-black text-[64px] leading-none uppercase text-white">{teams[side]}</div>
+        </div>
+        <div className={`arcane-title text-[30px] font-bold tracking-[0.2em] ${won ? "arcane-gold" : "text-white/40"}`}>
+          {won ? "WIN" : lost ? "LOSS" : ""}
+        </div>
+        <div className="flex-1" />
+        <div className={`arcane-num font-bold text-[84px] leading-none ${won ? "text-white" : "text-white/70"}`}>{result[side].score.kills}</div>
+      </div>
+    );
+  };
+  return (
+    <div className="absolute inset-x-0 top-0 h-[150px] result-header flex items-center px-[60px] gap-12">
+      {team("blue")}
+      <div className="flex flex-col items-center w-[260px]">
+        <div className="arcane-num font-bold text-[64px] leading-none text-white">{formatTime(length)}</div>
+        <div className="arcane-title text-[16px] tracking-[0.3em] text-white/60 mt-2">GAME TIME</div>
+      </div>
+      {team("red")}
+    </div>
+  );
+};
+
+const Items: React.FC<{ items: number[]; version: string; side: TeamSide }> = ({ items, version, side }) => {
+  // Six inventory slots and the trinket last (kept on the outer edge's far side).
+  const slots = [...items.slice(0, 6), ...Array(Math.max(0, 6 - items.length)).fill(0)].slice(0, 6);
+  const trinket = items[6] ?? 0;
+  const cell = (id: number, key: string, trinketSlot = false) => (
+    <div key={key} className={`w-[34px] h-[34px] shrink-0 bg-black/40 border border-white/10 ${trinketSlot ? "rounded-full overflow-hidden" : "rounded-[4px] overflow-hidden"}`}>
+      {id > 0 && <img src={itemImage(version, id)} className="w-full h-full" alt="" />}
+    </div>
+  );
+  return (
+    <div className={`flex gap-[3px] ${side === "red" ? "flex-row-reverse" : ""}`}>
+      {slots.map((id, i) => cell(id, String(i)))}
+      <div className="w-[4px]" />
+      {cell(trinket, "t", true)}
+    </div>
+  );
+};
+
+const PlayerCell: React.FC<{ row: Row; opp?: Row; side: TeamSide; version: string; maxDamage: number }> = ({ row, opp, side, version, maxDamage }) => {
+  const red = side === "red";
+  const support = row.position.toLowerCase() === "utility";
+  const cs15 = row.cs15 !== null && opp?.cs15 != null ? row.cs15 - opp.cs15 : null;
+  const stat = (label: string, value: React.ReactNode, strong = false, title?: string, width = 58) => (
+    <div className={`flex flex-col ${red ? "items-start" : "items-end"} shrink-0`} style={{ width }} title={title}>
+      <div className={`arcane-num font-bold text-[22px] leading-none ${strong ? "arcane-gold" : "text-white"}`}>{value}</div>
+      <div className="arcane-title text-[11px] tracking-[0.15em] text-white/45 mt-1">{label}</div>
+    </div>
+  );
+  return (
+    <div className={`flex-1 min-w-0 flex items-center gap-3 h-full ${red ? "flex-row-reverse" : ""}`}>
+      <img src={championImage(version, row.champion_key)} className="w-[68px] h-[68px] shrink-0 rounded-[6px] border border-white/15" alt="" />
+      <div className={`flex flex-col w-[190px] shrink-0 min-w-0 ${red ? "items-end" : ""}`}>
+        <div className="text-white font-bold text-[20px] leading-tight truncate max-w-full">{row.name}</div>
+        <div className={`arcane-num text-[22px] font-bold text-white/85 ${red ? "text-right" : ""}`}>
+          {row.kills} / <span className="text-[#ff7d8e]">{row.deaths}</span> / {row.assists}
+        </div>
+        {/* Damage to champions, against the most in the game. */}
+        <div className={`w-full flex items-center gap-2 mt-1 ${red ? "flex-row-reverse" : ""}`}>
+          <div className={`flex-1 h-[8px] bg-white/10 rounded-full overflow-hidden flex ${red ? "justify-end" : ""}`}>
+            {row.damage !== null && (
+              <div className="h-full rounded-full" style={{ width: `${(row.damage / Math.max(1, maxDamage)) * 100}%`, background: SIDE_HEX[side] }} />
+            )}
+          </div>
+          <div className="arcane-num text-[15px] text-white/70 w-[56px]" style={{ textAlign: red ? "left" : "right" }}>
+            {row.damage !== null ? k(row.damage) : "—"}
+          </div>
+        </div>
+      </div>
+      <Items items={row.items} version={version} side={side} />
+      <div className="flex-1" />
+      <div className={`flex gap-2 shrink-0 ${red ? "flex-row-reverse" : ""}`}>
+        {stat("CS", row.creep_score)}
+        {stat("CS@15", cs15 === null ? "—" : `${cs15 > 0 ? "+" : ""}${cs15}`, cs15 !== null && cs15 > 0, "15:00 の CS の差（対面と）")}
+        {stat("VISION", Math.round(row.vision), support)}
+        {stat("GOLD", row.gold !== null ? k(row.gold) : "—", false, undefined, 80)}
+      </div>
+    </div>
+  );
+};
+
+const Players: React.FC<{ rows: Record<TeamSide, Row[]>; version: string }> = ({ rows, version }) => {
+  const maxDamage = Math.max(0, ...[...rows.blue, ...rows.red].map((r) => r.damage ?? 0));
+  const count = Math.max(rows.blue.length, rows.red.length);
+  return (
+    <div className="absolute inset-x-[40px] top-[170px] flex flex-col gap-[8px]">
+      {Array.from({ length: count }, (_, i) => {
+        const b = rows.blue[i];
+        const r = rows.red[i];
+        const role = (b?.position || r?.position || "").toLowerCase() || ROLES[i] || "";
+        return (
+          <div key={i} className="h-[90px] flex items-center gap-3 result-row px-3">
+            {b ? <PlayerCell row={b} opp={r} side="blue" version={version} maxDamage={maxDamage} /> : <div className="flex-1" />}
+            <div className="w-[60px] shrink-0 flex flex-col items-center">
+              {role && <img src={positionIcon(role)} className="w-[32px] h-[32px] opacity-80" alt="" />}
+              <div className="arcane-title text-[11px] tracking-[0.15em] text-white/50 mt-1">{ROLE_LABEL[role] ?? ""}</div>
+            </div>
+            {r ? <PlayerCell row={r} opp={b} side="red" version={version} maxDamage={maxDamage} /> : <div className="flex-1" />}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const Objectives: React.FC<{ result: GameResult; rows: Record<TeamSide, Row[]>; version: string; champions: Record<number, Champion> }> = ({
+  result,
+  rows,
+  version,
+  champions,
+}) => {
+  const gold = (side: TeamSide) => {
+    const gs = rows[side].map((r) => r.gold);
+    return gs.some((g) => g === null) ? null : gs.reduce<number>((s, g) => s + (g ?? 0), 0);
+  };
+  const count = (side: TeamSide, kinds: string[]) => result.events.filter((e) => e.side === side && kinds.includes(e.kind)).length;
+  const lines: { label: string; icon: React.ReactNode; value: (side: TeamSide) => React.ReactNode }[] = [
+    { label: "GOLD", icon: <GoldIcon className="w-5 h-5" />, value: (s) => (gold(s) !== null ? k(gold(s)!) : "—") },
+    { label: "KILLS", icon: <KillsIcon className="w-5 h-5" />, value: (s) => result[s].score.kills },
+    { label: "TOWERS", icon: <TowerIcon className="w-5 h-5" />, value: (s) => result[s].score.towers },
+    { label: "DRAGONS", icon: <ElementIcon className="w-5 h-5" />, value: (s) => count(s, ["dragon", "soul"]) },
+    { label: "ELDERS", icon: <ElementIcon element="Elder" className="w-5 h-5" />, value: (s) => count(s, ["elder"]) },
+    { label: "BARONS", icon: <BaronIcon className="w-5 h-5" />, value: (s) => result[s].score.barons ?? count(s, ["baron"]) },
+    { label: "HERALDS", icon: <HeraldIcon className="w-5 h-5" />, value: (s) => result[s].score.heralds ?? 0 },
+    { label: "VOIDGRUBS", icon: <GrubIcon className="w-5 h-5" />, value: (s) => result[s].score.grubs ?? 0 },
+  ];
+  const bans = (side: TeamSide) => (
+    <div className={`flex gap-1.5 ${side === "red" ? "flex-row-reverse" : ""}`}>
+      {result[side].bans.map((id, i) => {
+        const c = champions[id];
+        return (
+          <div key={i} className="relative w-[40px] h-[40px] rounded-[4px] overflow-hidden border border-white/10 bg-black/40">
+            {c && <img src={championImage(version, c.key)} className="w-full h-full grayscale opacity-70" alt="" />}
+          </div>
+        );
+      })}
+    </div>
+  );
+  return (
+    <div className="absolute left-[40px] top-[668px] w-[700px] h-[372px] result-panel px-6 py-3 flex flex-col">
+      {lines.map((l) => (
+        <div key={l.label} className="flex items-center h-[34px] border-b border-white/[0.07]">
+          <div className="w-[200px] arcane-num font-bold text-[24px] text-white text-center">{l.value("blue")}</div>
+          <div className="flex-1 flex items-center justify-center gap-2 arcane-title text-[15px] tracking-[0.2em] text-white/70">
+            <span className="arcane-gold inline-flex">{l.icon}</span>
+            {l.label}
+          </div>
+          <div className="w-[200px] arcane-num font-bold text-[24px] text-white text-center">{l.value("red")}</div>
+        </div>
+      ))}
+      <div className="flex items-center flex-1">
+        <div className="w-[200px] flex justify-center">{bans("blue")}</div>
+        <div className="flex-1 text-center arcane-title text-[15px] tracking-[0.2em] text-white/70">BANS</div>
+        <div className="w-[200px] flex justify-center">{bans("red")}</div>
+      </div>
+    </div>
+  );
+};
+
+/** Gold difference (blue minus red) over the game, with what happened when it swung most. */
+const GoldGraph: React.FC<{ diff: { minute: number; diff: number }[]; events: ResultEvent[]; length: number }> = ({ diff, events, length }) => {
+  const W = 1080;
+  const H = 280;
+  const PAD_L = 70;
+  const PAD_R = 20;
+  const PAD_T = 30;
+  const PAD_B = 34;
+  const minutes = Math.max(1, length / 60, diff[diff.length - 1]?.minute ?? 1);
+  const peak = Math.max(1000, ...diff.map((d) => Math.abs(d.diff)));
+  const x = (m: number) => PAD_L + (m / minutes) * (W - PAD_L - PAD_R);
+  const mid = PAD_T + (H - PAD_T - PAD_B) / 2;
+  const y = (v: number) => mid - (v / peak) * ((H - PAD_T - PAD_B) / 2);
+  const line = diff.map((d) => `${x(d.minute).toFixed(1)},${y(d.diff).toFixed(1)}`).join(" ");
+  const area = diff.length ? `${x(diff[0].minute)},${mid} ${line} ${x(diff[diff.length - 1].minute)},${mid}` : "";
+  // The three biggest one-minute swings (at least 1,500 gold), each with the
+  // objective taken just before it, if any.
+  const swings = diff
+    .slice(1)
+    .map((d, i) => ({ minute: d.minute, diff: d.diff, change: d.diff - diff[i].diff }))
+    .filter((s) => Math.abs(s.change) >= 1500)
+    .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
+    .slice(0, 3)
+    .map((s) => ({
+      ...s,
+      event: [...events].reverse().find((e) => e.time / 60 <= s.minute + 0.2 && e.time / 60 >= s.minute - 1.5),
+    }));
+  const ticks = Array.from({ length: Math.floor(minutes / 5) + 1 }, (_, i) => i * 5);
+  return (
+    <div className="absolute right-[40px] top-[668px] w-[1100px] h-[372px] result-panel px-2 py-2">
+      <div className="arcane-title text-[15px] tracking-[0.25em] text-white/70 text-center">GOLD DIFFERENCE OVER TIME</div>
+      <svg width={W} height={H + 40} className="block">
+        <defs>
+          <clipPath id="above">
+            <rect x="0" y="0" width={W} height={mid} />
+          </clipPath>
+          <clipPath id="below">
+            <rect x="0" y={mid} width={W} height={H} />
+          </clipPath>
+        </defs>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={x(t)} x2={x(t)} y1={PAD_T} y2={H - PAD_B} stroke="rgb(255 255 255 / 0.08)" />
+            <text x={x(t)} y={H - PAD_B + 22} textAnchor="middle" className="arcane-num" fill="rgb(255 255 255 / 0.5)" fontSize="15">
+              {t}
+            </text>
+          </g>
+        ))}
+        <line x1={PAD_L} x2={W - PAD_R} y1={mid} y2={mid} stroke="rgb(255 255 255 / 0.3)" />
+        <text x={PAD_L - 10} y={PAD_T + 6} textAnchor="end" fill={SIDE_HEX.blue} fontSize="15" className="arcane-num">
+          +{k(peak)}
+        </text>
+        <text x={PAD_L - 10} y={H - PAD_B} textAnchor="end" fill={SIDE_HEX.red} fontSize="15" className="arcane-num">
+          +{k(peak)}
+        </text>
+        {area && (
+          <>
+            <polygon points={area} fill={`${SIDE_HEX.blue}55`} clipPath="url(#above)" />
+            <polygon points={area} fill={`${SIDE_HEX.red}55`} clipPath="url(#below)" />
+            <polyline points={line} fill="none" stroke="#d9bd82" strokeWidth="2.5" strokeLinejoin="round" className="result-graph-line" />
+          </>
+        )}
+        {/* Objectives along the bottom, in their team's colour. */}
+        {events.map((e, i) => (
+          <circle key={i} cx={x(e.time / 60)} cy={H - PAD_B - 4} r={4} fill={SIDE_HEX[e.side]} opacity={0.9} />
+        ))}
+        {swings.map((s) => (
+          <g key={s.minute}>
+            <circle cx={x(s.minute)} cy={y(s.diff)} r={6} fill="#d9bd82" stroke="#15161b" strokeWidth="2" />
+          </g>
+        ))}
+      </svg>
+      {/* The swings' labels, over the graph (HTML for the icons). */}
+      {swings.map((s) => {
+        const above = s.diff >= 0;
+        const left = x(s.minute) + 8;
+        return (
+          <div
+            key={s.minute}
+            className="absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-black/70 border border-white/15 whitespace-nowrap result-swing"
+            style={{ left: Math.min(left, W - 200), top: 30 + y(s.diff) + (above ? 10 : -34) }}
+          >
+            {s.event && <EventIcon e={s.event} className="w-4 h-4" />}
+            <span className="arcane-title text-[12px] tracking-[0.1em] text-white">
+              {s.event ? `${eventLabel(s.event)} ` : ""}
+              <span className={s.change > 0 ? SIDE_TEXT.blue : SIDE_TEXT.red}>
+                {s.change > 0 ? "+" : "−"}
+                {k(Math.abs(s.change))}
+              </span>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const Result: React.FC<{ result: GameResult; teams: { blue: string; red: string } }> = ({ result, teams }) => {
+  const version = useDataDragonVersion();
+  const champions = useChampions(version);
+  const costs = useItemCosts(version);
+  const rows = useRows(result, champions, costs);
+  const diff = useGoldDiff(result, costs);
+  return (
+    <div className="absolute inset-0 result-show">
+      <Header result={result} teams={teams} />
+      <Players rows={rows} version={version} />
+      <Objectives result={result} rows={rows} version={version} champions={champions} />
+      <GoldGraph diff={diff} events={result.events} length={result.eog?.game_length || result.game_time} />
+    </div>
+  );
+};
+
+/** The winner for INTRO_MS after the page loads, then the result. */
+const ResultBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
+  const result = state?.result ?? null;
+  const teams = state?.teams ?? { blue: "Blue", red: "Red" };
+  const [phase, setPhase] = useState<"intro" | "leaving" | "result">("intro");
+  const hasResult = result !== null;
+  useEffect(() => {
+    if (!hasResult) return;
+    const leave = setTimeout(() => setPhase("leaving"), INTRO_MS - 600);
+    const done = setTimeout(() => setPhase("result"), INTRO_MS);
+    return () => {
+      clearTimeout(leave);
+      clearTimeout(done);
+    };
+  }, [hasResult]);
+  return (
+    <div className="result-stage absolute inset-0 overflow-hidden">
+      {result === null ? (
+        <div className="absolute inset-0 flex items-center justify-center arcane-title arcane-gold text-[28px] tracking-[0.4em]">NO GAME RECORDED</div>
+      ) : phase === "result" ? (
+        <Result result={result} teams={teams} />
+      ) : (
+        <Intro result={result} teams={teams} leaving={phase === "leaving"} />
+      )}
+    </div>
+  );
+};
+
+export default ResultBoard;

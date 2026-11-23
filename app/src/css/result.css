@@ -1,0 +1,63 @@
+/*
+ * The result scene (components/result/ResultBoard.tsx). Same arcane palette
+ * as the other scenes (overlay.css), opaque. On each load the winner is shown
+ * first (the intro), then the result fades in.
+ */
+@layer components {
+  .result-stage {
+    background:
+      radial-gradient(ellipse 60% 70% at 0% 40%, rgb(79 151 240 / 0.14), transparent 70%),
+      radial-gradient(ellipse 60% 70% at 100% 40%, rgb(236 80 104 / 0.14), transparent 70%),
+      rgb(var(--overlay-bg-rgb));
+    color: white;
+  }
+
+  .result-header {
+    background: rgb(0 0 0 / 0.3);
+    border-bottom: 1px solid var(--arcane-gold-line);
+  }
+  .result-row {
+    background: rgb(0 0 0 / 0.22);
+    border: 1px solid var(--arcane-gold-faint);
+    border-radius: 6px;
+  }
+  .result-panel {
+    background: rgb(0 0 0 / 0.22);
+    border: 1px solid var(--arcane-gold-faint);
+    border-radius: 6px;
+  }
+
+  /* The intro: the winners' champions rise one by one, the title fades in. */
+  .result-intro { animation: result-fade-in 500ms ease-out both; }
+  .result-intro-leave { animation: result-fade-out 600ms ease-in both; }
+  .result-intro-card {
+    width: 300px;
+    height: 600px;
+    border-radius: 8px 8px 0 0;
+    overflow: hidden;
+    animation: result-rise 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .result-intro-shade {
+    background:
+      radial-gradient(ellipse 60% 40% at 50% 28%, rgb(0 0 0 / 0.8), transparent 80%),
+      linear-gradient(to top, rgb(var(--overlay-bg-rgb)) 0%, transparent 45%);
+  }
+  .result-intro-title { animation: result-title 1100ms cubic-bezier(0.2, 0.8, 0.2, 1) 300ms both; }
+
+  .result-show { animation: result-fade-in 600ms ease-out both; }
+  .result-graph-line {
+    stroke-dasharray: 4000;
+    animation: result-draw 2200ms ease-out 400ms both;
+  }
+  .result-swing { animation: result-fade-in 500ms ease-out 2400ms both; }
+
+  @keyframes result-fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes result-fade-out { from { opacity: 1; } to { opacity: 0; } }
+  @keyframes result-rise { from { opacity: 0; transform: translateY(120px); } to { opacity: 1; transform: none; } }
+  @keyframes result-title { from { opacity: 0; transform: scale(0.92); letter-spacing: 0.1em; } to { opacity: 1; transform: none; } }
+  @keyframes result-draw { from { stroke-dashoffset: 4000; } to { stroke-dashoffset: 0; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .result-intro, .result-intro-leave, .result-intro-card, .result-intro-title, .result-show, .result-graph-line, .result-swing { animation: none; }
+  }
+}

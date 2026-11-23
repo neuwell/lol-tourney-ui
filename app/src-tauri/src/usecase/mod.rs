@@ -7,6 +7,7 @@ pub mod draft;
 pub mod dragons;
 pub mod drake;
 pub mod gold;
+pub mod result;
 pub mod roster;
 pub mod scoreboard;
 pub mod side;

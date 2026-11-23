@@ -23,6 +23,8 @@ pub struct PlayerView {
     pub deaths: u32,
     pub assists: u32,
     pub creep_score: u32,
+    /// Vision score so far.
+    pub ward_score: f64,
     /// The six inventory slots (0-5); `null` for an empty slot.
     pub items: Vec<Option<ItemView>>,
     /// Trinket (slot 6): ward, lens, etc. Only one can be held.
@@ -185,6 +187,7 @@ fn view(p: &Player, gold: &GoldBook) -> PlayerView {
         assists: p.scores.assists,
         // The screen's CS once read (exact); the API's until then.
         creep_score: gold.cs(p).unwrap_or(p.scores.creep_score),
+        ward_score: p.scores.ward_score,
         items: inv.items,
         trinket: inv.trinket,
         quest_item: inv.quest_item,

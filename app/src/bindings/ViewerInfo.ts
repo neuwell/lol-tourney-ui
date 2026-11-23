@@ -11,4 +11,8 @@ draft_url: string | null,
 /**
  * The replay scene.
  */
-replay_url: string | null, error: string | null, };
+replay_url: string | null, 
+/**
+ * The result scene.
+ */
+result_url: string | null, error: string | null, };

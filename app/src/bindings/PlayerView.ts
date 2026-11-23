@@ -20,6 +20,10 @@ champion_key: string, position: string, level: number, is_dead: boolean,
  */
 respawn_timer: number, kills: number, deaths: number, assists: number, creep_score: number, 
 /**
+ * Vision score so far.
+ */
+ward_score: number, 
+/**
  * The six inventory slots (0-5); `null` for an empty slot.
  */
 items: Array<ItemView | null>, 
