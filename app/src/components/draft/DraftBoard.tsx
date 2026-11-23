@@ -184,11 +184,11 @@ const ROW_H = 350;
 const CARD_W = (SIDE_W - 2 * GAP) / 3;
 const BOTTOM_INSET = (SIDE_W - (2 * CARD_W + GAP)) / 2;
 
-/** Where slot 0-4 sits; `mirrored` puts slot 0 at the top right (red while drafting). */
-const slotBox = (slot: number, mirrored: boolean) => {
+/** Where slot 0-4 sits: from the top left to the bottom right, on both sides. */
+const slotBox = (slot: number) => {
   const top = slot < 3;
   const x = top ? slot * (CARD_W + GAP) : BOTTOM_INSET + (slot - 3) * (CARD_W + GAP);
-  return { x: mirrored ? SIDE_W - x - CARD_W : x, y: top ? 0 : ROW_H + GAP };
+  return { x, y: top ? 0 : ROW_H + GAP };
 };
 
 /** Share of finalization a chosen skin takes to rise (10 s of 15). */
@@ -286,6 +286,12 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
           riseMs={riseMs}
         />
       )}
+      {/* A card no champion is on yet: its pick number, faint. */}
+      {!champion && (
+        <div className="absolute inset-0 flex items-center justify-center arcane-num font-black text-[140px] leading-none text-white/[0.07] select-none">
+          {card.turn + 1}
+        </div>
+      )}
       <div className="absolute inset-0 draft-card-shade" />
       {card.active && (
         <div className="absolute inset-x-0 top-[40%] text-center arcane-title text-[18px] font-bold tracking-[0.3em] text-white draft-picking">
@@ -325,13 +331,11 @@ const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revea
   riseMs,
 }) => {
   const cards = pickCards(team, revealed);
-  // While drafting, red fills from the right; revealed, both sides read left
-  // to right, top to support.
-  const mirrored = side === "red" && !revealed;
+  // Both sides fill (and, revealed, read) from the top left to the bottom right.
   return (
     <div className={`relative ${animate ? "" : "draft-no-anim"}`} style={{ width: SIDE_W, height: 2 * ROW_H + GAP }}>
       {cards.map((card) => {
-        const box = slotBox(card.slot, mirrored);
+        const box = slotBox(card.slot);
         return (
           <div
             key={card.turn}
