@@ -25,7 +25,7 @@ const SPELL = { flash: 4, teleport: 12, smite: 11, ignite: 14, heal: 7, exhaust:
 // and champions as mock/db.json's playerlist. `skins`: the skin chosen in
 // finalization, as [seconds into finalization, skin number] from then on.
 // Some change their minds while the skin art is rising on the broadcast
-// (from about 2.5 s in, over two thirds of finalization: until about 12.5 s).
+// (from about 2.5 s in, over 10 s: until about 12.5 s).
 const MEMBERS = [
   { name: "Riot Tuxedo", position: "top", spells: ["flash", "teleport"], skins: [[0, 1]] },
   { name: "Player 1", position: "jungle", spells: ["flash", "smite"], skins: [[0, 1]] },

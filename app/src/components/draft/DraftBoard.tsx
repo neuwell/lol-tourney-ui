@@ -191,37 +191,33 @@ const slotBox = (slot: number) => {
   return { x, y: top ? 0 : ROW_H + GAP };
 };
 
-/** Share of finalization a chosen skin takes to rise (10 s of 15). */
-const RISE_SHARE = 2 / 3;
-/** How long a chosen skin takes to rise when finalization's length is unknown. */
-const DEFAULT_RISE_MS = 10_000;
+/** How long a chosen skin takes to rise from the bottom to the top, however long finalization is. */
+const RISE_MS = 10_000;
 
 /** How long after the reveal the cards have finished moving into their roles (the lift and glide in draft.css). */
 const settleMs = (turn: number) => 2300 + turn * 90;
 
 /**
  * The skin a player has chosen, over the champion's default art. It is
- * uncovered slowly from the bottom up, once, over `riseMs`: `waitMs` after
+ * uncovered slowly from the bottom up, once, over [`RISE_MS`]: `waitMs` after
  * the reveal (when the cards have moved into their roles), or as soon as its
  * art has loaded.
  * Choosing another skin meanwhile only swaps the art inside, so the rise
  * carries on where it was; each new art shows once it has loaded. A skin
  * Data Dragon has no art for (a chroma) shows as the default.
  */
-const SkinArt: React.FC<{ champion: string; skin: number; waitMs: number; riseMs: number }> = ({ champion, skin, waitMs, riseMs }) => {
+const SkinArt: React.FC<{ champion: string; skin: number; waitMs: number }> = ({ champion, skin, waitMs }) => {
   const mountedAt = useRef(Date.now());
   const [src, setSrc] = useState<string | null>(null);
   // When the rise starts, from when the first art loaded, and how long it
   // takes (ms), fixed then; null until then.
   const [rise, setRise] = useState<{ delay: number; duration: number } | null>(null);
-  const riseMsNow = useRef(riseMs);
-  riseMsNow.current = riseMs;
   useEffect(() => {
     let live = true;
     const show = (url: string) => {
       if (!live) return;
       setSrc(url);
-      setRise((r) => r ?? { delay: Math.max(0, mountedAt.current + waitMs - Date.now()), duration: riseMsNow.current });
+      setRise((r) => r ?? { delay: Math.max(0, mountedAt.current + waitMs - Date.now()), duration: RISE_MS });
     };
     const want = loadingArt(champion, skin);
     const img = new Image();
@@ -251,13 +247,12 @@ const SkinArt: React.FC<{ champion: string; skin: number; waitMs: number; riseMs
   );
 };
 
-const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean; riseMs: number }> = ({
+const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean }> = ({
   card,
   side,
   lookup,
   revealed,
   animate,
-  riseMs,
 }) => {
   const shownId = card.champion_id ?? card.hover_id;
   const champion = shownId !== null ? lookup.champions[shownId] : undefined;
@@ -283,7 +278,6 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
           champion={champion.key}
           skin={player.skin_num}
           waitMs={animate ? settleMs(card.turn) : 0}
-          riseMs={riseMs}
         />
       )}
       {/* A card no champion is on yet: its pick number, faint. */}
@@ -322,13 +316,12 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
  * A side's five cards, absolutely placed so a card glides to its new slot
  * when the roles are revealed.
  */
-const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean; riseMs: number }> = ({
+const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean }> = ({
   team,
   side,
   lookup,
   revealed,
   animate,
-  riseMs,
 }) => {
   const cards = pickCards(team, revealed);
   // Both sides fill (and, revealed, read) from the top left to the bottom right.
@@ -342,7 +335,7 @@ const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revea
             className="absolute top-0 left-0 draft-card-slot"
             style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: CARD_W, height: ROW_H, "--turn": card.turn } as React.CSSProperties}
           >
-            <PickCard card={card} side={side} lookup={lookup} revealed={revealed} animate={animate} riseMs={riseMs} />
+            <PickCard card={card} side={side} lookup={lookup} revealed={revealed} animate={animate} />
           </div>
         );
       })}
@@ -394,16 +387,15 @@ const BanRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup }> = ({
   );
 };
 
-const TeamBoard: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean; riseMs: number }> = ({
+const TeamBoard: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean }> = ({
   team,
   side,
   lookup,
   revealed,
   animate,
-  riseMs,
 }) => (
   <div className={`flex flex-col gap-6 ${side === "red" ? "items-end" : ""}`}>
-    <PickRow team={team} side={side} lookup={lookup} revealed={revealed} animate={animate} riseMs={riseMs} />
+    <PickRow team={team} side={side} lookup={lookup} revealed={revealed} animate={animate} />
     <BanRow team={team} side={side} lookup={lookup} />
   </div>
 );
@@ -468,15 +460,13 @@ const DraftBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const draft = state?.draft;
   const teams = state?.teams ?? { blue: "Blue", red: "Red" };
   const animate = useAnimateReveal(draft);
-  // The chosen skins rise over two thirds of finalization.
-  const riseMs = draft?.phase === "finalization" && draft.total_ms > 0 ? draft.total_ms * RISE_SHARE : DEFAULT_RISE_MS;
   return (
     <div className="draft-stage absolute inset-0">
       <Header draft={draft} teams={teams} />
       {draft ? (
         <div className="absolute inset-x-[40px] top-[190px] flex justify-between items-start">
-          <TeamBoard team={draft.blue} side="blue" lookup={lookup} revealed={draft.revealed} animate={animate} riseMs={riseMs} />
-          <TeamBoard team={draft.red} side="red" lookup={lookup} revealed={draft.revealed} animate={animate} riseMs={riseMs} />
+          <TeamBoard team={draft.blue} side="blue" lookup={lookup} revealed={draft.revealed} animate={animate} />
+          <TeamBoard team={draft.red} side="red" lookup={lookup} revealed={draft.revealed} animate={animate} />
         </div>
       ) : (
         <WaitingScreen lookup={lookup} />
