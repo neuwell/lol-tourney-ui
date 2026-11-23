@@ -26,6 +26,8 @@ thiserror = "2"
 tauri-plugin-log = "~2.2"
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["net", "sync", "time"] }
+# Serving the saved replay clips (with range requests, for video seeking).
+tower-http = { version = "0.6", features = ["fs"] }
 
 [dev-dependencies]
 ts-rs = { version = "11", features = ["no-serde-warnings"] }
@@ -44,4 +46,8 @@ windows = { version = "0.58", features = [
     "Win32_Graphics_Gdi",
     "Win32_System_WinRT",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
 ] }
+# The game's sound for replays (src/replay/audio.rs): WASAPI process loopback.
+wasapi = "0.19"

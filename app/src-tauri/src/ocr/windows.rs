@@ -36,6 +36,79 @@ impl GameWindow {
     }
 }
 
+/// Whether the game window is open, minimized or closed.
+pub enum GameWindowState {
+    Closed,
+    Minimized,
+    /// Its handle and client area on screen (x, y, width, height).
+    Open {
+        hwnd: isize,
+        rect: (i32, i32, i32, i32),
+    },
+}
+
+/// The game window, for the replay recorder.
+pub fn game_window_state() -> GameWindowState {
+    let Ok(hwnd) = (unsafe { FindWindowW(None, w!("League of Legends (TM) Client")) }) else {
+        return GameWindowState::Closed;
+    };
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        return GameWindowState::Minimized;
+    }
+    match client_rect() {
+        Some(rect) => GameWindowState::Open {
+            hwnd: hwnd.0 as isize,
+            rect,
+        },
+        None => GameWindowState::Closed,
+    }
+}
+
+/// The game window's client area on screen (x, y, width, height in
+/// pixels), for the replay recorder; `None` when it isn't open.
+pub fn client_rect() -> Option<(i32, i32, i32, i32)> {
+    let hwnd = GameWindow::find()?;
+    let mut client = RECT::default();
+    unsafe { GetClientRect(hwnd, &mut client) }.ok()?;
+    let (w, h) = (client.right - client.left, client.bottom - client.top);
+    if w < 1 || h < 1 {
+        return None;
+    }
+    let mut origin = POINT::default();
+    unsafe { ClientToScreen(hwnd, &mut origin) }.ok().ok()?;
+    Some((origin.x, origin.y, w, h))
+}
+
+/// The game's process id (its window's), for recording only its sound.
+pub fn process_id() -> Option<u32> {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    let hwnd = GameWindow::find()?;
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    (pid != 0).then_some(pid)
+}
+
+/// The DXGI output (monitor) of the first GPU that wholly contains the
+/// screen rectangle `(x, y, width, height)`: its index and the rectangle's
+/// offset in it, as ffmpeg's ddagrab takes them.
+pub fn dxgi_output_for(rect: (i32, i32, i32, i32)) -> Option<(u32, i32, i32)> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    let (x, y, w, h) = rect;
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
+    let adapter = unsafe { factory.EnumAdapters1(0) }.ok()?;
+    for i in 0.. {
+        let output = unsafe { adapter.EnumOutputs(i) }.ok()?;
+        let Ok(desc) = (unsafe { output.GetDesc() }) else {
+            continue;
+        };
+        let d = desc.DesktopCoordinates;
+        if x >= d.left && y >= d.top && x + w <= d.right && y + h <= d.bottom {
+            return Some((i, x - d.left, y - d.top));
+        }
+    }
+    None
+}
+
 impl FrameSource for GameWindow {
     fn grab(&mut self, region: Region) -> Result<Option<Frame>, String> {
         let Some(hwnd) = Self::find() else {

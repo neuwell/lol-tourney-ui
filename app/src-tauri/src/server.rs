@@ -5,6 +5,10 @@
 //!   (in dev builds, a redirect to the Vite dev server, which proxies `/ws` and `/api` back here)
 //! - `GET /api/state`: the current [`ViewState`] as JSON
 //! - `GET /ws`: WebSocket that sends the [`ViewState`] on connect and on every change
+//! - `GET /replay`: the replay scene (`replay.html`), and for it:
+//!   - `GET /api/replay/playlist`: what to play on load (the queue, else the newest clip)
+//!   - `POST /api/replay/playing`, `/finished`, `/stopped`: what it is playing
+//!   - `GET /replays/<file>`: the saved clips
 
 use std::{net::SocketAddr, sync::Arc};
 
@@ -15,12 +19,15 @@ use axum::{
     },
     http::{header, StatusCode, Uri},
     response::{IntoResponse, Redirect, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
+use serde::Deserialize;
 use tauri::{AppHandle, Url};
 use tokio::net::TcpListener;
+use tower_http::services::ServeDir;
 
+use crate::replay::{Playing, Playlist, Replays};
 use crate::state::{Tracker, ViewState};
 
 pub const DEFAULT_PORT: u16 = 3939;
@@ -29,6 +36,7 @@ pub const DEFAULT_PORT: u16 = 3939;
 struct ServerState {
     app: AppHandle,
     tracker: Arc<Tracker>,
+    replays: Arc<Replays>,
     /// Set in dev builds: the viewer is served by Vite instead of embedded assets.
     dev_url: Option<Url>,
 }
@@ -37,6 +45,7 @@ pub struct Viewer {
     listener: TcpListener,
     pub url: String,
     pub draft_url: String,
+    pub replay_url: String,
 }
 
 /// Bind the viewer server. Port comes from `VIEWER_PORT` (default 3939), localhost only.
@@ -46,30 +55,43 @@ pub async fn bind(app: &AppHandle) -> std::io::Result<Viewer> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(DEFAULT_PORT);
     let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
-    let (url, draft_url) = match dev_url(app) {
+    let (url, draft_url, replay_url) = match dev_url(app) {
         // Vite serves the page in dev and proxies /ws back to this server.
-        Some(dev) => (format!("{dev}viewer.html"), format!("{dev}draft.html")),
+        Some(dev) => (
+            format!("{dev}viewer.html"),
+            format!("{dev}draft.html"),
+            format!("{dev}replay.html"),
+        ),
         None => (
             format!("http://localhost:{port}/"),
             format!("http://localhost:{port}/draft"),
+            format!("http://localhost:{port}/replay"),
         ),
     };
     Ok(Viewer {
         listener,
         url,
         draft_url,
+        replay_url,
     })
 }
 
-pub async fn serve(viewer: Viewer, app: AppHandle, tracker: Arc<Tracker>) {
+pub async fn serve(viewer: Viewer, app: AppHandle, tracker: Arc<Tracker>, replays: Arc<Replays>) {
+    let clips = ServeDir::new(replays.dir());
     let state = ServerState {
         dev_url: dev_url(&app),
         app,
         tracker,
+        replays,
     };
     let router = Router::new()
         .route("/api/state", get(api_state))
         .route("/ws", get(ws_upgrade))
+        .route("/api/replay/playlist", get(replay_playlist))
+        .route("/api/replay/playing", post(replay_playing))
+        .route("/api/replay/finished", post(replay_finished))
+        .route("/api/replay/stopped", post(replay_stopped))
+        .nest_service("/replays", clips)
         .fallback(static_asset)
         .with_state(state);
     if let Err(e) = axum::serve(viewer.listener, router).await {
@@ -87,6 +109,31 @@ fn dev_url(app: &AppHandle) -> Option<Url> {
 
 async fn api_state(State(s): State<ServerState>) -> Json<ViewState> {
     Json(s.tracker.snapshot())
+}
+
+async fn replay_playlist(State(s): State<ServerState>) -> Json<Playlist> {
+    Json(s.replays.playlist())
+}
+
+async fn replay_playing(State(s): State<ServerState>, Json(playing): Json<Playing>) -> StatusCode {
+    s.replays.report_playing(playing);
+    StatusCode::NO_CONTENT
+}
+
+#[derive(Deserialize)]
+struct Finished {
+    file: String,
+    from_queue: bool,
+}
+
+async fn replay_finished(State(s): State<ServerState>, Json(f): Json<Finished>) -> StatusCode {
+    s.replays.finished(&f.file, f.from_queue);
+    StatusCode::NO_CONTENT
+}
+
+async fn replay_stopped(State(s): State<ServerState>) -> StatusCode {
+    s.replays.stopped();
+    StatusCode::NO_CONTENT
 }
 
 async fn ws_upgrade(ws: WebSocketUpgrade, State(s): State<ServerState>) -> Response {
@@ -116,6 +163,7 @@ async fn static_asset(State(s): State<ServerState>, uri: Uri) -> Response {
     let path = match uri.path() {
         "/" => "/viewer.html",
         "/draft" => "/draft.html",
+        "/replay" => "/replay.html",
         p => p,
     };
     if let Some(dev) = s.dev_url {

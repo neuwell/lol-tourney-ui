@@ -1,0 +1,54 @@
+name: pr-build
+
+# Builds the Windows installer for a pull request that has the `build`
+# label, to try a change on a broadcast PC before it is merged. Adding the
+# label starts a build; while the label stays, every push to the PR builds
+# again. The installers are attached to the run as an artifact
+# ("windows-installer", kept 14 days); nothing is released.
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+
+# A newer push to the same PR cancels the build in progress.
+concurrency:
+  group: pr-build-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  windows:
+    if: contains(github.event.pull_request.labels.*.name, 'build')
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: yarn
+          cache-dependency-path: app/yarn.lock
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - run: yarn install --frozen-lockfile
+
+      # beforeBuildCommand (tauri.windows.conf.json) fetches ffmpeg first.
+      - run: yarn tauri build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: |
+            app/src-tauri/target/release/bundle/nsis/*.exe
+            app/src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
+          retention-days: 14

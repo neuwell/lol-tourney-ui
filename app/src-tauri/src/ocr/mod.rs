@@ -14,6 +14,13 @@ mod sheet;
 #[cfg(windows)]
 mod windows;
 
+/// The game's process id, and the monitor (DXGI output) holding a screen area.
+#[cfg(windows)]
+pub use windows::{dxgi_output_for, process_id as game_process_id};
+/// The game window for the replay recorder: open (and where), minimized or closed.
+#[cfg(windows)]
+pub use windows::{game_window_state, GameWindowState};
+
 use std::time::{Duration, Instant};
 
 use serde::Serialize;

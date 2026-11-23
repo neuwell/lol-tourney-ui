@@ -7,4 +7,8 @@ export type ViewerInfo = { url: string | null,
 /**
  * The champion select scene.
  */
-draft_url: string | null, error: string | null, };
+draft_url: string | null, 
+/**
+ * The replay scene.
+ */
+replay_url: string | null, error: string | null, };
