@@ -203,6 +203,12 @@ impl LcuClient {
         self.get("/lol-champ-select/v1/session").await
     }
 
+    /// Where the client is in the game flow: `None`, `Lobby`, `ChampSelect`,
+    /// `GameStart`, `InProgress`, `EndOfGame`, ...
+    pub async fn gameflow_phase(&self) -> Result<Option<String>, LcuError> {
+        self.get("/lol-gameflow/v1/gameflow-phase").await
+    }
+
     /// A player's Riot ID by summoner ID, for when champion select hides it.
     pub async fn summoner_name(&self, summoner_id: u64) -> Result<Option<String>, LcuError> {
         let s: Option<Summoner> = self

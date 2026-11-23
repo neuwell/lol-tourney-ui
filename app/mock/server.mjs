@@ -29,6 +29,8 @@
 // turn (default 6). Point the app at it with DEV_LCU_URL:
 //   DEV_LCU_URL=http://localhost:3999/lcu yarn tauri dev
 //   GET /lcu/lol-champ-select/v1/session   the session (404 once the draft is over)
+//   GET /lcu/lol-gameflow/v1/gameflow-phase ChampSelect, then InProgress; Lobby after draft/lobby
+//   GET /mock/draft/lobby                  back to the lobby (no draft) until draft/reset or step
 //   GET /mock/draft/reset                  start the draft again
 //   GET /mock/draft/step?n=7               jump to the start of turn n (0-19; 20 = finalization)
 //
@@ -140,6 +142,8 @@ const parseTime = (s) => {
 // The draft clock: draft time 0 at wall time `draftStart`.
 const draftStepSec = Number(process.env.MOCK_DRAFT_STEP ?? 6);
 let draftStart = Date.now();
+// Set by /mock/draft/lobby: the client is back in the lobby (no draft) until reset.
+let inLobby = false;
 const draftTime = () => (Date.now() - draftStart) / 1000;
 const draftStatus = () => ({ draftTime: draftTime(), stepSec: draftStepSec });
 
@@ -160,12 +164,18 @@ const controls = {
   },
   "/mock/draft/reset": () => {
     draftStart = Date.now();
+    inLobby = false;
     return draftStatus();
+  },
+  "/mock/draft/lobby": () => {
+    inLobby = true;
+    return { ...draftStatus(), lobby: true };
   },
   "/mock/draft/step": (q) => {
     const n = Number(q.get("n"));
     if (!Number.isInteger(n) || n < 0) return { error: "n must be a turn number, e.g. ?n=7" };
     draftStart = Date.now() - (PLANNING_SEC + n * draftStepSec) * 1000;
+    inLobby = false;
     return draftStatus();
   },
   "/mock/speed": (q) => {
@@ -251,8 +261,15 @@ createServer((req, res) => {
     res.end(JSON.stringify(result));
     return;
   }
+  if (path === "/lcu/lol-gameflow/v1/gameflow-phase") {
+    // In champion select while the draft runs, then in the game; or in the lobby.
+    const phase = inLobby ? "Lobby" : sessionAt(draftTime(), { stepSec: draftStepSec }) ? "ChampSelect" : "InProgress";
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(phase));
+    return;
+  }
   if (path === "/lcu/lol-champ-select/v1/session") {
-    const session = sessionAt(draftTime(), { stepSec: draftStepSec });
+    const session = inLobby ? null : sessionAt(draftTime(), { stepSec: draftStepSec });
     res.writeHead(session ? 200 : 404, { "content-type": "application/json" });
     res.end(JSON.stringify(session ?? { errorCode: "RPC_ERROR", httpStatus: 404, message: "No active delegate" }));
     return;

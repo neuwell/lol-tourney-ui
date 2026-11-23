@@ -62,28 +62,28 @@ const useClock = (draft: Draft | null | undefined) => {
 };
 
 const Header: React.FC<{ draft?: Draft | null; teams: ViewState["teams"] }> = ({ draft, teams }) => {
-  const { seconds, left, share } = useClock(draft);
-  // Before the bans and picks and once the game is loading, no count: just
-  // what is about to happen. Finalization counts down in tenths.
-  const waiting = draft?.phase === "planning" ? "BAN PICK STARTING" : draft?.phase === "game_starting" ? "GAME STARTING" : null;
-  const clock =
-    seconds === null ? "--" : draft?.phase === "finalization" ? (Math.ceil(left / 100) / 10).toFixed(1) : String(seconds).padStart(2, "0");
+  const { seconds, share } = useClock(draft);
   const turn = draft?.turn;
-  const urgent = seconds !== null && seconds <= 5 && draft?.phase === "ban_pick";
+  // A count only while a player is choosing (a ban or a pick turn): between
+  // turns, in finalization and around the draft the client's clock isn't the
+  // time anyone has, so it shows what is going on instead.
+  const choosing = draft?.phase === "ban_pick" && !!turn;
+  const waiting = draft?.phase === "planning" ? "BAN PICK STARTING" : draft?.phase === "game_starting" ? "GAME STARTING" : null;
+  const label = waiting ?? (draft ? phaseTitle(draft) : "CHAMPION SELECT");
+  const clock = seconds === null ? "--" : String(seconds).padStart(2, "0");
+  const urgent = choosing && seconds !== null && seconds <= 5;
   return (
     <div className="draft-header absolute inset-x-0 top-0 h-[150px] flex items-stretch">
       <TeamTitle side="blue" name={teams.blue} active={turn?.side === "blue"} />
       <div className="w-[420px] shrink-0 flex flex-col items-center justify-center relative">
-        {waiting ? (
+        {!choosing ? (
           <div className="arcane-title arcane-gold text-[26px] font-bold tracking-[0.2em] whitespace-nowrap">
-            {waiting}
-            <LoadingDots />
+            {label}
+            {waiting && <LoadingDots />}
           </div>
         ) : (
           <>
-            <div className="arcane-title arcane-gold text-[22px] font-bold tracking-[0.3em]">
-              {draft ? phaseTitle(draft) : "CHAMPION SELECT"}
-            </div>
+            <div className="arcane-title arcane-gold text-[22px] font-bold tracking-[0.3em]">{label}</div>
             <div className={`arcane-num text-[64px] leading-none font-bold mt-1 ${urgent ? "draft-urgent" : "text-white"}`}>
               {clock}
             </div>
@@ -99,7 +99,7 @@ const Header: React.FC<{ draft?: Draft | null; teams: ViewState["teams"] }> = ({
           </div>
         )}
         {/* Drains from both ends toward the middle. */}
-        <div className={`absolute bottom-0 inset-x-0 h-[4px] flex justify-center ${waiting ? "invisible" : ""}`}>
+        <div className={`absolute bottom-0 inset-x-0 h-[4px] flex justify-center ${choosing ? "" : "invisible"}`}>
           <div
             className={`h-full ${turn?.side === "red" ? "bg-[var(--arcane-ruby)]" : turn?.side === "blue" ? "bg-[var(--arcane-sapphire)]" : "bg-[var(--arcane-gold)]"}`}
             style={{ width: `${share * 100}%`, transition: "width 100ms linear" }}
@@ -408,6 +408,49 @@ const TeamBoard: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; rev
   </div>
 );
 
+/** Rows of the waiting screen's champion parade, and how long each takes to go round (s). */
+const PARADE_ROWS = [150, 170, 160];
+
+/**
+ * Before champion select, a screen meant to be watched (viewers see it while
+ * the lobby gets ready): every champion's portrait, in English name order,
+ * gliding slowly across in rows (A at the top, Z at the bottom), dimmed
+ * behind the title. Nothing about the app or the client shows here; the
+ * Control Panel says whether the client is connected.
+ */
+const WaitingScreen: React.FC<{ lookup: Lookup }> = ({ lookup }) => {
+  const champions = Object.values(lookup.champions).sort((a, b) => a.name.localeCompare(b.name, "en"));
+  const per = Math.ceil(champions.length / PARADE_ROWS.length);
+  return (
+    <div className="absolute inset-x-0 top-[150px] bottom-0 overflow-hidden">
+      <div className="absolute inset-0 flex flex-col justify-center gap-5 draft-parade">
+        {PARADE_ROWS.map((seconds, r) => {
+          const row = champions.slice(r * per, (r + 1) * per);
+          return (
+            <div key={r} className="flex w-max gap-4 draft-parade-row" style={{ animationDuration: `${seconds}s` }}>
+              {/* Twice over, so the row runs on without a seam. */}
+              {[...row, ...row].map((c, i) => (
+                <img
+                  key={i}
+                  src={championImage(lookup.version, c.key)}
+                  className="w-[150px] h-[150px] shrink-0 rounded-md border border-[var(--arcane-gold-faint)]"
+                  alt=""
+                />
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 draft-parade-veil">
+        <div className="arcane-title arcane-gold text-[40px] font-bold tracking-[0.35em] whitespace-nowrap">
+          WAITING FOR CHAMPION SELECT
+          <LoadingDots />
+        </div>
+      </div>
+    </div>
+  );
+};
+
 /**
  * Whether the reveal should play: only if this page saw the draft before it
  * was revealed. A page (re)loaded after the reveal shows the result as it is.
@@ -436,12 +479,7 @@ const DraftBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
           <TeamBoard team={draft.red} side="red" lookup={lookup} revealed={draft.revealed} animate={animate} riseMs={riseMs} />
         </div>
       ) : (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
-          <div className="arcane-title arcane-gold text-[28px] tracking-[0.4em]">WAITING FOR CHAMPION SELECT</div>
-          <div className="text-white/50 text-[16px]">
-            {state?.lcu.error ?? (state?.tracking ? "League クライアントに接続しました" : "Control Panel で取得を開始してください")}
-          </div>
-        </div>
+        <WaitingScreen lookup={lookup} />
       )}
       <div className="absolute bottom-[18px] inset-x-0 text-center arcane-num text-white/35 text-[14px] tracking-[0.2em]">
         PATCH {version.split(".").slice(0, 2).join(".")}

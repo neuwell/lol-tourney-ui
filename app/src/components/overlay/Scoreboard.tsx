@@ -181,7 +181,7 @@ const BasePanel: React.FC<{ base: TeamBase; now: number; side: Side }> = ({ base
   // Inhibitors next to the bar, nexus turrets on the outside (mirrored for blue).
   return (
     <div
-      className={`${PANEL} relative rounded-b-md h-12 flex items-center gap-0.5 ${
+      className={`${PANEL} overlay-bg-bar relative rounded-b-md h-12 flex items-center gap-0.5 ${
         side === "blue" ? "flex-row-reverse px-1.5" : "px-1.5"
       }`}
     >
@@ -210,7 +210,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
     // built-in browser can be an older Chromium that ignores Tailwind 4's
     // `translate` property, which left the bar shifted right.
     <div className="absolute top-0 left-0 right-0 mx-auto w-[920px]">
-      <div className={`relative flex items-stretch ${PANEL} rounded-b-lg overflow-hidden`}>
+      <div className={`relative flex items-stretch ${PANEL} overlay-bg-bar rounded-b-lg overflow-hidden`}>
         {/* Side colour bars that fade out top and bottom. */}
         <div className={`absolute left-0 inset-y-2 w-1 rounded-full ${SIDE.blue.accent}`} />
         <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent}`} />

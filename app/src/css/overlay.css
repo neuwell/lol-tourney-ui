@@ -27,6 +27,8 @@
   .overlay-bg-well { background: rgb(var(--overlay-bg-rgb) / 0.55); }
   .overlay-bg-soft { background: rgb(var(--overlay-bg-rgb) / 0.68); }
   .overlay-bg-plate { background: rgb(var(--overlay-bg-rgb) / 0.82); }
+  /* The top bar (scoreboard and its base panels): denser than other panels, to read over any game scene. */
+  .overlay-bg-bar { background: rgb(var(--overlay-bg-rgb) / 0.88); }
   .overlay-bg-solid { background: rgb(var(--overlay-bg-rgb) / 0.92); }
   .overlay-bg-full { background: rgb(var(--overlay-bg-rgb)); }
 
