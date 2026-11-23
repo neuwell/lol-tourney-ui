@@ -299,7 +299,7 @@ const GameStatus: React.FC = () => {
                   <Line className={BAD}>Viewer サーバーを起動できませんでした: {viewer?.error ?? "不明なエラー"}</Line>
                 )}
                 <p className={`mt-2 text-xs ${faint}`}>
-                  幅 1920・高さ 1080 で追加してください。試合中の画面は背景が透過され、バンピックの画面は背景つきです。リプレイの画面は「リプレイ」タブを見てください
+                  幅 1920・高さ 1080 で追加してください。試合中の画面は背景が透過され、バンピックの画面は背景つきです。リプレイの画面は「シーンがアクティブになったときにブラウザを更新」を ON、「表示されていないときにソースをシャットダウン」を OFF にしてください（読み込むたびに、キューがあればキューを順に、なければ最新の保存動画を再生し、別のシーンに切り替えても最後まで再生します）
                 </p>
               </section>
 
@@ -480,7 +480,7 @@ const GameStatus: React.FC = () => {
           </div>
         )}
 
-        {tab === "replay" && <ReplayPanel replayUrl={viewer?.replay_url ?? null} />}
+        {tab === "replay" && <ReplayPanel />}
 
         {tab === "logs" && (
           <div className={columns}>

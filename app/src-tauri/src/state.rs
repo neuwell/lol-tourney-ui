@@ -440,6 +440,7 @@ impl Tracker {
             if !self.tx.borrow().tracking {
                 continue;
             }
+            let mut clear = false;
             let (status, draft) = match self.lcu.champ_select().await {
                 Ok(Some(session)) => {
                     self.look_up_names(&session).await;
@@ -451,13 +452,22 @@ impl Tracker {
                     };
                     (status, Some(draft::compute(&session, &names)))
                 }
-                Ok(None) => (
-                    LcuStatus {
-                        connected: true,
-                        ..LcuStatus::default()
-                    },
-                    None,
-                ),
+                Ok(None) => {
+                    // Back in the lobby (or nowhere): the waiting screen again.
+                    // Loading into the game or in it, the last draft stays.
+                    if let Ok(Some(phase)) = self.lcu.gameflow_phase().await {
+                        if draft::is_idle_phase(&phase) {
+                            clear = true;
+                        }
+                    }
+                    (
+                        LcuStatus {
+                            connected: true,
+                            ..LcuStatus::default()
+                        },
+                        None,
+                    )
+                }
                 Err(e) => (
                     LcuStatus {
                         error: Some(e.to_string()),
@@ -472,8 +482,9 @@ impl Tracker {
                     log::info!("LCU: {status:?}");
                 }
                 s.lcu = status;
-                // Outside champion select the last draft stays on screen.
-                if draft.is_some() && s.draft != draft {
+                // Outside champion select the last draft stays on screen,
+                // until the client is back in the lobby.
+                if (draft.is_some() || clear) && s.draft != draft {
                     s.draft = draft;
                     changed = true;
                 }

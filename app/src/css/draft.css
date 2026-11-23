@@ -37,6 +37,18 @@
   .draft-arrow { animation: draft-nudge 0.9s ease-in-out infinite; }
   @keyframes draft-nudge { 50% { opacity: 0.35; } }
 
+  /* The waiting screen's parade: rows of portraits gliding left, round and
+     round (each row is its list twice, so -50% lands where it began), dimmed
+     and faded at the edges under the title. */
+  .draft-parade { opacity: 0.42; }
+  .draft-parade-row { animation: draft-parade 160s linear infinite; }
+  @keyframes draft-parade { to { transform: translateX(-50%); } }
+  .draft-parade-veil {
+    background:
+      linear-gradient(90deg, rgb(var(--overlay-bg-rgb)) 0%, transparent 14%, transparent 86%, rgb(var(--overlay-bg-rgb)) 100%),
+      radial-gradient(ellipse 45% 30% at 50% 50%, rgb(var(--overlay-bg-rgb) / 0.85), transparent 100%);
+  }
+
   /* Pick cards. */
   .draft-card {
     position: relative;
@@ -146,23 +158,19 @@
   .draft-ban-slash {
     position: absolute;
     inset: 0;
-    /* A grey line with thin dark edges, to stand out on light art too. */
+    /* A flat grey line, no edges. */
     background: linear-gradient(
       to top right,
-      transparent calc(50% - 3px),
-      rgb(0 0 0 / 0.45) calc(50% - 3px),
-      rgb(0 0 0 / 0.45) calc(50% - 2px),
+      transparent calc(50% - 2px),
       #a8a8a8 calc(50% - 2px),
       #a8a8a8 calc(50% + 2px),
-      rgb(0 0 0 / 0.45) calc(50% + 2px),
-      rgb(0 0 0 / 0.45) calc(50% + 3px),
-      transparent calc(50% + 3px)
+      transparent calc(50% + 2px)
     );
     animation: draft-fade-in 400ms 200ms ease-out both;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .draft-card-active, .draft-ban-active, .draft-arrow, .draft-picking, .draft-urgent, .draft-card-shuffle, .draft-dots > span { animation: none; }
+    .draft-card-active, .draft-ban-active, .draft-arrow, .draft-picking, .draft-urgent, .draft-card-shuffle, .draft-dots > span, .draft-parade-row { animation: none; }
     .draft-card-slot { transition-duration: 1ms; }
     .draft-skin-rise { animation-duration: 1ms !important; }
     .draft-skin-edge { display: none; }

@@ -1,16 +1,16 @@
 import React, { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Clip } from "../bindings/Clip";
 import type { RecordSettings } from "../bindings/RecordSettings";
 import { useReplayState } from "../hooks/useReplayState";
-import { BAD, button, card, code, faint, GOOD, grey, Line, muted, sectionTitle, WARN } from "./panel";
+import { BAD, button, card, faint, GOOD, grey, Line, muted, sectionTitle, WARN } from "./panel";
 
 /*
  * The Control Panel's リプレイ tab, in two columns:
  * - left: the recorder (what it is doing; turned on above the tabs), the buttons that save the
  *   last 15/20/30 seconds, what the replay scene is playing with the seconds
- *   left, the recording's quality settings, and the scene's URL for OBS.
+ *   left, and the recording's quality settings (the scene's URL for OBS is on
+ *   the 配信 tab).
  * - right: the queue (played in order the next time the replay scene loads,
  *   instead of the newest clip) and the saved clips, newest first (each can
  *   be deleted, with a second click to confirm).
@@ -61,10 +61,9 @@ const savedAt = (clip: Clip) => {
   return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 };
 
-const ReplayPanel: React.FC<{ replayUrl: string | null }> = ({ replayUrl }) => {
+const ReplayPanel: React.FC = () => {
   const state = useReplayState();
   const [error, setError] = useState<string>();
-  const [copied, setCopied] = useState(false);
   // The clip whose 削除 was clicked once: a second click deletes it.
   const [confirmDelete, setConfirmDelete] = useState<string>();
   const settings = state?.settings ?? DEFAULT_SETTINGS;
@@ -100,13 +99,6 @@ const ReplayPanel: React.FC<{ replayUrl: string | null }> = ({ replayUrl }) => {
   };
 
   const lastError = error ?? state?.save_error ?? null;
-
-  const copyUrl = async () => {
-    if (!replayUrl) return;
-    await navigator.clipboard.writeText(replayUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
 
   return (
     <div className="grid grid-cols-2 gap-3 items-start">
@@ -215,28 +207,6 @@ const ReplayPanel: React.FC<{ replayUrl: string | null }> = ({ replayUrl }) => {
           </div>
         </section>
 
-        {/* OBS */}
-        <section className={card}>
-          <h2 className={sectionTitle}>OBS のブラウザソース（リプレイ）</h2>
-          {replayUrl ? (
-            <div className="flex items-center gap-2 min-w-0">
-              <code className={`flex-1 min-w-0 h-8 leading-8 truncate ${code}`} title={replayUrl}>
-                {replayUrl}
-              </code>
-              <button onClick={copyUrl} className={`${grey} w-32`}>
-                {copied ? "コピーしました" : "URL をコピー"}
-              </button>
-              <button onClick={() => openUrl(replayUrl)} className={`${grey} w-32`}>
-                ブラウザで開く
-              </button>
-            </div>
-          ) : (
-            <Line className={BAD}>Viewer サーバーを起動できませんでした</Line>
-          )}
-          <p className={`mt-2 text-xs ${faint}`}>
-            幅 1920・高さ 1080 で追加し、「シーンがアクティブになったときにブラウザを更新」を ON、「表示されていないときにソースをシャットダウン」を OFF にしてください。読み込むたびに、キューがあればキューを順に、なければ最新の保存動画を再生し、別のシーンに切り替えても最後まで再生します
-          </p>
-        </section>
       </div>
 
       <div className="space-y-3 min-w-0">

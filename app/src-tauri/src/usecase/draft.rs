@@ -356,6 +356,25 @@ pub fn missing_names(session: &ChampSelectSession) -> Vec<u64> {
         .collect()
 }
 
+/// Game flow phases where no draft is under way or about to be played: the
+/// client is in the lobby, queueing, or done with a game. The champion select
+/// scene goes back to waiting. Any other phase (`ChampSelect`, `GameStart`,
+/// `InProgress`, and any unknown) keeps the last draft on screen.
+pub fn is_idle_phase(phase: &str) -> bool {
+    matches!(
+        phase,
+        "None"
+            | "Lobby"
+            | "Matchmaking"
+            | "CheckedIntoTournament"
+            | "ReadyCheck"
+            | "WaitingForStats"
+            | "PreEndOfGame"
+            | "EndOfGame"
+            | "TerminatedInError"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -591,5 +610,21 @@ mod tests {
         let mut s = mock_session();
         s.timer.is_infinite = true;
         assert_eq!(compute(&s, &HashMap::new()).ends_at_ms, None);
+    }
+
+    #[test]
+    fn the_draft_stays_until_the_lobby() {
+        for phase in ["Lobby", "None", "EndOfGame", "Matchmaking"] {
+            assert!(is_idle_phase(phase), "{phase}");
+        }
+        for phase in [
+            "ChampSelect",
+            "GameStart",
+            "InProgress",
+            "Reconnect",
+            "Something",
+        ] {
+            assert!(!is_idle_phase(phase), "{phase}");
+        }
     }
 }
