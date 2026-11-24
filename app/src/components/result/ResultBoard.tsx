@@ -18,7 +18,7 @@ import { BaronIcon, ElementIcon, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, 
  * - header: both teams' kills, WIN / LOSS and the game time;
  * - the players side by side by role: items (at the outer edge), champion,
  *   name, K/D/A, damage dealt to champions (large, with a bar), gold, and
- *   the CS difference to the lane opponent at 15:00;
+ *   CS at 15:00 (in gold when ahead of the lane opponent);
  * - the teams' objectives and bans;
  * - the gold difference over time, with the barons, elders, souls and
  *   inhibitors on it, and the biggest swings labelled with what happened then.
@@ -255,12 +255,13 @@ const Items: React.FC<{ items: number[]; version: string; side: TeamSide }> = ({
 
 /**
  * One player, from the screen's outer edge inwards: items, champion, name
- * and K/D/A, damage dealt to champions (the most stands out), gold, and the
- * CS difference to the lane opponent at 15:00.
+ * and K/D/A, damage dealt to champions (the most stands out), gold, and CS
+ * at 15:00 (in gold when ahead of the lane opponent).
  */
 const PlayerCell: React.FC<{ row: Row; opp?: Row; side: TeamSide; version: string; maxDamage: number }> = ({ row, opp, side, version, maxDamage }) => {
   const red = side === "red";
-  const cs15 = row.cs15 !== null && opp?.cs15 != null ? row.cs15 - opp.cs15 : null;
+  // Ahead of the lane opponent at 15:00: in gold.
+  const ahead15 = row.cs15 !== null && opp?.cs15 != null && row.cs15 > opp.cs15;
   const top = row.damage !== null && row.damage === maxDamage && maxDamage > 0;
   const align = red ? "items-start" : "items-end";
   return (
@@ -292,11 +293,11 @@ const PlayerCell: React.FC<{ row: Row; opp?: Row; side: TeamSide; version: strin
         <div className="arcane-num font-bold text-[22px] leading-none text-white">{row.gold !== null ? k(row.gold) : "—"}</div>
         <div className="arcane-title text-[11px] tracking-[0.15em] text-white/45 mt-1">GOLD</div>
       </div>
-      <div className={`flex flex-col ${align} w-[64px] shrink-0`} title="15:00 の CS の差（対面と）">
-        <div className={`arcane-num font-bold text-[22px] leading-none ${cs15 !== null && cs15 > 0 ? "arcane-gold" : "text-white"}`}>
-          {cs15 === null ? "—" : `${cs15 > 0 ? "+" : ""}${cs15}`}
+      <div className={`flex flex-col ${align} w-[72px] shrink-0`} title="15:00 時点の CS（対面より多ければ金色）">
+        <div className={`arcane-num font-bold text-[22px] leading-none ${ahead15 ? "arcane-gold" : "text-white"}`}>
+          {row.cs15 ?? "—"}
         </div>
-        <div className="arcane-title text-[11px] tracking-[0.15em] text-white/45 mt-1">CS@15</div>
+        <div className="arcane-title text-[11px] tracking-[0.15em] text-white/45 mt-1 whitespace-nowrap">CS 15MIN</div>
       </div>
     </div>
   );
