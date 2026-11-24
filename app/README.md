@@ -117,7 +117,7 @@ yarn tauri dev        # ゲームを起動中の PC で、本物のゲームに�
 
 モックは `db.json`（または `MOCK_SCENARIO` のファイル）が変わると自動で読み直すので、デモデータを編集しても再起動は要りません。
 
-`yarn mock:time` などは、`MOCK_URL` があればそこへ、なければ `DEV_LOL_API_URL` の向き先（devcontainer では compose の `mock`）へ、どちらもなければ `http://localhost:3999` へ送ります。時間を巻き戻すと、アプリはその時刻より後に記録したドラゴンなど（OCR・手動入力）を捨てます。記録が全部消えるのは、別の試合（選手とチャンピオンの組み合わせが違う）が始まったときだけです。
+`yarn mock:time` などは、`MOCK_URL` があればそこへ、なければ `DEV_LOL_API_URL` の向き先（devcontainer では compose の `mock`）へ、どちらもなければ `http://localhost:3999` へ送ります。時間を巻き戻すと、アプリはその時刻より後に記録したドラゴンなど（OCR・手動入力）を表示しなくなります（記録は残り、時間が進むとまた表示されます）。記録が消えるのは、ゲームが始まったとき（0:00 付近で `GameStart` が届いたとき）だけです。モックで消したいときは `yarn mock:time 0:00` で始めからにしてアプリを起動し直してください。
 
 クールダウンは本物の API にはありません。表示を試すため、モックではサモナースペルやアイテムに `cooldownDemo: { total, period, offset }` を書くと、`period` 秒ごとに使ったものとして `cooldown: { remaining, total }` を返します（`db.json` では両チームの TOP のフラッシュに設定済み）。
 
