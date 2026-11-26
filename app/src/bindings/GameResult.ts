@@ -7,10 +7,6 @@ import type { TeamSide } from "./TeamSide";
 
 export type GameResult = { 
 /**
- * The game this is ([`super::timeline::game_key`]).
- */
-game: string, 
-/**
  * The last game time seen, seconds.
  */
 game_time: number, 

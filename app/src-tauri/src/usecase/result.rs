@@ -28,8 +28,6 @@ use crate::repository::game_events::GameEvent;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GameResult {
-    /// The game this is ([`super::timeline::game_key`]).
-    pub game: String,
     /// The last game time seen, seconds.
     pub game_time: f64,
     /// Who won: from the end-of-game stats, or set in the Control Panel
@@ -193,9 +191,8 @@ pub struct EogPlayer {
 }
 
 impl GameResult {
-    pub fn new(game: &str, bans: (Vec<i32>, Vec<i32>)) -> Self {
+    pub fn new(bans: (Vec<i32>, Vec<i32>)) -> Self {
         Self {
-            game: game.to_string(),
             game_time: 0.0,
             winner: None,
             winner_manual: None,
@@ -737,7 +734,7 @@ mod tests {
 
     #[test]
     fn a_frame_a_minute_and_rewinds_drop_later_ones() {
-        let mut r = GameResult::new("g", (vec![1], vec![2]));
+        let mut r = GameResult::new((vec![1], vec![2]));
         let roster = Roster::default();
         let sb = Scoreboard::default();
         let (d, b) = (no_dragons(), no_barons());
@@ -782,7 +779,7 @@ mod tests {
         assert_eq!(a.items, [3089, 0, 6]);
         assert_eq!(eog.players[1].name, "B");
 
-        let mut r = GameResult::new("g", (vec![], vec![]));
+        let mut r = GameResult::new((vec![], vec![]));
         r.set_winner(Some(Blue));
         r.set_eog(eog);
         assert_eq!(r.winner, Some(Blue));
@@ -867,7 +864,7 @@ mod tests {
             ]
         );
         // The match history wins over the end-of-game stats, whichever comes first.
-        let mut r = GameResult::new("g", (vec![], vec![]));
+        let mut r = GameResult::new((vec![], vec![]));
         r.set_game_id(614300856);
         assert_eq!(r.match_status, "waiting");
         r.set_eog(m);

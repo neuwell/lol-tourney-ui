@@ -34,10 +34,16 @@ use std::time::{Duration, Instant};
 
 use super::{RecordSettings, RecorderStatus, Replays, LENGTHS};
 
-/// How far down the crop reaches, as a fraction of the window's height:
-/// just above the spectator's scoreboard and replay timeline (from y≈785 at
-/// 1080p; 774 is the nearest 16:9 height in steps of 18 px).
-const CROP_BOTTOM: f64 = 774.0 / 1080.0;
+/// The spectator HUD around the recorded part, in px of a 1080p window
+/// (measured on a replay at the default HUD scale; it scales with the
+/// window's height). The crop stays a few px clear of each:
+/// - the scoreboard at the bottom middle, from y≈846;
+const HUD_SCOREBOARD_TOP: f64 = 842.0;
+/// - the minimap at the bottom right, from x≈1637 (283 px from the right
+///   edge), from y≈795, above the crop's bottom: the crop ends left of it;
+const HUD_MINIMAP_FROM_RIGHT: f64 = 287.0;
+/// - the players' frames down both edges, up to x≈80.
+const HUD_SIDE_FRAMES: f64 = 84.0;
 /// How much the buffer keeps: the longest clip plus a margin for the cut
 /// starting at a key frame.
 const BUFFER_KEEP: Duration = Duration::from_secs(33);
@@ -90,7 +96,8 @@ fn ffmpeg() -> Command {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Source {
     /// The recorded part of the game window ([`crop`]): its window handle,
-    /// the part's place on screen and size, and the client area's size.
+    /// the part's place on screen and size, and the client area's left edge
+    /// on screen and size.
     #[cfg_attr(not(windows), allow(dead_code))]
     Window {
         hwnd: isize,
@@ -98,6 +105,7 @@ enum Source {
         y: i32,
         width: i32,
         height: i32,
+        client_x: i32,
         client_width: i32,
         client_height: i32,
     },
@@ -188,6 +196,7 @@ fn source() -> Result<Found, String> {
                     y,
                     width,
                     height,
+                    client_x: rect.0,
                     client_width: rect.2,
                     client_height: rect.3,
                 })
@@ -198,16 +207,26 @@ fn source() -> Result<Found, String> {
     Err("録画は Windows でのみ使えます".to_string())
 }
 
-/// The part of the game window recorded: from the top down to just above
-/// the scoreboard, 16:9, centred (the side panels and the minimap fall
-/// outside). Sizes are multiples of 18 px high (32 px wide), so they stay
-/// exactly 16:9 and even for the encoder. At 1080p: 1376x774 from x=272.
+/// The part of the game window recorded, as large as the HUD allows: 16:9
+/// from the top down to just above the scoreboard, between the players'
+/// frames and left of the minimap; centred if that fits, else as far right
+/// as the minimap lets it. Sizes are even for the encoder, so 16:9 to within
+/// a pixel (the replay scene scales it to the screen). At 1080p: 1496x842
+/// from x=137 (it was 1376x774, centred).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn crop((x, y, width, height): (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
-    let h = ((height as f64 * CROP_BOTTOM) as i32 / 18 * 18).max(18);
-    let w = (h / 9 * 16).min(width / 32 * 32);
-    let h = w / 16 * 9;
-    (x + (width - w) / 2, y, w, h)
+    let scale = height as f64 / 1080.0;
+    let even = |n: f64| (n as i32) & !1;
+    let left_limit = (HUD_SIDE_FRAMES * scale).ceil() as i32;
+    let right_limit = width - (HUD_MINIMAP_FROM_RIGHT * scale).ceil() as i32;
+    let mut h = even(HUD_SCOREBOARD_TOP * scale).max(18);
+    let mut w = even((h as f64 * 16.0 / 9.0).round());
+    if w > right_limit - left_limit {
+        w = even((right_limit - left_limit) as f64).max(32);
+        h = even(w as f64 * 9.0 / 16.0);
+    }
+    let left = ((width - w) / 2).min(right_limit - w).max(0);
+    (x + left, y, w, h)
 }
 
 /// The first encoder that works on this PC (a GPU's may be listed but fail
@@ -355,8 +374,10 @@ fn record_args(
         (
             Source::Window {
                 hwnd,
+                x,
                 width,
                 height,
+                client_x,
                 client_width,
                 client_height,
                 ..
@@ -364,7 +385,7 @@ fn record_args(
             Capture::Wgc,
         ) => {
             // The crop is in the client area, not on the screen.
-            let left = (client_width - width) / 2;
+            let left = x - client_x;
             let right = client_width - width - left;
             let bottom = client_height - height;
             let wgc = format!(
@@ -835,20 +856,24 @@ mod tests {
 
     #[test]
     fn crops_the_middle_above_the_scoreboard() {
-        assert_eq!(crop((0, 0, 1920, 1080)), (272, 0, 1376, 774));
-        assert_eq!(crop((100, 50, 2560, 1440)), (100 + 368, 50, 1824, 1026));
+        // Clear of the scoreboard (y 846), the minimap (x 1637) and the
+        // players' frames (x 80) at 1080p.
+        assert_eq!(crop((0, 0, 1920, 1080)), (137, 0, 1496, 842));
+        assert_eq!(crop((100, 50, 2560, 1440)), (100 + 183, 50, 1994, 1122));
         for rect in [
             (0, 0, 1920, 1080),
             (0, 0, 2560, 1440),
             (0, 0, 1280, 720),
             (0, 0, 3840, 2160),
         ] {
-            let (_, _, w, h) = crop(rect);
-            assert_eq!(w * 9, h * 16, "{rect:?}");
-            assert!(
-                w % 2 == 0 && h % 2 == 0 && w <= rect.2 && h <= rect.3,
-                "{rect:?}"
-            );
+            let (x, _, w, h) = crop(rect);
+            let scale = rect.3 as f64 / 1080.0;
+            // 16:9 to within a pixel; even; inside the window and the HUD.
+            assert!((w as f64 * 9.0 - h as f64 * 16.0).abs() <= 16.0, "{rect:?}");
+            assert!(w % 2 == 0 && h % 2 == 0, "{rect:?}");
+            assert!(h as f64 <= 846.0 * scale, "{rect:?}");
+            assert!(x as f64 >= 80.0 * scale, "{rect:?}");
+            assert!((x + w) as f64 <= rect.2 as f64 - 283.0 * scale, "{rect:?}");
         }
     }
 
@@ -860,6 +885,7 @@ mod tests {
             y: 20,
             width: 2560,
             height: 1440,
+            client_x: 10,
             client_width: 2560,
             client_height: 1440,
         };
@@ -888,6 +914,7 @@ mod tests {
             y: 0,
             width: 1920,
             height: 1080,
+            client_x: 0,
             client_width: 1920,
             client_height: 1080,
         };
@@ -912,6 +939,7 @@ mod tests {
             y: 0,
             width: 1920,
             height: 1080,
+            client_x: 1920,
             client_width: 1920,
             client_height: 1080,
         };
@@ -940,10 +968,11 @@ mod tests {
     fn wgc_captures_the_window_cropped_in_its_client_area() {
         let src = Source::Window {
             hwnd: 4660,
-            x: 272,
+            x: 137,
             y: 0,
-            width: 1376,
-            height: 774,
+            width: 1496,
+            height: 842,
+            client_x: 0,
             client_width: 1920,
             client_height: 1080,
         };
@@ -956,7 +985,7 @@ mod tests {
         )
         .join(" ");
         assert!(joined.contains(
-            "gfxcapture=hwnd=4660:capture_cursor=0:capture_border=0:display_border=0:max_framerate=60:crop_left=272:crop_top=0:crop_right=272:crop_bottom=306"
+            "gfxcapture=hwnd=4660:capture_cursor=0:capture_border=0:display_border=0:max_framerate=60:crop_left=137:crop_top=0:crop_right=287:crop_bottom=238"
         ), "{joined}");
         assert!(joined.contains("-fps_mode cfr"));
         assert!(!joined.contains("-vf"));

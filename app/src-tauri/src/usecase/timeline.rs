@@ -2,11 +2,13 @@
 //! client's API reports: objectives read from the announcement banner (OCR)
 //! and entered in the Control Panel, each at the game time it was recorded.
 //!
-//! - It belongs to one game, told apart by its players and champions
-//!   ([`game_key`]), and is cleared only when a different game starts.
-//! - A spectator or replay can be rewound: then whatever was recorded after
-//!   the time rewound to is dropped. Played forward again, those objectives
-//!   are read again as they happen.
+//! - Nothing in it is ever dropped by itself: it is cleared only when a game
+//!   starts (the caller sees the client come up with a `GameStart` at the
+//!   beginning of a game), or taken back one by one from the Control Panel.
+//! - A spectator or replay can be rewound: what was recorded after the time
+//!   on screen is kept but not shown ([`Timeline::as_of`]) until the game
+//!   gets there again. Seen again then (the banner read a second time), the
+//!   same take is not added twice ([`Timeline::push`]).
 //! - It is saved to a file (by the caller) so it survives restarting the app
 //!   mid-game.
 //!
@@ -22,17 +24,16 @@ use super::{
     dragons::ManualDragon,
     side::TeamSide,
 };
-use crate::repository::players::Player;
 
-/// A take recorded here and an API event of the same kind and team this close
-/// in game time (seconds) are the same take. The banner shows a few seconds
-/// after the kill; the same objective never comes back this soon.
+/// Two takes of the same kind by the same team this close in game time
+/// (seconds) are one take: a banner read twice, or an API event and the
+/// banner after it. The same objective never comes back this soon.
 pub const SAME_TAKE_WINDOW_SECS: f64 = 30.0;
 
-/// The game time the client reports can step back a little without a rewind
-/// (a spectator or replay catching up): only a step back further than this
-/// drops what was recorded after it.
-pub const REWIND_SLACK_SECS: f64 = 3.0;
+/// What was recorded up to this far (seconds) past the game time on screen
+/// still shows: the time is polled once a second, and a take is recorded at
+/// the last polled time.
+pub const SHOWN_AHEAD_SECS: f64 = 3.0;
 
 /// Whether a take at `time` by `side` is one of the API's `takes`.
 pub fn reported_by_api(side: TeamSide, time: f64, api: &[(TeamSide, f64)]) -> bool {
@@ -84,47 +85,82 @@ impl OwnEvent {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Timeline {
-    /// The game these belong to ([`game_key`]); empty before any.
-    pub game: String,
     /// Oldest first.
     pub events: Vec<OwnEvent>,
 }
 
+impl OwnEvent {
+    /// Whether `self` and `other` are the same take seen twice: the same kind
+    /// of objective, by the same team, close in time. Hand counts of grubs are
+    /// never the same take.
+    fn same_take(&self, other: &OwnEvent) -> bool {
+        use OwnEvent::*;
+        let same_kind = matches!(
+            (self, other),
+            (Dragon { side: a, .. }, Dragon { side: b, .. })
+                | (Baron { side: a, .. }, Baron { side: b, .. })
+                | (Herald { side: a, .. }, Herald { side: b, .. })
+                | (GrubsBanner { side: a, .. }, GrubsBanner { side: b, .. })
+                if a == b
+        );
+        same_kind && (self.time() - other.time()).abs() <= SAME_TAKE_WINDOW_SECS
+    }
+}
+
 impl Timeline {
-    /// Switches to `game`, clearing everything if it is a different one.
-    /// Returns whether it was cleared.
-    /// A player list that lacks some of the current game's players (still
-    /// loading, or someone reconnecting) is the same game, not a new one.
-    pub fn enter_game(&mut self, game: &str) -> bool {
-        if game.is_empty() || self.game == game {
+    /// Adds an event, keeping the timeline in time order, unless it is a take
+    /// already recorded (seen again after a rewind, or entered by hand after
+    /// the banner): then only a dragon's element is filled in if it was
+    /// missing. Returns whether the timeline changed.
+    pub fn push(&mut self, event: OwnEvent) -> bool {
+        if let Some(known) = self.events.iter_mut().find(|e| e.same_take(&event)) {
+            if let (
+                OwnEvent::Dragon { element: known, .. },
+                OwnEvent::Dragon {
+                    element: Some(new), ..
+                },
+            ) = (known, &event)
+            {
+                if known.is_none() {
+                    *known = Some(new.clone());
+                    return true;
+                }
+            }
             return false;
         }
-        let current: Vec<&str> = self.game.split(';').collect();
-        if game.split(';').all(|entry| current.contains(&entry)) {
-            return false;
-        }
-        self.game = game.to_string();
-        self.events.clear();
+        let at = self.events.partition_point(|e| e.time() <= event.time());
+        self.events.insert(at, event);
         true
     }
 
-    /// Adds an event, keeping the timeline in time order.
-    pub fn push(&mut self, event: OwnEvent) {
-        let at = self.events.partition_point(|e| e.time() <= event.time());
-        self.events.insert(at, event);
+    /// Clears everything (a game is starting). Returns whether there was anything.
+    pub fn clear(&mut self) -> bool {
+        let had = !self.events.is_empty();
+        self.events.clear();
+        had
     }
 
-    /// The game was rewound to `time`: drops what was recorded after it.
-    /// Returns whether anything was dropped.
-    pub fn rewind_to(&mut self, time: f64) -> bool {
-        let before = self.events.len();
-        self.events.retain(|e| e.time() <= time + REWIND_SLACK_SECS);
-        self.events.len() != before
+    /// What shows at game time `time`: what was recorded up to then. After a
+    /// rewind, the takes still ahead are left out until the game gets there.
+    pub fn as_of(&self, time: f64) -> Timeline {
+        Timeline {
+            events: self
+                .events
+                .iter()
+                .filter(|e| e.time() <= time + SHOWN_AHEAD_SECS)
+                .cloned()
+                .collect(),
+        }
     }
 
-    /// Removes the latest event `matches` accepts. Returns whether one was.
-    pub fn remove_last(&mut self, matches: impl Fn(&OwnEvent) -> bool) -> bool {
-        match self.events.iter().rposition(matches) {
+    /// Removes the latest event `matches` accepts among those showing at game
+    /// time `time` (see [`Timeline::as_of`]). Returns whether one was.
+    pub fn remove_last(&mut self, time: f64, matches: impl Fn(&OwnEvent) -> bool) -> bool {
+        match self
+            .events
+            .iter()
+            .rposition(|e| e.time() <= time + SHOWN_AHEAD_SECS && matches(e))
+        {
             Some(i) => {
                 self.events.remove(i);
                 true
@@ -183,25 +219,6 @@ impl Timeline {
     }
 }
 
-/// Tells one game from another: the champions on each team. Player names
-/// are left out: a spectator or replay may fill them in (or hide them) partway
-/// through. Empty while the player list is.
-pub fn game_key(players: &[Player]) -> String {
-    let mut entries: Vec<String> = players
-        .iter()
-        .map(|p| {
-            let champion = if p.raw_champion_name.is_empty() {
-                &p.champion_name
-            } else {
-                &p.raw_champion_name
-            };
-            format!("{}|{champion}", p.team)
-        })
-        .collect();
-    entries.sort();
-    entries.join(";")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,24 +232,75 @@ mod tests {
         }
     }
 
+    fn baron(side: TeamSide, time: f64) -> OwnEvent {
+        OwnEvent::Baron { side, time }
+    }
+
     #[test]
-    fn keeps_time_order_and_drops_what_came_after_a_rewind() {
+    fn keeps_time_order() {
         let mut t = Timeline::default();
         t.push(dragon(Blue, 600.0));
-        t.push(OwnEvent::Baron {
-            side: Red,
-            time: 1500.0,
-        });
+        t.push(baron(Red, 1500.0));
         t.push(dragon(Red, 300.0));
         assert_eq!(
             t.events.iter().map(OwnEvent::time).collect::<Vec<_>>(),
             [300.0, 600.0, 1500.0]
         );
-        // Rewound to 10:00: the take at 10:00 stays, the Baron at 25:00 goes.
-        assert!(t.rewind_to(600.0));
+    }
+
+    #[test]
+    fn a_rewind_hides_what_is_ahead_and_drops_nothing() {
+        let mut t = Timeline::default();
+        t.push(dragon(Blue, 300.0));
+        t.push(OwnEvent::Herald {
+            side: Red,
+            time: 840.0,
+        });
+        t.push(baron(Red, 1500.0));
+        // Back to 10:00 (or a moment at 0:00, or a seek landing on an earlier
+        // keyframe first): only what came before shows, nothing is lost.
+        assert_eq!(t.as_of(600.0).events.len(), 1);
+        assert!(t.as_of(0.0).events.is_empty());
+        assert_eq!(t.events.len(), 3);
+        // Played on, they show again.
+        assert_eq!(t.as_of(1500.0).events.len(), 3);
+        // Recorded at the last polled time, a take shows a moment early too.
+        assert_eq!(t.as_of(1498.0).barons().len(), 1);
+    }
+
+    #[test]
+    fn a_take_seen_again_is_not_added_twice() {
+        let mut t = Timeline::default();
+        assert!(t.push(dragon(Blue, 600.0)));
+        // The banner read again after a rewind, a little off in time.
+        assert!(!t.push(dragon(Blue, 604.0)));
+        // Read with its element: the element is filled in.
+        assert!(t.push(OwnEvent::Dragon {
+            side: Blue,
+            time: 601.0,
+            element: Some("Hextech".to_string())
+        }));
+        assert_eq!(t.dragons().len(), 1);
+        assert_eq!(t.dragons()[0].element.as_deref(), Some("Hextech"));
+        // The other team's, or the next dragon, is another take.
+        assert!(t.push(dragon(Red, 604.0)));
+        assert!(t.push(dragon(Blue, 900.0)));
+        assert_eq!(t.dragons().len(), 3);
+    }
+
+    #[test]
+    fn heralds_and_barons_leave_the_dragons_alone() {
+        let mut t = Timeline::default();
+        t.push(dragon(Blue, 300.0));
+        t.push(dragon(Red, 610.0));
+        t.push(OwnEvent::Herald {
+            side: Blue,
+            time: 615.0,
+        });
+        t.push(baron(Red, 620.0));
         assert_eq!(t.dragons().len(), 2);
-        assert!(t.barons().is_empty());
-        assert!(!t.rewind_to(900.0));
+        assert_eq!(t.heralds().len(), 1);
+        assert_eq!(t.barons().len(), 1);
     }
 
     #[test]
@@ -248,59 +316,34 @@ mod tests {
             time: 360.0,
         });
         assert_eq!(t.grubs(), GrubCounts { blue: 1, red: 2 });
-        t.rewind_to(340.0);
-        assert_eq!(t.grubs(), GrubCounts { blue: 1, red: 0 });
+        assert_eq!(t.as_of(340.0).grubs(), GrubCounts { blue: 1, red: 0 });
     }
 
     #[test]
-    fn clears_only_for_a_different_game() {
-        let mut t = Timeline::default();
-        assert!(t.enter_game("a"));
-        t.push(dragon(Blue, 600.0));
-        assert!(!t.enter_game("a"));
-        assert!(!t.enter_game(""), "an empty player list is no game");
-        assert_eq!(t.events.len(), 1);
-        assert!(t.enter_game("b"));
-        assert!(t.events.is_empty());
-    }
-
-    #[test]
-    fn a_partial_player_list_is_the_same_game() {
-        let mut t = Timeline::default();
-        t.enter_game("CHAOS|Zed;ORDER|Ahri");
-        t.push(dragon(Blue, 600.0));
-        assert!(!t.enter_game("ORDER|Ahri"));
-        assert!(!t.enter_game("CHAOS|Zed;ORDER|Ahri"));
-        assert_eq!(t.events.len(), 1);
-        assert!(t.enter_game("CHAOS|Zed;ORDER|Lux"));
-    }
-
-    #[test]
-    fn a_small_step_back_in_game_time_is_no_rewind() {
+    fn clears_only_when_asked() {
         let mut t = Timeline::default();
         t.push(dragon(Blue, 600.0));
-        assert!(!t.rewind_to(598.5));
-        assert!(t.rewind_to(590.0));
+        assert!(t.clear());
+        assert!(!t.clear());
     }
 
     #[test]
-    fn removes_the_latest_match() {
+    fn removes_the_latest_match_showing() {
         let mut t = Timeline::default();
         t.push(dragon(Blue, 300.0));
         t.push(dragon(Red, 600.0));
-        t.push(OwnEvent::Baron {
-            side: Blue,
-            time: 1300.0,
-        });
-        assert!(t.remove_last(|e| matches!(e, OwnEvent::Dragon { .. })));
-        assert_eq!(t.dragons()[0].side, Blue);
-        assert_eq!(t.events.len(), 2);
+        t.push(dragon(Red, 1300.0));
+        // Rewound to 11:00: the dragon at 21:40 isn't showing, so not "the latest".
+        assert!(t.remove_last(660.0, |e| matches!(e, OwnEvent::Dragon { .. })));
+        assert_eq!(
+            t.events.iter().map(OwnEvent::time).collect::<Vec<_>>(),
+            [300.0, 1300.0]
+        );
     }
 
     #[test]
-    fn saves_and_loads() {
+    fn saves_and_loads_and_reads_old_files() {
         let mut t = Timeline::default();
-        t.enter_game("a");
         t.push(OwnEvent::Dragon {
             side: Red,
             time: 312.5,
@@ -313,24 +356,15 @@ mod tests {
         });
         let json = serde_json::to_string(&t).unwrap();
         assert_eq!(serde_json::from_str::<Timeline>(&json).unwrap(), t);
-    }
-
-    #[test]
-    fn game_key_ignores_order_and_names_and_tells_champions_apart() {
-        let p = |team: &str, name: &str, champion: &str| Player {
-            team: team.to_string(),
-            riot_id: name.to_string(),
-            raw_champion_name: champion.to_string(),
-            ..Player::default()
-        };
-        let a = [p("ORDER", "x#1", "Ahri"), p("CHAOS", "y#1", "Zed")];
-        let renamed = [p("ORDER", "", "Ahri"), p("CHAOS", "y#1", "Zed")];
-        let b = [p("CHAOS", "y#1", "Zed"), p("ORDER", "x#1", "Ahri")];
-        let c = [p("ORDER", "x#1", "Lux"), p("CHAOS", "y#1", "Zed")];
-        assert_eq!(game_key(&a), game_key(&b));
-        assert_ne!(game_key(&a), game_key(&c));
-        assert_eq!(game_key(&a), game_key(&renamed));
-        assert_eq!(game_key(&[]), "");
+        // Files saved before had the game's key too.
+        let old = r#"{"game":"ORDER|Ahri","events":[{"kind":"baron","side":"red","time":1500.0}]}"#;
+        assert_eq!(
+            serde_json::from_str::<Timeline>(old)
+                .unwrap()
+                .barons()
+                .len(),
+            1
+        );
     }
 
     #[test]

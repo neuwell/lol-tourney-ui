@@ -26,7 +26,7 @@ use crate::usecase::dragons;
 use crate::usecase::gold::{GoldBook, ScoreboardReading};
 use crate::usecase::result::{self, GameResult};
 use crate::usecase::side::TeamSide;
-use crate::usecase::timeline::{self, OwnEvent, Timeline};
+use crate::usecase::timeline::{OwnEvent, Timeline};
 use crate::usecase::{baron, base, drake, roster, scoreboard};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -146,6 +146,10 @@ fn team_gold(team: &[roster::PlayerView]) -> Option<u32> {
     }
     team.iter().map(|p| p.total_gold).sum()
 }
+
+/// A client that comes up with the game time below this (seconds) and a
+/// `GameStart` event is a game starting: the app's own takes start afresh.
+const GAME_START_WINDOW_SECS: f64 = 90.0;
 
 /// API events this far (seconds) past the polled game time still count: the
 /// two are fetched one after the other. Beyond it, they are from after the
@@ -470,11 +474,16 @@ impl Tracker {
         changed
     }
 
+    /// Adds a take (not if it is one already recorded: see `Timeline::push`).
     fn record(&self, event: OwnEvent) {
-        self.update_timeline(|t| {
-            t.push(event);
-            true
-        });
+        if !self.update_timeline(|t| t.push(event.clone())) {
+            log::info!("own timeline: already recorded {event:?}");
+        }
+    }
+
+    /// The game time now, or 0 before any game.
+    fn now(&self) -> f64 {
+        self.current_game_time().unwrap_or(0.0)
     }
 
     /// Record that `side` took a dragon now (the current game time): of
@@ -555,7 +564,8 @@ impl Tracker {
         let Some(event) = self.last_recorded.lock().unwrap().take() else {
             return;
         };
-        self.update_timeline(|t| t.remove_last(|e| *e == event));
+        let now = self.now();
+        self.update_timeline(|t| t.remove_last(now, |e| *e == event));
         self.tx.send_modify(|s| s.ocr.last_announcement = None);
     }
 
@@ -563,7 +573,7 @@ impl Tracker {
     pub fn set_grubs(&self, side: TeamSide, count: u32) {
         let time = self.current_game_time().unwrap_or(0.0);
         self.record(OwnEvent::GrubsSet { side, count, time });
-        let counts = self.timeline.lock().unwrap().grubs();
+        let counts = self.timeline.lock().unwrap().as_of(time).grubs();
         // Show it right away rather than at the next poll.
         self.tx.send_modify(|s| {
             if let Some(game) = s.game.as_mut() {
@@ -576,8 +586,9 @@ impl Tracker {
     /// Remove the most recent manual entry (for a mis-click).
     /// Remove the latest dragon the app recorded, for `side` only if given.
     pub fn undo_manual_dragon(&self, side: Option<TeamSide>) {
+        let now = self.now();
         self.update_timeline(|t| {
-            t.remove_last(|e| matches!(e, OwnEvent::Dragon { side: s, .. } if side.is_none_or(|side| *s == side)))
+            t.remove_last(now, |e| matches!(e, OwnEvent::Dragon { side: s, .. } if side.is_none_or(|side| *s == side)))
         });
     }
 
@@ -599,7 +610,8 @@ impl Tracker {
 
     /// Remove the most recent manual Baron entry (for a mis-click).
     pub fn undo_manual_baron(&self) {
-        self.update_timeline(|t| t.remove_last(|e| matches!(e, OwnEvent::Baron { .. })));
+        let now = self.now();
+        self.update_timeline(|t| t.remove_last(now, |e| matches!(e, OwnEvent::Baron { .. })));
     }
 
     /// Take in one read of the spectator scoreboard (total and shutdown gold),
@@ -644,9 +656,10 @@ impl Tracker {
             let result = self.poll().await;
             let mut to_save = None;
             self.tx.send_modify(|s| match result {
-                Ok((game, key)) => {
-                    // The result scene's record of this game: a new one
-                    // when a different game starts (its bans from the draft).
+                Ok((game, starting)) => {
+                    // The result scene's record of this game: a new one when
+                    // a game starts (its bans from the draft), as for the
+                    // app's own takes.
                     let bans = |t: &draft::DraftTeam| -> Vec<i32> {
                         t.bans.iter().filter_map(|b| b.champion_id).collect()
                     };
@@ -655,8 +668,8 @@ impl Tracker {
                         .as_ref()
                         .map(|d| (bans(&d.blue), bans(&d.red)))
                         .unwrap_or_default();
-                    if !key.is_empty() && s.result.as_ref().is_none_or(|r| r.game != key) {
-                        s.result = Some(GameResult::new(&key, bans.clone()));
+                    if starting || s.result.is_none() {
+                        s.result = Some(GameResult::new(bans.clone()));
                     }
                     // The draft stays on screen into the game: bans locked
                     // after the record began (or a draft seen late) still count.
@@ -789,39 +802,47 @@ impl Tracker {
         }
     }
 
-    /// The game now, and which game it is ([`timeline::game_key`]).
-    async fn poll(&self) -> Result<(GameView, String), String> {
+    /// The game now, and whether it is just starting (see below): the
+    /// result scene's record starts afresh then too.
+    async fn poll(&self) -> Result<(GameView, bool), String> {
         let stats = self.client.game_stats().await.map_err(|e| e.to_string())?;
         let mut events = self.client.event_data().await.map_err(|e| e.to_string())?;
         let players = self.client.player_list().await.map_err(|e| e.to_string())?;
 
-        // What the app recorded belongs to one game: start afresh when a
-        // different one starts. Rewound (a spectator or replay), what it
-        // recorded after the time rewound to is dropped, and so are the API's
-        // events from then on, should it send any.
-        let game = timeline::game_key(&players);
-        let mut new_game = false;
-        self.update_timeline(|t| {
-            new_game = t.enter_game(&game);
-            let rewound = t.rewind_to(stats.game_time);
-            if new_game {
-                log::info!("own timeline: a different game started");
-            } else if rewound {
-                log::info!("own timeline: rewound to {:.1}s", stats.game_time);
+        // What the app recorded is cleared only when a game starts: the client
+        // comes up (it wasn't before) at the beginning of a game, with its
+        // `GameStart`. Nothing else drops it: a rewind (or a moment the client
+        // reports another time or player list) only changes what shows.
+        let (was_connected, previous_time) = {
+            let s = self.tx.borrow();
+            (s.connected, s.game.as_ref().map(|g| g.game_time))
+        };
+        let starting = !was_connected
+            && stats.game_time < GAME_START_WINDOW_SECS
+            && events
+                .game_events
+                .iter()
+                .any(|e| e.event_name == "GameStart");
+        if starting {
+            if self.update_timeline(Timeline::clear) {
+                log::info!(
+                    "own timeline: cleared, a game is starting ({:.1}s)",
+                    stats.game_time
+                );
             }
-            new_game || rewound
-        });
-        if new_game {
             *self.last_recorded.lock().unwrap() = None;
             self.gold.lock().unwrap().clear();
+        }
+        if let Some(previous) = previous_time.filter(|&t| stats.game_time + 3.0 < t) {
+            log::info!(
+                "game time went back: {previous:.1}s -> {:.1}s (takes after it hidden, kept)",
+                stats.game_time
+            );
         }
         events
             .game_events
             .retain(|e| e.event_time <= stats.game_time + EVENT_TIME_SLACK_SECS);
-        let own = self.timeline.lock().unwrap().clone();
-        // The timeline's game, not this poll's key: a partial player list is
-        // the same game (see `Timeline::enter_game`).
-        let key = own.game.clone();
+        let own = self.timeline.lock().unwrap().as_of(stats.game_time);
 
         *self.players.lock().unwrap() = players.clone();
         let own_dragons = own.dragons();
@@ -868,7 +889,7 @@ impl Tracker {
             roster,
             events: events.game_events,
         };
-        Ok((view, key))
+        Ok((view, starting))
     }
 }
 
