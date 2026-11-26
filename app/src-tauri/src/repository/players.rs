@@ -98,6 +98,9 @@ pub struct Scores {
     pub assists: u32,
     #[serde(default)]
     pub creep_score: u32,
+    /// Vision score so far.
+    #[serde(default)]
+    pub ward_score: f64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

@@ -29,7 +29,12 @@
 // turn (default 6). Point the app at it with DEV_LCU_URL:
 //   DEV_LCU_URL=http://localhost:3999/lcu yarn tauri dev
 //   GET /lcu/lol-champ-select/v1/session   the session (404 once the draft is over)
-//   GET /lcu/lol-gameflow/v1/gameflow-phase ChampSelect, then InProgress; Lobby after draft/lobby
+//   GET /lcu/lol-gameflow/v1/gameflow-phase ChampSelect, then InProgress, EndOfGame once the
+//                                          game has ended; Lobby after draft/lobby
+//   GET /lcu/lol-end-of-game/v1/eog-stats-block  end-of-game stats once the game has ended
+//   GET /lcu/lol-gameflow/v1/session              the game's id (4242)
+//   GET /lcu/lol-match-history/v1/games/4242      its match history, 15 s after it ended
+//   GET /lcu/lol-match-history/v1/game-timelines/4242  and its timeline
 //   GET /mock/draft/lobby                  back to the lobby (no draft) until draft/reset or step
 //   GET /mock/draft/reset                  start the draft again
 //   GET /mock/draft/step?n=7               jump to the start of turn n (0-19; 20 = finalization)
@@ -190,7 +195,145 @@ const eventsSoFar = () => {
   return allEvents.filter((e) => e.EventTime <= now);
 };
 
+// Champion ids of db.json's champions, for the end-of-game stats.
+const CHAMPION_IDS = { Ornn: 516, Vi: 254, Ahri: 103, Jinx: 222, Lulu: 117, Darius: 122, LeeSin: 64, Zed: 238, Caitlyn: 51, Thresh: 412 };
+// Made-up damage to champions per role, for the end-of-game stats.
+const DAMAGE_PER_MIN = { TOP: 520, JUNGLE: 380, MIDDLE: 760, BOTTOM: 820, UTILITY: 230 };
+
+// The game's id in the League client (gameflow session, match history).
+const GAME_ID = 4242;
+/** Seconds after the game ends before its match history can be fetched (as in the real client). */
+const MATCH_DELAY_SEC = 15;
+/** Wall time (ms) the game ended at, or Infinity while it runs (or the clock is paused). */
+const endedAtWall = () =>
+  clock.speed > 0 && Number.isFinite(endTime()) ? clock.anchor + ((endTime() - clock.base) / clock.speed) * 1000 : Infinity;
+const matchReady = () => status().ended && Date.now() >= endedAtWall() + MATCH_DELAY_SEC * 1000;
+const champId = (p) => CHAMPION_IDS[p.rawChampionName.replace("game_character_displayname_", "")] ?? 0;
+const DRAGON_SUBTYPES = { Fire: "FIRE_DRAGON", Water: "WATER_DRAGON", Earth: "EARTH_DRAGON", Air: "AIR_DRAGON", Hextech: "HEXTECH_DRAGON", Chemtech: "CHEMTECH_DRAGON", Elder: "ELDER_DRAGON" };
+
 const routes = {
+  // The gameflow session: the game's id while (and after) it runs.
+  "/lcu/lol-gameflow/v1/session": () => ({ phase: status().ended ? "EndOfGame" : "InProgress", gameData: { gameId: GAME_ID } }),
+  // The client's match history of the game (/lol-match-history/v1/games/<id>),
+  // MATCH_DELAY_SEC after it ended; blue wins. Shaped like the real one (a
+  // tournament-code game seen by a spectator), only the fields the app reads.
+  [`/lcu/lol-match-history/v1/games/${GAME_ID}`]: () => {
+    if (!matchReady()) return undefined;
+    const list = routes["/liveclientdata/playerlist"]();
+    const eog = routes["/lcu/lol-end-of-game/v1/eog-stats-block"]();
+    const stats = eog.teams.flatMap((t) => t.players);
+    const kills = (name) => allEvents.filter((e) => e.KillerName === name);
+    const teamOf = (side) => list.filter((p) => p.team === side).map((p) => p.riotIdGameName);
+    const count = (side, name) => allEvents.filter((e) => e.EventName === name && teamOf(side).includes(e.KillerName)).length;
+    return {
+      gameId: GAME_ID,
+      gameDuration: Math.round(gameTime()),
+      gameType: "CUSTOM_GAME",
+      participantIdentities: list.map((p, i) => ({ participantId: i + 1, player: { gameName: p.riotIdGameName, tagLine: "JP1" } })),
+      participants: list.map((p, i) => {
+        const s = stats[i].stats;
+        return {
+          participantId: i + 1,
+          teamId: p.team === "ORDER" ? 100 : 200,
+          championId: champId(p),
+          stats: {
+            kills: s.CHAMPIONS_KILLED,
+            deaths: s.NUM_DEATHS,
+            assists: s.ASSISTS,
+            goldEarned: s.GOLD_EARNED,
+            totalMinionsKilled: s.MINIONS_KILLED,
+            neutralMinionsKilled: 0,
+            totalDamageDealtToChampions: s.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS,
+            visionScore: s.VISION_SCORE,
+            ...Object.fromEntries(stats[i].items.map((id, slot) => [`item${slot}`, id])),
+          },
+        };
+      }),
+      teams: [
+        ["ORDER", 100, [268, 113, 526, 58, 68]],
+        ["CHAOS", 200, [429, 110, 897, 111, 57]],
+      ].map(([side, teamId, bans]) => ({
+        teamId,
+        win: teamId === 100 ? "Win" : "Fail",
+        bans: bans.map((championId, i) => ({ championId, pickTurn: i * 2 + (teamId === 100 ? 1 : 2) })),
+        towerKills: count(side, "TurretKilled"),
+        inhibitorKills: count(side, "InhibKilled"),
+        dragonKills: count(side, "DragonKill"),
+        baronKills: count(side, "BaronKill"),
+        riftHeraldKills: count(side, "HeraldKill"),
+        hordeKills: 0,
+      })),
+    };
+  },
+  // Its timeline (/lol-match-history/v1/game-timelines/<id>): a frame a
+  // minute (gold and CS as the playerlist grows them) and the epic monsters
+  // and inhibitors as events.
+  [`/lcu/lol-match-history/v1/game-timelines/${GAME_ID}`]: () => {
+    if (!matchReady()) return undefined;
+    const list = scenario.playerlist ?? [];
+    const idOf = (name) => list.findIndex((p) => p.riotIdGameName === name) + 1;
+    const end = gameTime();
+    const minutes = Math.floor(end / 60);
+    const killsBy = (name, t) => allEvents.filter((e) => e.EventName === "ChampionKill" && e.EventTime <= t && e.KillerName === name).length;
+    const assistsBy = (name, t) => allEvents.filter((e) => e.EventName === "ChampionKill" && e.EventTime <= t && e.Assisters?.includes(name)).length;
+    const event = (e) => {
+      const base = { timestamp: Math.round(e.EventTime * 1000), killerId: idOf(e.KillerName) };
+      if (e.EventName === "DragonKill") return { ...base, type: "ELITE_MONSTER_KILL", monsterType: "DRAGON", monsterSubType: DRAGON_SUBTYPES[e.DragonType] ?? "" };
+      if (e.EventName === "BaronKill") return { ...base, type: "ELITE_MONSTER_KILL", monsterType: "BARON_NASHOR" };
+      if (e.EventName === "HeraldKill") return { ...base, type: "ELITE_MONSTER_KILL", monsterType: "RIFTHERALD" };
+      if (e.EventName === "InhibKilled")
+        return { ...base, type: "BUILDING_KILL", buildingType: "INHIBITOR_BUILDING", teamId: e.InhibKilled.includes("TChaos") ? 200 : 100 };
+      return null;
+    };
+    const frames = [];
+    for (let m = 0; m <= minutes + 1; m++) {
+      const t = Math.min(m * 60, end);
+      frames.push({
+        timestamp: Math.round(t * 1000),
+        participantFrames: Object.fromEntries(
+          list.map((p, i) => {
+            const gpm = p.mockGoldPerMin ?? GOLD_PER_MINUTE[p.position] ?? 400;
+            const cspm = { JUNGLE: 6, UTILITY: 1.2 }[p.position] ?? 8.5;
+            const totalGold = Math.floor(500 + (t / 60) * gpm + killsBy(p.riotIdGameName, t) * 300 + assistsBy(p.riotIdGameName, t) * 150);
+            const cs = Math.floor((t / 60) * cspm);
+            return [String(i + 1), { participantId: i + 1, totalGold, minionsKilled: cs, jungleMinionsKilled: 0 }];
+          }),
+        ),
+        events: allEvents.filter((e) => e.EventTime > t - 60 && e.EventTime <= t).map(event).filter(Boolean),
+      });
+      if (t >= end) break;
+    }
+    return { frames };
+  },
+  // The League client's end-of-game stats (LCU /lol-end-of-game/v1/eog-stats-block),
+  // from the players as they are now; blue wins. Only once the game has ended.
+  "/lcu/lol-end-of-game/v1/eog-stats-block": () => {
+    if (!status().ended) return undefined;
+    const now = gameTime();
+    const list = routes["/liveclientdata/playerlist"]();
+    const team = (side, id) => ({
+      teamId: id,
+      isWinningTeam: id === 100,
+      players: list
+        .filter((p) => p.team === side)
+        .map((p) => ({
+          championId: CHAMPION_IDS[p.rawChampionName.replace("game_character_displayname_", "")] ?? 0,
+          riotIdGameName: p.riotIdGameName,
+          items: [...[0, 1, 2, 3, 4, 5].map((slot) => p.items.find((i) => i.slot === slot)?.itemID ?? 0), p.items.find((i) => i.slot === 6)?.itemID ?? 0],
+          stats: {
+            CHAMPIONS_KILLED: p.scores.kills,
+            NUM_DEATHS: p.scores.deaths,
+            ASSISTS: p.scores.assists,
+            MINIONS_KILLED: p.scores.creepScore,
+            NEUTRAL_MINIONS_KILLED: 0,
+            GOLD_EARNED: p.totalGold,
+            TOTAL_DAMAGE_DEALT_TO_CHAMPIONS: Math.round((now / 60) * (DAMAGE_PER_MIN[p.position] ?? 400) * (0.8 + (p.scores.kills % 5) * 0.1)),
+            VISION_SCORE: Math.round((now / 60) * (p.position === "UTILITY" ? 2.6 : 0.9)),
+          },
+        })),
+    });
+    return { gameId: 4242, gameLength: Math.round(now), teams: [team("ORDER", 100), team("CHAOS", 200)] };
+  },
   // The rift transforms after the 2nd dragon: until then the terrain is Default.
   "/liveclientdata/gamestats": () => ({
     ...scenario.gamestats,
@@ -243,6 +386,7 @@ const routes = {
           deaths: kills.filter((e) => e.VictimName === p.riotIdGameName).length,
           assists: assists_,
           creepScore: Math.floor((now / 60) * csPerMinute),
+          wardScore: Math.round((now / 60) * (p.position === "UTILITY" ? 2.4 : 0.8) * 10) / 10,
         },
       };
     });
@@ -263,7 +407,14 @@ createServer((req, res) => {
   }
   if (path === "/lcu/lol-gameflow/v1/gameflow-phase") {
     // In champion select while the draft runs, then in the game; or in the lobby.
-    const phase = inLobby ? "Lobby" : sessionAt(draftTime(), { stepSec: draftStepSec }) ? "ChampSelect" : "InProgress";
+    // Once the game has ended (its GameEnd event): the end-of-game screen.
+    const phase = inLobby
+      ? "Lobby"
+      : sessionAt(draftTime(), { stepSec: draftStepSec })
+        ? "ChampSelect"
+        : status().ended
+          ? "EndOfGame"
+          : "InProgress";
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify(phase));
     return;
@@ -281,8 +432,14 @@ createServer((req, res) => {
     res.end(JSON.stringify({ errorCode: "RESOURCE_NOT_FOUND", httpStatus: 404 }));
     return;
   }
+  const body = route();
+  if (body === undefined) {
+    res.writeHead(404, { "content-type": "application/json" });
+    res.end(JSON.stringify({ errorCode: "RESOURCE_NOT_FOUND", httpStatus: 404 }));
+    return;
+  }
   res.writeHead(200, { "content-type": "application/json" });
-  res.end(JSON.stringify(route()));
+  res.end(JSON.stringify(body));
 }).listen(port, () => {
   console.log(`mock game client: http://localhost:${port}/liveclientdata`);
   console.log(`scenario: ${scenarioPath}  start: ${start}s  speed: ${clock.speed}x  events: ${allEvents.length}`);

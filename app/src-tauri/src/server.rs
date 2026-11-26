@@ -5,6 +5,7 @@
 //!   (in dev builds, a redirect to the Vite dev server, which proxies `/ws` and `/api` back here)
 //! - `GET /api/state`: the current [`ViewState`] as JSON
 //! - `GET /ws`: WebSocket that sends the [`ViewState`] on connect and on every change
+//! - `GET /result`: the result scene (`result.html`)
 //! - `GET /replay`: the replay scene (`replay.html`), and for it:
 //!   - `GET /api/replay/playlist`: what to play on load (the queue, else the newest clip)
 //!   - `POST /api/replay/playing`, `/finished`, `/stopped`: what it is playing
@@ -46,6 +47,7 @@ pub struct Viewer {
     pub url: String,
     pub draft_url: String,
     pub replay_url: String,
+    pub result_url: String,
 }
 
 /// Bind the viewer server. Port comes from `VIEWER_PORT` (default 3939), localhost only.
@@ -55,17 +57,19 @@ pub async fn bind(app: &AppHandle) -> std::io::Result<Viewer> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(DEFAULT_PORT);
     let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
-    let (url, draft_url, replay_url) = match dev_url(app) {
+    let (url, draft_url, replay_url, result_url) = match dev_url(app) {
         // Vite serves the page in dev and proxies /ws back to this server.
         Some(dev) => (
             format!("{dev}viewer.html"),
             format!("{dev}draft.html"),
             format!("{dev}replay.html"),
+            format!("{dev}result.html"),
         ),
         None => (
             format!("http://localhost:{port}/"),
             format!("http://localhost:{port}/draft"),
             format!("http://localhost:{port}/replay"),
+            format!("http://localhost:{port}/result"),
         ),
     };
     Ok(Viewer {
@@ -73,6 +77,7 @@ pub async fn bind(app: &AppHandle) -> std::io::Result<Viewer> {
         url,
         draft_url,
         replay_url,
+        result_url,
     })
 }
 
@@ -164,6 +169,7 @@ async fn static_asset(State(s): State<ServerState>, uri: Uri) -> Response {
         "/" => "/viewer.html",
         "/draft" => "/draft.html",
         "/replay" => "/replay.html",
+        "/result" => "/result.html",
         p => p,
     };
     if let Some(dev) = s.dev_url {

@@ -24,6 +24,7 @@ use crate::usecase::camps;
 use crate::usecase::draft::{self, Draft};
 use crate::usecase::dragons;
 use crate::usecase::gold::{GoldBook, ScoreboardReading};
+use crate::usecase::result::{self, GameResult};
 use crate::usecase::side::TeamSide;
 use crate::usecase::timeline::{OwnEvent, Timeline};
 use crate::usecase::{baron, base, drake, roster, scoreboard};
@@ -53,6 +54,8 @@ pub struct ViewState {
     pub lcu: LcuStatus,
     /// The last champion select seen; kept after it ends, until the next one.
     pub draft: Option<Draft>,
+    /// The last game, for the result scene; kept until the next game starts.
+    pub result: Option<GameResult>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -123,7 +126,18 @@ pub struct Tracker {
     gold: std::sync::Mutex<GoldBook>,
     /// The latest player list, to match scoreboard rows to players.
     players: std::sync::Mutex<Vec<Player>>,
+    /// Where the result is saved, so it survives a restart; and the raw
+    /// end-of-game stats next to it (`last-eog.json`), for checking.
+    result_file: std::sync::Mutex<Option<PathBuf>>,
+    /// Fetching the match history after the game: when last tried, and how
+    /// many times.
+    match_tries: std::sync::Mutex<(Option<std::time::Instant>, u32)>,
 }
+
+/// After the game, the match history is asked for this often…
+const MATCH_RETRY: Duration = Duration::from_secs(5);
+/// …this many times (10 minutes) before giving up on it.
+const MATCH_TRIES: u32 = 120;
 
 /// A team's gold: the sum of its players' totals, once every one of them is known.
 fn team_gold(team: &[roster::PlayerView]) -> Option<u32> {
@@ -153,6 +167,8 @@ impl Tracker {
             last_recorded: Default::default(),
             gold: Default::default(),
             players: Default::default(),
+            result_file: Default::default(),
+            match_tries: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
                 overlay_background: DEFAULT_OVERLAY_BACKGROUND.to_string(),
@@ -215,6 +231,221 @@ impl Tracker {
             Err(e) => log::warn!("can't read {}: {e}", path.display()),
         }
         *self.timeline_file.lock().unwrap() = Some(path);
+    }
+
+    /// Loads the result saved at `path` (if any) and saves it there from now on.
+    pub fn load_result(&self, path: PathBuf) {
+        if let Ok(json) = std::fs::read_to_string(&path) {
+            match serde_json::from_str::<GameResult>(&json) {
+                Ok(saved) => self.tx.send_modify(|s| s.result = Some(saved)),
+                Err(e) => log::warn!("ignoring {}: {e}", path.display()),
+            }
+        }
+        *self.result_file.lock().unwrap() = Some(path);
+    }
+
+    fn save_result(&self, result: &GameResult) {
+        let Some(path) = self.result_file.lock().unwrap().clone() else {
+            return;
+        };
+        let tmp = path.with_extension("json.tmp");
+        let saved = serde_json::to_vec(result)
+            .map_err(|e| e.to_string())
+            .and_then(|json| std::fs::write(&tmp, json).map_err(|e| e.to_string()))
+            .and_then(|()| std::fs::rename(&tmp, &path).map_err(|e| e.to_string()));
+        if let Err(e) = saved {
+            log::warn!("can't save {}: {e}", path.display());
+        }
+    }
+
+    /// Sets the winner shown on the result scene; `None` goes back to the
+    /// League client's.
+    pub fn set_result_winner(&self, winner: Option<TeamSide>) -> Result<(), String> {
+        let mut saved = None;
+        self.tx.send_if_modified(|s| match s.result.as_mut() {
+            Some(r) => {
+                r.set_winner(winner);
+                saved = Some(r.clone());
+                true
+            }
+            None => false,
+        });
+        let saved = saved.ok_or("まだ試合の記録がありません")?;
+        self.save_result(&saved);
+        Ok(())
+    }
+
+    /// During the game: saves the game's id in the League client (once), to
+    /// fetch its match history after it.
+    async fn save_game_id(&self) {
+        let needed = self
+            .tx
+            .borrow()
+            .result
+            .as_ref()
+            .is_some_and(|r| r.game_id.is_none());
+        if !needed {
+            return;
+        }
+        let Ok(Some(session)) = self
+            .lcu
+            .get::<serde_json::Value>("/lol-gameflow/v1/session")
+            .await
+        else {
+            return;
+        };
+        let Some(id) = session
+            .pointer("/gameData/gameId")
+            .and_then(serde_json::Value::as_u64)
+        else {
+            return;
+        };
+        if id == 0 {
+            return;
+        }
+        log::info!("result: game id {id}");
+        *self.match_tries.lock().unwrap() = (None, 0);
+        let mut saved = None;
+        self.tx.send_if_modified(|s| match s.result.as_mut() {
+            Some(r) if r.game_id.is_none() => {
+                r.set_game_id(id);
+                saved = Some(r.clone());
+                true
+            }
+            _ => false,
+        });
+        if let Some(r) = saved {
+            self.save_result(&r);
+        }
+    }
+
+    /// After the game: fetches its match history and timeline by the saved
+    /// game id, every few seconds until they come (a spectator is sent back
+    /// to the lobby, and the history takes a moment to be ready), or gives up.
+    async fn fetch_match(&self) {
+        let id = match self.tx.borrow().result.as_ref() {
+            Some(r) if r.match_status == "waiting" => r.game_id,
+            _ => None,
+        };
+        let Some(id) = id else {
+            return;
+        };
+        {
+            let mut tries = self.match_tries.lock().unwrap();
+            if tries.0.is_some_and(|t| t.elapsed() < MATCH_RETRY) {
+                return;
+            }
+            *tries = (Some(std::time::Instant::now()), tries.1 + 1);
+            if tries.1 > MATCH_TRIES {
+                log::warn!("result: no match history for game {id}, giving up");
+                drop(tries);
+                self.tx.send_modify(|s| {
+                    if let Some(r) = s.result.as_mut() {
+                        r.match_status = "unavailable".to_string();
+                    }
+                });
+                return;
+            }
+        }
+        let game = self
+            .lcu
+            .get::<serde_json::Value>(&format!("/lol-match-history/v1/games/{id}"))
+            .await;
+        let Ok(Some(game)) = game else {
+            return;
+        };
+        let timeline = self
+            .lcu
+            .get::<serde_json::Value>(&format!("/lol-match-history/v1/game-timelines/{id}"))
+            .await
+            .ok()
+            .flatten();
+        if timeline.is_none() {
+            // The timeline may come a moment after the game: wait for it a
+            // while, then do without it.
+            if self.match_tries.lock().unwrap().1 < 12 {
+                return;
+            }
+        }
+        if let Some(path) = self.result_file.lock().unwrap().clone() {
+            for (name, value) in [
+                ("last-match.json", Some(&game)),
+                ("last-timeline.json", timeline.as_ref()),
+            ] {
+                if let Some(json) = value.and_then(|v| serde_json::to_vec_pretty(v).ok()) {
+                    let _ = std::fs::write(path.with_file_name(name), json);
+                }
+            }
+        }
+        let Some(record) = result::parse_match(&game, timeline.as_ref()) else {
+            log::warn!("result: match history of game {id} without players");
+            return;
+        };
+        log::info!(
+            "result: match history of game {id}, won by {:?}",
+            record.winner
+        );
+        let mut saved = None;
+        self.tx.send_modify(|s| {
+            if let Some(r) = s.result.as_mut() {
+                r.set_eog(record);
+                saved = Some(r.clone());
+            }
+        });
+        if let Some(r) = saved {
+            self.save_result(&r);
+        }
+    }
+
+    /// Once the game is over: reads the end-of-game stats into the result
+    /// (once a game), and keeps the raw block next to the result file.
+    async fn fetch_end_of_game(&self) {
+        let pending = self
+            .tx
+            .borrow()
+            .result
+            .as_ref()
+            .is_some_and(|r| r.eog.is_none());
+        if !pending {
+            return;
+        }
+        let block = match self
+            .lcu
+            .get::<serde_json::Value>("/lol-end-of-game/v1/eog-stats-block")
+            .await
+        {
+            Ok(Some(block)) => block,
+            Ok(None) => return,
+            Err(e) => {
+                log::warn!("end-of-game stats: {e}");
+                return;
+            }
+        };
+        if let Some(path) = self.result_file.lock().unwrap().clone() {
+            let raw = path.with_file_name("last-eog.json");
+            if let Ok(json) = serde_json::to_vec_pretty(&block) {
+                let _ = std::fs::write(raw, json);
+            }
+        }
+        let Some(eog) = result::parse_eog(&block) else {
+            log::warn!("end-of-game stats without players");
+            return;
+        };
+        log::info!(
+            "end-of-game stats: game {} won by {:?}",
+            eog.game_id,
+            eog.winner
+        );
+        let mut saved = None;
+        self.tx.send_modify(|s| {
+            if let Some(r) = s.result.as_mut() {
+                r.set_eog(eog);
+                saved = Some(r.clone());
+            }
+        });
+        if let Some(r) = saved {
+            self.save_result(&r);
+        }
     }
 
     /// Writes the timeline to its file (through a temporary file, so a crash
@@ -423,8 +654,41 @@ impl Tracker {
                 continue;
             }
             let result = self.poll().await;
+            let mut to_save = None;
             self.tx.send_modify(|s| match result {
-                Ok(game) => {
+                Ok((game, starting)) => {
+                    // The result scene's record of this game: a new one when
+                    // a game starts (its bans from the draft), as for the
+                    // app's own takes.
+                    let bans = |t: &draft::DraftTeam| -> Vec<i32> {
+                        t.bans.iter().filter_map(|b| b.champion_id).collect()
+                    };
+                    let bans = s
+                        .draft
+                        .as_ref()
+                        .map(|d| (bans(&d.blue), bans(&d.red)))
+                        .unwrap_or_default();
+                    if starting || s.result.is_none() {
+                        s.result = Some(GameResult::new(bans.clone()));
+                    }
+                    // The draft stays on screen into the game: bans locked
+                    // after the record began (or a draft seen late) still count.
+                    if let Some(r) = s.result.as_mut() {
+                        r.take_bans(bans);
+                    }
+                    if let Some(r) = s.result.as_mut() {
+                        let new_minute = r.record(
+                            game.game_time,
+                            &game.roster,
+                            &game.scoreboard,
+                            &game.dragons,
+                            &game.barons,
+                            &game.events,
+                        );
+                        if new_minute {
+                            to_save = Some(r.clone());
+                        }
+                    }
                     if !s.connected {
                         log::info!("connected to game client");
                     }
@@ -440,6 +704,9 @@ impl Tracker {
                     s.last_error = Some(e);
                 }
             });
+            if let Some(r) = to_save {
+                self.save_result(&r);
+            }
         }
     }
 
@@ -470,6 +737,14 @@ impl Tracker {
                     if let Ok(Some(phase)) = self.lcu.gameflow_phase().await {
                         if draft::is_idle_phase(&phase) {
                             clear = true;
+                        }
+                        match phase.as_str() {
+                            "InProgress" => self.save_game_id().await,
+                            "ChampSelect" | "GameStart" | "Reconnect" => {}
+                            _ => self.fetch_match().await,
+                        }
+                        if matches!(phase.as_str(), "PreEndOfGame" | "EndOfGame") {
+                            self.fetch_end_of_game().await;
                         }
                     }
                     (
@@ -527,7 +802,9 @@ impl Tracker {
         }
     }
 
-    async fn poll(&self) -> Result<GameView, String> {
+    /// The game now, and whether it is just starting (see below): the
+    /// result scene's record starts afresh then too.
+    async fn poll(&self) -> Result<(GameView, bool), String> {
         let stats = self.client.game_stats().await.map_err(|e| e.to_string())?;
         let mut events = self.client.event_data().await.map_err(|e| e.to_string())?;
         let players = self.client.player_list().await.map_err(|e| e.to_string())?;
@@ -593,7 +870,7 @@ impl Tracker {
         scoreboard.blue.gold = team_gold(&roster.blue);
         scoreboard.red.gold = team_gold(&roster.red);
 
-        Ok(GameView {
+        let view = GameView {
             game_time: stats.game_time,
             next_drake: drake::next_status(&dragons, rift_element),
             next_baron: baron::next_status(
@@ -611,7 +888,8 @@ impl Tracker {
             buffs,
             roster,
             events: events.game_events,
-        })
+        };
+        Ok((view, starting))
     }
 }
 

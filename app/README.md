@@ -62,7 +62,7 @@ flowchart LR
 - バンピック：ロビーにいる間は待機画面、チャンピオンセレクトが始まると自動でドラフトに変わり、ロードから試合中も最後のドラフトのまま残ります。
 - インゲーム：「データ取得」を ON にしておくと、試合が始まった時点で表示が始まります。
 - リプレイ：「リプレイ」タブで直前 15 / 20 / 30 秒を保存してからシーンを切り替えます。シーンに切り替わるたびに、キュー（なければ最新の動画）を再生します。
-- リザルト：試合が終わったら切り替えます。勝利チームを見せてから結果を表示します。
+- リザルト：試合が終わったら切り替えます。勝利チームを見せてから結果を表示します（下の「リザルト画面」）。
 
 ## 仕組み
 
@@ -83,6 +83,13 @@ League クライアント（LCU、チャンピオンセレクト）    ─ 0.5 �
   - ドラゴン・バロン・ヘラルド・グラブ：画面中央のアナウンスを OCR で読むか、Control Panel で手入力する。
   - 補った記録は試合ごとに保存し、API のイベントと合わせて使います（`usecase/timeline.rs`）。
 
+## リザルト画面
+
+- 試合中（「データ取得」が ON の間）に、選手ごとの KDA・CS・アイテム・視界スコア、チームのオブジェクト、1 分ごとの CS とゴールドを記録します。記録はゲームが始まったときに新しくなり、次の試合まで残ります。バンはバンピックの画面から取ります。
+- 試合後は、League クライアントの試合履歴と時系列（`/lol-match-history/v1/games/<id>`・`game-timelines/<id>`）を取りに行き、取れたらそちらの数字を使います（観戦でも取れます。試合直後はまだ無いので、5 秒ごとに最大 10 分取り直します）。取れるまでは「GAME OVER」で止まります。
+- 取れなかったときは、試合中の記録で表示します。勝利チームは Control Panel の「リザルト画面」で選ぶこともできます（選ぶと待たずに進みます）。
+- ロールはクライアントのデータに無いので、試合中に記録した並び（またはロビー順）を使います。
+
 ## ディレクトリ
 
 ```
@@ -94,8 +101,8 @@ src-tauri/src/
   state.rs      Tracker：取得のループと状態
   server.rs     OBS 向けのローカルサーバー
 src/
-  pages/        各画面の入口（App = Control Panel、viewer、draft、replay）
-  components/   画面の部品（overlay/ がオーバーレイ、draft/ がバンピック）
+  pages/        各画面の入口（App = Control Panel、viewer、draft、replay、result）
+  components/   画面の部品（overlay/ がオーバーレイ、draft/ がバンピック、result/ がリザルト）
   bindings/     Rust から生成した TypeScript の型（手で編集しない）
 mock/           ゲームクライアントと LCU のモック
 docs/           LoL の API・データのリファレンス
@@ -118,7 +125,7 @@ docs/           LoL の API・データのリファレンス
 
 - 画像（Data Dragon）とフォント（Google Fonts）をネットから読むので、インターネットが要ります。
 - LCU は Riot の非公式 API です。接続情報は League クライアントの `lockfile` から読みます（見つからないときは `LCU_LOCKFILE` で場所を指定）。
-- 保存先はアプリのデータフォルダです（記録 `timeline.json`、録画 `replays/`、録画の設定 `replay-settings.json`）。
+- 保存先はアプリのデータフォルダです（記録 `timeline.json`、リザルト `result.json`・`last-match.json`・`last-timeline.json`、録画 `replays/`、録画の設定 `replay-settings.json`）。
 
 ## 開発
 
@@ -128,7 +135,7 @@ yarn mock                                                         # ターミナ
 DEV_LOL_API_URL=http://localhost:3999/liveclientdata DEV_AUTO_TRACK=1 yarn tauri dev   # ターミナル 2
 ```
 
-開発中の画面は Vite（:1420）から開きます：`/viewer.html`（オーバーレイ）、`/draft.html`（バンピック）、`/replay.html`（リプレイ）。本物のゲームにつなぐときは `DEV_LOL_API_URL` を付けずに `yarn tauri dev` です。
+開発中の画面は Vite（:1420）から開きます：`/viewer.html`（オーバーレイ）、`/draft.html`（バンピック）、`/replay.html`（リプレイ）、`/result.html`（リザルト）。本物のゲームにつなぐときは `DEV_LOL_API_URL` を付けずに `yarn tauri dev` です。
 
 ### devcontainer
 
@@ -158,6 +165,8 @@ curl localhost:3999/mock/draft/reset         # バンピックを最初から
 curl "localhost:3999/mock/draft/step?n=20"   # n 手目へ（20 でファイナライズ）
 curl localhost:3999/mock/draft/lobby         # ロビーに戻った状態（待機画面）
 ```
+
+試合が終わる（`GameEnd`）と、モックは試合履歴と時系列も 15 秒後から返します（ゲーム ID 4242）。
 
 本物の API に無い値は、`db.json` のモック専用の項目で出しています：`totalGold`・`mockGoldPerMin`（累計ゴールド）、`shutdownGold`（賞金首）、`cooldownDemo`（スペル・アイテムのクールダウン）、`mockItemEverySec`（アイテムが増える間隔）。
 
