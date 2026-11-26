@@ -212,3 +212,11 @@ yarn app           # macOS（Apple Silicon）向け
 - macOS 版が失敗したときは Windows 版だけで公開し、あとで Actions から再実行すると追加される。Windows 版が失敗したときは下書きのまま残る。
 - マージ前に配信 PC で試したいときは、PR に `build` ラベルを付けると Windows のインストーラーを作ります（Actions の成果物、リリースはしない。`.github/workflows/pr-build.yml`）。
 - コード署名をしていないので、初回起動時に OS の警告が出ます（macOS は右クリック →「開く」、Windows は「詳細情報」→「実行」）。
+
+## ライセンス
+
+このリポジトリのコードは [MIT License](../LICENSE) です。誰でも無料で使い・改変し・配布できます（著作権表示とライセンス文は残してください）。
+
+- Windows 版に同梱している ffmpeg は GPL v3 です（別のプログラムとして実行するだけなので、アプリのコードは MIT のまま）。ライセンス文はインストール先の `licenses/` に入ります。
+- ゲームの画像・データ（Data Dragon など）は Riot Games のもので、MIT の対象外です。このアプリは Riot Games の公認ではありません。
+- 詳しくは [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) を見てください。

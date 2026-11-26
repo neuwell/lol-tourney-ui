@@ -21,7 +21,9 @@ const TRIPLE = "x86_64-pc-windows-msvc";
 
 const binaries = join(dirname(fileURLToPath(import.meta.url)), "..", "src-tauri", "binaries");
 const target = join(binaries, `ffmpeg-${TRIPLE}.exe`);
-if (existsSync(target)) process.exit(0);
+// The license ships with the installer too (tauri.windows.conf.json, THIRD-PARTY-NOTICES.md).
+const license = join(binaries, "FFMPEG-LICENSE.txt");
+if (existsSync(target) && existsSync(license)) process.exit(0);
 
 console.log(`fetching ffmpeg ${VERSION} for the replay recorder…`);
 const res = await fetch(URL);
@@ -40,7 +42,7 @@ try {
   else execFileSync("unzip", ["-q", zipPath, `${inner}/bin/ffmpeg.exe`, `${inner}/LICENSE`, "-d", work], { stdio: "inherit" });
   mkdirSync(binaries, { recursive: true });
   copyFileSync(join(work, inner, "bin", "ffmpeg.exe"), target);
-  writeFileSync(join(binaries, "FFMPEG-LICENSE.txt"), readFileSync(join(work, inner, "LICENSE")));
+  writeFileSync(license, readFileSync(join(work, inner, "LICENSE")));
   console.log(`ffmpeg: ${target}`);
 } finally {
   rmSync(work, { recursive: true, force: true });

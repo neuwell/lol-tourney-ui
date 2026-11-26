@@ -5,6 +5,11 @@
     "beforeBuildCommand": "yarn fetch-ffmpeg && yarn build"
   },
   "bundle": {
-    "externalBin": ["binaries/ffmpeg"]
+    "externalBin": [
+      "binaries/ffmpeg"
+    ],
+    "resources": {
+      "binaries/FFMPEG-LICENSE.txt": "licenses/FFMPEG-LICENSE.txt"
+    }
   }
 }
