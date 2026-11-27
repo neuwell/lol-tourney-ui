@@ -11,14 +11,16 @@
 //!   by the game id saved during the game), which a spectator can fetch too
 //!   and which also gives the bans, the objectives, a frame a minute and the
 //!   objectives' times; or else its end-of-game stats block, which only the
-//!   players get. Without either, the winner can be set in the Control Panel.
+//!   players get. Without either, the winner is the team whose nexus turrets
+//!   still stand when the game ends while the other's are both down, or else
+//!   it can be set in the Control Panel (which always wins).
 //! - The bans are taken from the draft when the game starts.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::barons::Barons;
-use super::base::inhibitor;
+use super::base::{self, inhibitor};
 use super::dragons::Dragons;
 use super::roster::{PlayerView, Roster};
 use super::scoreboard::{Scoreboard, TeamScore};
@@ -30,11 +32,14 @@ use crate::repository::game_events::GameEvent;
 pub struct GameResult {
     /// The last game time seen, seconds.
     pub game_time: f64,
-    /// Who won: from the end-of-game stats, or set in the Control Panel
-    /// (which wins).
+    /// Who won: set in the Control Panel, else from the client's record of
+    /// the game, else by the nexus turrets at the end ([`winner_by_nexus_turrets`]).
     pub winner: Option<TeamSide>,
     /// The winner set in the Control Panel.
     pub winner_manual: Option<TeamSide>,
+    /// The winner by the nexus turrets when the game ended, if that tells.
+    #[serde(default)]
+    pub winner_nexus: Option<TeamSide>,
     pub blue: ResultTeam,
     pub red: ResultTeam,
     /// One a game minute, from 0:00.
@@ -196,6 +201,7 @@ impl GameResult {
             game_time: 0.0,
             winner: None,
             winner_manual: None,
+            winner_nexus: None,
             blue: ResultTeam {
                 bans: bans.0,
                 ..ResultTeam::default()
@@ -255,7 +261,22 @@ impl GameResult {
         self.blue.players = roster.blue.iter().map(player).collect();
         self.red.players = roster.red.iter().map(player).collect();
         self.events = notable_events(dragons, barons, events);
+        let nexus = winner_by_nexus_turrets(events);
+        if nexus != self.winner_nexus {
+            self.winner_nexus = nexus;
+            self.decide_winner();
+            changed = true;
+        }
         changed
+    }
+
+    /// The winner from what is known: the Control Panel's, the client's
+    /// record, the nexus turrets at the end, in that order.
+    fn decide_winner(&mut self) {
+        self.winner = self
+            .winner_manual
+            .or(self.eog.as_ref().and_then(|e| e.winner))
+            .or(self.winner_nexus);
     }
 
     /// The draft's bans, if it has more of them than recorded so far.
@@ -277,8 +298,8 @@ impl GameResult {
         if eog.source == "match" {
             self.match_status = "ready".to_string();
         }
-        self.winner = self.winner_manual.or(eog.winner);
         self.eog = Some(eog);
+        self.decide_winner();
     }
 
     /// The game's id, once (from the client during the game).
@@ -291,7 +312,25 @@ impl GameResult {
 
     pub fn set_winner(&mut self, winner: Option<TeamSide>) {
         self.winner_manual = winner;
-        self.winner = winner.or(self.eog.as_ref().and_then(|e| e.winner));
+        self.decide_winner();
+    }
+}
+
+/// Who won, told by the nexus turrets when the game ended (`GameEnd`): if
+/// one team has lost both and the other hasn't, the other won (the nexus
+/// can't fall with a turret in front of it). `None` before the end, or when
+/// the turrets don't tell.
+pub fn winner_by_nexus_turrets(events: &[GameEvent]) -> Option<TeamSide> {
+    let end = events
+        .iter()
+        .find(|e| e.event_name == "GameEnd")?
+        .event_time;
+    let bases = base::compute(events, end);
+    let down = |b: &base::TeamBase| b.nexus_turrets.iter().all(|t| t.destroyed);
+    match (down(&bases.blue), down(&bases.red)) {
+        (true, false) => Some(TeamSide::Red),
+        (false, true) => Some(TeamSide::Blue),
+        _ => None,
     }
 }
 
@@ -909,5 +948,44 @@ mod tests {
             );
         }
         assert_eq!(m.players.len(), 10);
+    }
+
+    #[test]
+    fn at_the_end_the_team_with_both_nexus_turrets_down_lost() {
+        use crate::usecase::test_util::event;
+        let turret = |time: f64, name: &str| GameEvent {
+            turret_killed: Some(name.to_string()),
+            ..event("TurretKilled", time)
+        };
+        let blue_nexus = [
+            turret(1700.0, "Turret_TOrder_L1_P4_1_0"),
+            turret(1710.0, "Turret_TOrder_L1_P5_1_0"),
+        ];
+        // Not before the end.
+        assert_eq!(winner_by_nexus_turrets(&blue_nexus), None);
+        let mut ended = blue_nexus.to_vec();
+        ended.push(event("GameEnd", 1730.0));
+        assert_eq!(winner_by_nexus_turrets(&ended), Some(Red));
+        // Only one of the two down: it doesn't tell.
+        let one = [
+            turret(1700.0, "Turret_TOrder_L1_P4_1_0"),
+            event("GameEnd", 1730.0),
+        ];
+        assert_eq!(winner_by_nexus_turrets(&one), None);
+        // Both down long enough ago to be back up: it doesn't tell either.
+        let back = [
+            turret(1000.0, "Turret_TOrder_L1_P4_1_0"),
+            turret(1000.0, "Turret_TOrder_L1_P5_1_0"),
+            event("GameEnd", 1730.0),
+        ];
+        assert_eq!(winner_by_nexus_turrets(&back), None);
+
+        // It decides only when nothing better is known.
+        let mut r = GameResult::new((vec![], vec![]));
+        r.winner_nexus = Some(Red);
+        r.decide_winner();
+        assert_eq!(r.winner, Some(Red));
+        r.set_winner(Some(Blue));
+        assert_eq!(r.winner, Some(Blue));
     }
 }
