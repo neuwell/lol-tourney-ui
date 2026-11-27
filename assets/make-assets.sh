@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes the OBS assets in this folder, in the champion select scene's look
+# Makes the OBS assets in this folder (assets/), in the champion select scene's look
 # (app/src/css/draft.css): the dark base with blue glowing from the left and
 # red from the right, and gold lines.
 #
@@ -11,7 +11,7 @@
 #                          on the seam) and open again
 #
 # Needs ImageMagick 7 (magick), ffmpeg with libvpx-vp9 and curl (for the
-# Cinzel font, SIL OFL). Run it from anywhere: obs/make-assets.sh
+# Cinzel font, SIL OFL). Run it from anywhere: assets/make-assets.sh
 set -euo pipefail
 
 out=$(cd "$(dirname "$0")" && pwd)
