@@ -52,6 +52,9 @@ const OCR_STATE: Record<string, { label: string; className: string }> = {
   error: { label: "エラー", className: BAD },
 };
 
+/** The 自動 choice of the result's winner: the client's record, else the nexus turrets at the end. */
+const autoWinnerLabel = (side: "blue" | "red" | null) => (side ? `自動（${side === "blue" ? "Blue" : "Red"}）` : "自動（不明）");
+
 const objectiveLabel = (objective: Objective) =>
   objective.kind === "Dragon"
     ? `${objective.element} ドラゴン`
@@ -317,7 +320,7 @@ const GameStatus: React.FC = () => {
                       <span className={`w-16 ${muted}`}>勝利</span>
                       {(
                         [
-                          [null, state.result.eog?.winner ? `自動（${state.result.eog.winner === "blue" ? "Blue" : "Red"}）` : "自動（不明）"],
+                          [null, autoWinnerLabel(state.result.eog?.winner ?? state.result.winner_nexus ?? null)],
                           ["blue", "Blue"],
                           ["red", "Red"],
                         ] as const

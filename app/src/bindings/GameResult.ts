@@ -11,14 +11,18 @@ export type GameResult = {
  */
 game_time: number, 
 /**
- * Who won: from the end-of-game stats, or set in the Control Panel
- * (which wins).
+ * Who won: set in the Control Panel, else from the client's record of
+ * the game, else by the nexus turrets at the end ([`winner_by_nexus_turrets`]).
  */
 winner: TeamSide | null, 
 /**
  * The winner set in the Control Panel.
  */
-winner_manual: TeamSide | null, blue: ResultTeam, red: ResultTeam, 
+winner_manual: TeamSide | null, 
+/**
+ * The winner by the nexus turrets when the game ended, if that tells.
+ */
+winner_nexus: TeamSide | null, blue: ResultTeam, red: ResultTeam, 
 /**
  * One a game minute, from 0:00.
  */

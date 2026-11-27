@@ -156,7 +156,7 @@ const ResultMovie: React.FC<{ result: GameResult; teams: { blue: string; red: st
   if (waiting) {
     return (
       <div className="absolute inset-0 result-movie flex flex-col items-center justify-center gap-6">
-        <div className="arcane-title arcane-gold text-[40px] tracking-[0.6em] pl-[0.6em]">GAME OVER</div>
+        <div className="arcane-title arcane-gold text-[40px] tracking-[0.6em] pl-[0.6em]">MATCH END</div>
         <div className="flex items-center gap-10 arcane-title font-black text-[96px] leading-none uppercase">
           <span className={SIDE_TEXT.blue}>{teams.blue}</span>
           <span className="text-white/40 text-[48px]">VS</span>
@@ -192,7 +192,7 @@ const ResultMovie: React.FC<{ result: GameResult; teams: { blue: string; red: st
           className={`arcane-title font-black text-[150px] leading-none uppercase ${winner ? SIDE_TEXT[winner] : "text-white"}`}
           style={winner ? { textShadow: `0 0 60px ${SIDE_HEX[winner]}80` } : undefined}
         >
-          {winner ? teams[winner] : "GAME OVER"}
+          {winner ? teams[winner] : "MATCH END"}
         </div>
         {winner && (
           <div className="arcane-title text-white/70 text-[28px] tracking-[0.4em] pl-[0.4em]">{winner === "blue" ? "BLUE SIDE" : "RED SIDE"}</div>
@@ -507,7 +507,7 @@ const Result: React.FC<{ result: GameResult; teams: { blue: string; red: string 
 /**
  * The result movie for MOVIE_MS after the page loads, then the result. While
  * the client's match history is still being fetched (and no winner was set
- * by hand), the movie holds at "GAME OVER" and plays the winner once it has
+ * by hand), the movie holds at "MATCH END" and plays the winner once it has
  * come.
  */
 const ResultBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
