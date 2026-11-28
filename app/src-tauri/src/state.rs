@@ -34,8 +34,8 @@ use crate::usecase::{baron, base, drake, roster, scoreboard};
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// How often the spectator screen is read (and kept set for broadcasting).
 const SPECTATOR_INTERVAL: Duration = Duration::from_secs(2);
-/// A zoom change sends the field of view this often (about 30 times a second).
-const ZOOM_STEP: Duration = Duration::from_millis(33);
+/// A zoom change sends the field of view this often (10 times a second).
+const ZOOM_STEP: Duration = Duration::from_millis(100);
 /// Champion select moves faster than the game state: a hover lasts a moment.
 const DRAFT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
