@@ -269,6 +269,15 @@ impl Tracker {
     /// A camera shot: "default", "blue_spawn" or "red_spawn".
     pub async fn set_camera(&self, shot: &str) -> Result<(), String> {
         let zoom = self.tx.borrow().spectator.zoom.clone();
+        // A cinematic shot right after the game starts (still loading) once
+        // froze the game: not in the first seconds.
+        let game_time = self.tx.borrow().game.as_ref().map(|g| g.game_time);
+        if shot != "default" && game_time.is_some_and(|t| t < spectator::SHOT_AFTER_SECS) {
+            return Err(format!(
+                "ゲーム開始から {} 秒間は使えません",
+                spectator::SHOT_AFTER_SECS
+            ));
+        }
         let change = match shot {
             "blue_spawn" => spectator::spawn_shot(TeamSide::Blue),
             "red_spawn" => spectator::spawn_shot(TeamSide::Red),

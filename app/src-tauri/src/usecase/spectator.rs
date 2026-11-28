@@ -119,6 +119,10 @@ pub fn default_camera(fov: f64) -> Value {
     })
 }
 
+/// Camera shots can be set only this far into the game: right after it
+/// starts (still loading), one froze the game.
+pub const SHOT_AFTER_SECS: f64 = 10.0;
+
 /// A sample cinematic shot: low over the team's base, looking back at its
 /// fountain as the champions come out, the background blurred and the
 /// interface hidden. Positions are game units (x and z across the map, y up);

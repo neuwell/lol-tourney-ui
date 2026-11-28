@@ -35,6 +35,9 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
  * and every status line is always there, with "—" when there is nothing.
  */
 
+/** Camera shots only after this far into the game (src-tauri usecase/spectator.rs). */
+const SHOT_AFTER_SECS = 10;
+
 type Tab = "settings" | "control" | "adjust" | "logs";
 
 const TABS: { id: Tab; label: string }[] = [
@@ -320,6 +323,8 @@ const GameStatus: React.FC = () => {
                       <button
                         key={shot}
                         onClick={() => call("set_camera", { shot })}
+                        // Not in the game's first 10 s (it once froze the game while loading).
+                        disabled={shot !== "default" && (game?.game_time ?? 0) < SHOT_AFTER_SECS}
                         className={`${grey} w-40 ${(spectator?.camera || "default") === shot ? "ring-2 ring-[#d9bd82]" : ""}`}
                       >
                         {label}
@@ -328,7 +333,7 @@ const GameStatus: React.FC = () => {
                   </div>
                 </div>
                 <p className={`mt-2 text-xs ${faint}`}>
-                  観戦中のゲームの Replay API で操作します。ゲームの Config\game.cfg の [General] に EnableReplayApi=1 が必要です。映画風のカメラは試合開始時に泉から出てくるところを映すサンプルで、位置や角度は調整中です
+                  観戦中のゲームの Replay API で操作します。ゲームの Config\game.cfg の [General] に EnableReplayApi=1 が必要です。映画風のカメラは試合開始時に泉から出てくるところを映すサンプルで、位置や角度は調整中です。ゲーム開始から 10 秒間は押せません（読み込み中に押すとゲームが固まることがあったため）
                 </p>
               </section>
 
