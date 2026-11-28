@@ -8,7 +8,8 @@
 //! - The clean screen: also no scoreboard, champion frames, target or
 //!   callouts, only the minimap (the overlay's stats panel slides away too).
 //! - The field of view: telephoto, normal or wide ([`zoom_fov`]), changed
-//!   gradually by the caller ([`eased_fov`]).
+//!   gradually by the caller ([`eased_fov`]); or free, left to whoever
+//!   spectates ([`changed_by_hand`] switches to it).
 //! - Camera shots: a sample cinematic shot of a team's fountain, where the
 //!   champions come out at the start of the game.
 
@@ -35,7 +36,7 @@ pub struct SpectatorStatus {
     /// The camera shot set from the Control Panel: "default" or e.g. "blue_spawn".
     pub camera: String,
     /// The usual camera's field of view: "tele", "normal" or "wide"
-    /// ([`zoom_fov`]). The broadcast setting keeps it.
+    /// ([`zoom_fov`]), kept by the broadcast setting; or "free", left alone.
     pub zoom: String,
     /// The last error from the Replay API, if a change failed.
     pub error: Option<String>,
@@ -78,14 +79,17 @@ pub fn differences(current: &Value, want: &Value) -> Map<String, Value> {
         .collect()
 }
 
-/// The field of view (degrees) of each zoom; the game's own is 40.
+/// The game's own field of view (degrees): a new game starts with it.
+pub const GAME_FOV: f64 = 40.0;
+/// The field of view (degrees) of each zoom.
 pub const TELE_FOV: f64 = 30.0;
 pub const NORMAL_FOV: f64 = 50.0;
 pub const WIDE_FOV: f64 = 60.0;
 /// How long a change of zoom takes.
 pub const ZOOM_SECS: f64 = 2.0;
 
-/// The field of view of a zoom ("tele", "normal" or "wide"), `None` for anything else.
+/// The field of view of a zoom ("tele", "normal" or "wide"); `None` for
+/// "free" (left alone) or anything else.
 pub fn zoom_fov(zoom: &str) -> Option<f64> {
     match zoom {
         "tele" => Some(TELE_FOV),
@@ -93,6 +97,13 @@ pub fn zoom_fov(zoom: &str) -> Option<f64> {
         "wide" => Some(WIDE_FOV),
         _ => None,
     }
+}
+
+/// Whether someone else changed the field of view: it is neither what the
+/// app wants nor the game's own (a new game starts with that, and the app
+/// sets it again).
+pub fn changed_by_hand(current: Option<f64>, wanted: f64) -> bool {
+    current.is_some_and(|fov| (fov - wanted).abs() > 0.5 && (fov - GAME_FOV).abs() > 0.5)
 }
 
 /// The field of view `t` (0 to 1) of the way from `from` to `to`, easing in
@@ -187,9 +198,15 @@ mod tests {
         assert_eq!(zoom_fov("normal"), Some(50.0));
         assert_eq!(zoom_fov("wide"), Some(60.0));
         assert_eq!(zoom_fov("x"), None);
+        assert_eq!(zoom_fov("free"), None);
         assert_eq!(eased_fov(50.0, 30.0, 0.0), 50.0);
         assert_eq!(eased_fov(50.0, 30.0, 0.5), 40.0);
         assert_eq!(eased_fov(50.0, 30.0, 1.0), 30.0);
+        // Someone zoomed by hand: left alone; a new game's own 40 is not that.
+        assert!(changed_by_hand(Some(45.0), 50.0));
+        assert!(!changed_by_hand(Some(50.0), 50.0));
+        assert!(!changed_by_hand(Some(40.0), 50.0));
+        assert!(!changed_by_hand(None, 50.0));
         // Slow at the start.
         assert!(eased_fov(50.0, 60.0, 0.1) < 51.0);
     }

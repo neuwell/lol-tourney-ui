@@ -298,17 +298,20 @@ const GameStatus: React.FC = () => {
                         ["tele", "望遠（30）"],
                         ["normal", "通常（50）"],
                         ["wide", "広角（60）"],
+                        ["free", "自由"],
                       ] as const
                     ).map(([zoom, label]) => (
                       <button
                         key={zoom}
                         onClick={() => call("set_zoom", { zoom })}
-                        className={`${grey} w-28 ${(spectator?.zoom || "normal") === zoom ? "ring-2 ring-[#d9bd82]" : ""}`}
+                        className={`${grey} w-24 ${(spectator?.zoom || "normal") === zoom ? "ring-2 ring-[#d9bd82]" : ""}`}
                       >
                         {label}
                       </button>
                     ))}
-                    <Hint>視野の角度を 2 秒かけて変えます（ゲームの元の視野は 40）。UI 自動設定が ON の間は、選んだ広さを保ちます</Hint>
+                    <Hint>
+                      視野の角度を 2 秒かけて変えます（ゲームの元の視野は 40）。UI 自動設定が ON の間は、選んだ広さを保ちます。「自由」はアプリが視野に触れず、観戦者の操作に任せます。ゲーム側で視野が変えられたときも、自動で「自由」になります
+                    </Hint>
                   </div>
 
                   <span className={muted}>カメラ</span>

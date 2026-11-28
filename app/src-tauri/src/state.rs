@@ -294,7 +294,14 @@ impl Tracker {
 
     /// The usual camera's zoom ("tele", "normal" or "wide"), changed
     /// gradually over [`spectator::ZOOM_SECS`]. A newer zoom stops this one.
+    /// "free" leaves the field of view to whoever spectates.
     pub async fn set_zoom(&self, zoom: &str) -> Result<(), String> {
+        if zoom == "free" {
+            // Stops a change on its way, and nothing more is sent.
+            self.zoom_generation.fetch_add(1, Ordering::SeqCst);
+            self.tx.send_modify(|s| s.spectator.zoom = zoom.to_string());
+            return Ok(());
+        }
         let to = spectator::zoom_fov(zoom).ok_or_else(|| format!("unknown zoom {zoom}"))?;
         let previous = self.tx.borrow().spectator.zoom.clone();
         self.tx.send_modify(|s| s.spectator.zoom = zoom.to_string());
@@ -380,7 +387,17 @@ impl Tracker {
             .unwrap()
             .is_some_and(|until| std::time::Instant::now() < until);
         if let (true, false, Some(fov)) = (usual_camera, zooming, spectator::zoom_fov(&zoom)) {
-            want["fieldOfView"] = serde_json::json!(fov);
+            let now = current
+                .get("fieldOfView")
+                .and_then(serde_json::Value::as_f64);
+            if spectator::changed_by_hand(now, fov) {
+                // Whoever spectates changed it: theirs from now on.
+                log::info!("spectator: field of view changed by hand ({now:?}), zoom left free");
+                self.tx
+                    .send_modify(|s| s.spectator.zoom = "free".to_string());
+            } else {
+                want["fieldOfView"] = serde_json::json!(fov);
+            }
         }
         let diff = spectator::differences(&current, &want);
         if !diff.is_empty() {

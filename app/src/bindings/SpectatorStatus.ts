@@ -31,7 +31,7 @@ stats_hidden: boolean,
 camera: string, 
 /**
  * The usual camera's field of view: "tele", "normal" or "wide"
- * ([`zoom_fov`]). The broadcast setting keeps it.
+ * ([`zoom_fov`]), kept by the broadcast setting; or "free", left alone.
  */
 zoom: string, 
 /**
