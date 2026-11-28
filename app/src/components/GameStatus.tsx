@@ -8,7 +8,7 @@ import { useViewState } from "../hooks/useViewState";
 import { formatTime } from "../lib/time";
 import type { Objective } from "../bindings/Objective";
 import type { DragonTake } from "../bindings/DragonTake";
-import { BAD, card, type Side, code, faint, field, GOOD, grey, Line, muted, sectionTitle, sideButton, sideText, Toggle, WARN } from "./panel";
+import { BAD, card, type Side, code, faint, field, GOOD, grey, Hint, Line, muted, sectionTitle, sideButton, sideText, Toggle, WARN } from "./panel";
 import ReplayPanel, { RECORDER_STATE, RecordSettingsCard } from "./ReplayPanel";
 import { useReplayState } from "../hooks/useReplayState";
 import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
@@ -92,6 +92,7 @@ const StartSwitch: React.FC<{
     <div className="flex items-center gap-2.5">
       <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${on ? "bg-emerald-400 shadow-[0_0_8px_#34d399]" : "bg-[#4a4f5c]"}`} />
       <span className="text-base font-bold text-[#e6e8ee]">{title}</span>
+      <Hint align="right">{hint}</Hint>
       <span
         className={`ml-auto w-12 text-center rounded text-xs font-bold py-0.5 ${on ? "bg-emerald-600 text-white" : "bg-[#2a2d36] text-[#8b90a0]"}`}
       >
@@ -101,7 +102,6 @@ const StartSwitch: React.FC<{
     <Line className={`mt-1.5 ${status.className}`} title={status.text}>
       {status.text}
     </Line>
-    <span className={`block text-xs ${faint}`}>{hint}</span>
   </button>
 );
 
@@ -274,7 +274,7 @@ const GameStatus: React.FC = () => {
               {/* 観戦画面の操作 (the game's Replay API) */}
               <section className={card}>
                 <div className="flex items-baseline justify-between">
-                  <h2 className={sectionTitle}>観戦画面の操作</h2>
+                  <h2 className={`${sectionTitle} flex items-center gap-1.5`}>観戦画面の操作<Hint>観戦中のゲームの Replay API で操作します。ゲームの Config\game.cfg の [General] に EnableReplayApi=1 が必要です。映画風のカメラは試合開始時に泉から出てくるところを映すサンプルで、位置や角度は調整中です。ゲーム開始から 10 秒間は押せません（読み込み中に押すとゲームが固まることがあったため）</Hint></h2>
                   <Line className={`text-xs text-right ${spectatorLine.className}`} title={spectatorLine.text}>
                     {spectator?.available ? "接続中" : "未接続"}
                   </Line>
@@ -288,7 +288,7 @@ const GameStatus: React.FC = () => {
                       labels={["ON", "OFF"]}
                       className="w-20"
                     />
-                    <span className={`text-xs ${faint}`}>ゲームの UI をミニマップだけにし、オーバーレイの下の成績表を下へ隠します（OCR は止まります）</span>
+                    <Hint>ゲームの UI をミニマップだけにし、1 秒後にオーバーレイの下の成績表を下へ隠します（OFF は成績表を先に戻し、1 秒後にゲームの UI を戻します）。スコアボードを消すので、その間 OCR は止まります</Hint>
                   </div>
 
                   <span className={muted}>視界の広さ</span>
@@ -308,7 +308,7 @@ const GameStatus: React.FC = () => {
                         {label}
                       </button>
                     ))}
-                    <span className={`text-xs ${faint}`}>視野の角度を 2 秒かけて変えます。UI 自動設定が ON の間は、選んだ広さを保ちます</span>
+                    <Hint>視野の角度を 2 秒かけて変えます（ゲームの元の視野は 40）。UI 自動設定が ON の間は、選んだ広さを保ちます</Hint>
                   </div>
 
                   <span className={muted}>カメラ</span>
@@ -332,9 +332,6 @@ const GameStatus: React.FC = () => {
                     ))}
                   </div>
                 </div>
-                <p className={`mt-2 text-xs ${faint}`}>
-                  観戦中のゲームの Replay API で操作します。ゲームの Config\game.cfg の [General] に EnableReplayApi=1 が必要です。映画風のカメラは試合開始時に泉から出てくるところを映すサンプルで、位置や角度は調整中です。ゲーム開始から 10 秒間は押せません（読み込み中に押すとゲームが固まることがあったため）
-                </p>
               </section>
 
             </div>
@@ -404,7 +401,7 @@ const GameStatus: React.FC = () => {
 
               {/* 画面の読み取り */}
               <section className={card}>
-                <h2 className={sectionTitle}>画面の読み取り(OCR)</h2>
+                <h2 className={`${sectionTitle} flex items-center gap-1.5`}>画面の読み取り(OCR)<Hint>ゲーム画面中央のアナウンスを読み、ドラゴン・バロン・ヘラルド・グラブを記録します。下部のスコアボードからは、各選手の累計ゴールドとシャットダウンゴールドを読みます（1920×1080 のみ）。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください</Hint></h2>
                 <div className="grid grid-cols-[6rem_1fr] items-center gap-x-2 gap-y-2">
                   <span className={muted}>ゲームの言語</span>
                   <div className="flex items-center gap-3 min-w-0">
@@ -416,7 +413,7 @@ const GameStatus: React.FC = () => {
                       <option value="japanese">日本語</option>
                       <option value="english">English</option>
                     </select>
-                    <span className={`text-xs ${faint}`}>Windows にその言語の OCR が入っている必要があります</span>
+                    <Hint>Windows にその言語の OCR が入っている必要があります</Hint>
                   </div>
 
                   <span className={muted}>デバッグ保存</span>
@@ -427,17 +424,13 @@ const GameStatus: React.FC = () => {
                     </Line>
                   </div>
                 </div>
-                <p className={`mt-2 text-xs ${faint}`}>
-                  ゲーム画面中央のアナウンスを読み、ドラゴン・バロン・ヘラルド・グラブを記録します。下部のスコアボードからは、各選手の累計ゴールドとシャットダウンゴールドを読みます（1920×1080
-                  のみ）。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください
-                </p>
               </section>
             </div>
 
             <div className={column}>
               {/* OBS */}
               <section className={card}>
-                <h2 className={sectionTitle}>OBS のブラウザソース</h2>
+                <h2 className={`${sectionTitle} flex items-center gap-1.5`}>OBS のブラウザソース<Hint>幅 1920・高さ 1080 で追加してください。試合中の画面は背景が透過され、バンピックの画面は背景つきです。リプレイの画面は「シーンがアクティブになったときにブラウザを更新」を ON、「表示されていないときにソースをシャットダウン」を OFF にしてください（読み込むたびに、キューがあればキューを順に、なければ最新の保存動画を再生し、別のシーンに切り替えても最後まで再生します）</Hint></h2>
                 {viewer?.url ? (
                   <div className="space-y-2">
                     {urlRow("試合中", viewer.url)}
@@ -448,9 +441,6 @@ const GameStatus: React.FC = () => {
                 ) : (
                   <Line className={BAD}>Viewer サーバーを起動できませんでした: {viewer?.error ?? "不明なエラー"}</Line>
                 )}
-                <p className={`mt-2 text-xs ${faint}`}>
-                  幅 1920・高さ 1080 で追加してください。試合中の画面は背景が透過され、バンピックの画面は背景つきです。リプレイの画面は「シーンがアクティブになったときにブラウザを更新」を ON、「表示されていないときにソースをシャットダウン」を OFF にしてください（読み込むたびに、キューがあればキューを順に、なければ最新の保存動画を再生し、別のシーンに切り替えても最後まで再生します）
-                </p>
               </section>
 
               <RecordSettingsCard />
@@ -463,10 +453,9 @@ const GameStatus: React.FC = () => {
             <div className={column}>
               {/* オブジェクト */}
               <section className={card}>
-                <div className="flex items-baseline justify-between">
-                  <h2 className={sectionTitle}>オブジェクトの数</h2>
-                  <span className={`text-xs ${faint}`}>OCR で読めなかったときや誤読したときに、手で直します</span>
-                </div>
+                <h2 className={`${sectionTitle} flex items-center gap-1.5`}>
+                  オブジェクトの数<Hint>OCR で読めなかったときや誤読したときに、手で直します</Hint>
+                </h2>
                 {/* ドラゴン: per side, as on the overlay. */}
                 <div className="flex items-baseline justify-between">
                   <span className="font-medium">ドラゴン</span>
@@ -545,7 +534,7 @@ const GameStatus: React.FC = () => {
             <div className={column}>
               {/* リザルト */}
               <section className={card}>
-                <h2 className={sectionTitle}>リザルト画面</h2>
+                <h2 className={`${sectionTitle} flex items-center gap-1.5`}>リザルト画面<Hint>試合が終わると、League クライアントの集計（勝敗・与ダメージなど）を読み込みます。観戦では集計が届かないことがあるので、そのときは勝利チームを選んでください。次の試合が始まるまで残ります</Hint></h2>
                 {state?.result ? (
                   <>
                     <Line className={muted}>
@@ -574,9 +563,6 @@ const GameStatus: React.FC = () => {
                 ) : (
                   <Line className={muted}>まだ試合を記録していません（データ取得が ON の間、試合中に記録します）</Line>
                 )}
-                <p className={`mt-2 text-xs ${faint}`}>
-                  試合が終わると、League クライアントの集計（勝敗・与ダメージなど）を読み込みます。観戦では集計が届かないことがあるので、そのときは勝利チームを選んでください。次の試合が始まるまで残ります
-                </p>
               </section>
             </div>
           </div>
@@ -587,7 +573,7 @@ const GameStatus: React.FC = () => {
             <div className={column}>
               {/* What the screen reading has picked up. */}
               <section className={card}>
-                <h2 className={sectionTitle}>読み取りの結果</h2>
+                <h2 className={`${sectionTitle} flex items-center gap-1.5`}>読み取りの結果<Hint>誤読したときは「取り消し」か、「手動調整」タブのオブジェクトの数で直してください</Hint></h2>
                 <div className="grid grid-cols-[7rem_1fr] items-center gap-x-3 gap-y-2">
                   <span className={muted}>スコアボード</span>
                   <Line className={scoreboardRows === null ? muted : scoreboardRows === 10 ? GOOD : WARN}>
@@ -616,9 +602,6 @@ const GameStatus: React.FC = () => {
                     </button>
                   </div>
                 </div>
-                <p className={`mt-2 text-xs ${faint}`}>
-                  誤読したときは「取り消し」か、「手動調整」タブのオブジェクトの数で直してください
-                </p>
               </section>
 
             {/* イベントログ */}
@@ -650,10 +633,9 @@ const GameStatus: React.FC = () => {
 
             {/* アイコン一覧 */}
             <section className={card}>
-              <div className="flex items-baseline justify-between">
-                <h2 className={sectionTitle}>アイコン一覧</h2>
-                <span className={`text-xs ${faint}`}>オーバーレイの背景色で、大きいサイズと実際のサイズを並べています</span>
-              </div>
+              <h2 className={`${sectionTitle} flex items-center gap-1.5`}>
+                アイコン一覧<Hint align="right">オーバーレイの背景色で、大きいサイズと実際のサイズを並べています</Hint>
+              </h2>
               <div className="grid grid-cols-4 gap-2">
                 {ICONS.map(({ label, icon }, i) => (
                   // The drakes start their own row.

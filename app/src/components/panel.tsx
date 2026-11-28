@@ -49,3 +49,30 @@ export const Line: React.FC<{ children: React.ReactNode; title?: string; classNa
     {children}
   </span>
 );
+
+/**
+ * A small flat "?" that shows its explanation on hover (or keyboard focus),
+ * in place of explanation text always on screen. `align` keeps the bubble
+ * inside the window for marks near the right edge. Clicking it does nothing
+ * (it may sit inside a button).
+ */
+export const Hint: React.FC<{ children: React.ReactNode; align?: "left" | "right" }> = ({ children, align = "left" }) => (
+  <span
+    className="group/hint relative inline-flex align-middle normal-case tracking-normal font-normal"
+    tabIndex={0}
+    aria-label="説明"
+    onClick={(e) => e.stopPropagation()}
+  >
+    <span className="w-4 h-4 rounded-full border border-[#4a4f5c] text-[10px] font-semibold leading-none flex items-center justify-center text-[#8b90a0] cursor-help select-none group-hover/hint:border-[#d9bd82] group-hover/hint:text-[#d9bd82]">
+      ?
+    </span>
+    <span
+      role="tooltip"
+      className={`pointer-events-none invisible opacity-0 transition-opacity duration-150 group-hover/hint:visible group-hover/hint:opacity-100 group-focus/hint:visible group-focus/hint:opacity-100 absolute top-6 ${
+        align === "right" ? "right-0" : "left-0"
+      } z-50 w-80 rounded-md border border-[#343845] bg-[#23262e] px-3 py-2 text-xs leading-relaxed text-[#c9ccd6] text-left whitespace-normal shadow-[0_8px_24px_#0008]`}
+    >
+      {children}
+    </span>
+  </span>
+);
