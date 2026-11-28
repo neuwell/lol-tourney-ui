@@ -11,6 +11,7 @@ pub mod result;
 pub mod roster;
 pub mod scoreboard;
 pub mod side;
+pub mod spectator;
 pub mod timeline;
 
 #[cfg(test)]

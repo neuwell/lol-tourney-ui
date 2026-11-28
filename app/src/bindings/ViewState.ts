@@ -4,6 +4,7 @@ import type { GameResult } from "./GameResult";
 import type { GameView } from "./GameView";
 import type { LcuStatus } from "./LcuStatus";
 import type { OcrStatus } from "./OcrStatus";
+import type { SpectatorStatus } from "./SpectatorStatus";
 import type { Teams } from "./Teams";
 
 export type ViewState = { 
@@ -39,6 +40,11 @@ lcu: LcuStatus,
  * The last champion select seen; kept after it ends, until the next one.
  */
 draft: Draft | null, 
+/**
+ * The spectator screen (the game's Replay API): its broadcast setting,
+ * the clean screen, the fog and the camera.
+ */
+spectator: SpectatorStatus, 
 /**
  * The last game, for the result scene; kept until the next game starts.
  */

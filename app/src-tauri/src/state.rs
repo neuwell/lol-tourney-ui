@@ -26,10 +26,13 @@ use crate::usecase::dragons;
 use crate::usecase::gold::{GoldBook, ScoreboardReading};
 use crate::usecase::result::{self, GameResult};
 use crate::usecase::side::TeamSide;
+use crate::usecase::spectator::{self, SpectatorStatus};
 use crate::usecase::timeline::{OwnEvent, Timeline};
 use crate::usecase::{baron, base, drake, roster, scoreboard};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// How often the spectator screen is read (and kept set for broadcasting).
+const SPECTATOR_INTERVAL: Duration = Duration::from_secs(2);
 /// Champion select moves faster than the game state: a hover lasts a moment.
 const DRAFT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -54,6 +57,9 @@ pub struct ViewState {
     pub lcu: LcuStatus,
     /// The last champion select seen; kept after it ends, until the next one.
     pub draft: Option<Draft>,
+    /// The spectator screen (the game's Replay API): its broadcast setting,
+    /// the clean screen, the fog and the camera.
+    pub spectator: SpectatorStatus,
     /// The last game, for the result scene; kept until the next game starts.
     pub result: Option<GameResult>,
 }
@@ -195,6 +201,111 @@ impl Tracker {
             s.tracking = tracking;
             changed
         });
+    }
+
+    /// Keeps the game's interface set for broadcasting while on (applied at
+    /// once and again whenever it differs, e.g. a new game).
+    pub async fn set_auto_ui(&self, on: bool) {
+        self.tx.send_modify(|s| s.spectator.auto_ui = on);
+        if on {
+            self.keep_spectator_ui().await;
+        }
+    }
+
+    /// The clean screen: the game's interface down to the minimap, and the
+    /// overlay's stats panel slides away (the Viewer reads `spectator.clean`).
+    pub async fn set_clean_screen(&self, on: bool) -> Result<(), String> {
+        let auto = self.tx.borrow().spectator.auto_ui;
+        let change = if auto {
+            spectator::broadcast_ui(on)
+        } else {
+            spectator::clean_ui(on)
+        };
+        self.tx.send_modify(|s| s.spectator.clean = on);
+        self.send_render(change).await
+    }
+
+    /// The fog of war on (each team's vision) or off (both teams').
+    pub async fn set_fog(&self, fog: bool) -> Result<(), String> {
+        self.send_render(serde_json::json!({ "fogOfWar": fog }))
+            .await?;
+        self.tx.send_modify(|s| s.spectator.fog = Some(fog));
+        Ok(())
+    }
+
+    /// A camera shot: "default", "blue_spawn" or "red_spawn".
+    pub async fn set_camera(&self, shot: &str) -> Result<(), String> {
+        let change = match shot {
+            "blue_spawn" => spectator::spawn_shot(TeamSide::Blue),
+            "red_spawn" => spectator::spawn_shot(TeamSide::Red),
+            "default" => spectator::default_camera(),
+            other => return Err(format!("unknown shot {other}")),
+        };
+        self.send_render(change).await?;
+        self.tx
+            .send_modify(|s| s.spectator.camera = shot.to_string());
+        Ok(())
+    }
+
+    /// Sends a change to `/replay/render`; the error is shown too.
+    async fn send_render(&self, change: serde_json::Value) -> Result<(), String> {
+        let result = self.client.set_render(&change).await.map_err(|e| {
+            format!("観戦画面を変更できません（観戦中で、game.cfg に EnableReplayApi=1 が必要です）: {e}")
+        });
+        let error = result.as_ref().err().cloned();
+        self.tx.send_if_modified(|s| {
+            let changed = s.spectator.error != error || s.spectator.available != error.is_none();
+            s.spectator.error = error.clone();
+            s.spectator.available = error.is_none();
+            changed
+        });
+        result.map(|_| ())
+    }
+
+    /// Reads the spectator screen; with the broadcast setting on, sends what
+    /// differs from it.
+    async fn keep_spectator_ui(&self) {
+        let current = self.client.render().await;
+        let (auto, clean) = {
+            let s = self.tx.borrow();
+            (s.spectator.auto_ui, s.spectator.clean)
+        };
+        let available = current.is_ok();
+        let fog = current
+            .as_ref()
+            .ok()
+            .and_then(|r| r.get("fogOfWar"))
+            .and_then(serde_json::Value::as_bool);
+        self.tx.send_if_modified(|s| {
+            let changed = s.spectator.available != available || s.spectator.fog != fog;
+            s.spectator.available = available;
+            s.spectator.fog = fog;
+            if !available {
+                s.spectator.error = None;
+            }
+            changed
+        });
+        let (true, Ok(current)) = (auto, current) else {
+            return;
+        };
+        let diff = spectator::differences(&current, &spectator::broadcast_ui(clean));
+        if !diff.is_empty() {
+            log::info!("spectator: setting the interface for broadcasting: {diff:?}");
+            let _ = self.send_render(serde_json::Value::Object(diff)).await;
+        }
+    }
+
+    /// Watches the spectator screen while tracking is on. Runs for the app's lifetime.
+    pub async fn run_spectator(&self) {
+        let mut tick = tokio::time::interval(SPECTATOR_INTERVAL);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            if !self.tx.borrow().tracking {
+                continue;
+            }
+            self.keep_spectator_ui().await;
+        }
     }
 
     pub fn set_show_player_stats(&self, show: bool) {

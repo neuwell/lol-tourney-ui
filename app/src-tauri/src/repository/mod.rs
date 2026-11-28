@@ -68,6 +68,41 @@ impl LiveClient {
     pub async fn player_list(&self) -> Result<Vec<Player>, LiveClientError> {
         self.get("playerlist").await
     }
+
+    /// The game's Replay API (`/replay/...`, next to `/liveclientdata`):
+    /// spectating and replays only, and only with `EnableReplayApi=1` in the
+    /// game's `game.cfg`.
+    fn replay_url(&self, path: &str) -> String {
+        let base = self.base_url.trim_end_matches('/');
+        let root = base.strip_suffix("/liveclientdata").unwrap_or(base);
+        format!("{root}/replay/{path}")
+    }
+
+    /// What the spectator screen shows (`/replay/render`).
+    pub async fn render(&self) -> Result<serde_json::Value, LiveClientError> {
+        let res = self.http.get(self.replay_url("render")).send().await?;
+        if !res.status().is_success() {
+            return Err(LiveClientError::Status(res.status()));
+        }
+        Ok(res.json().await?)
+    }
+
+    /// Changes what the spectator screen shows: only the fields given.
+    pub async fn set_render(
+        &self,
+        change: &serde_json::Value,
+    ) -> Result<serde_json::Value, LiveClientError> {
+        let res = self
+            .http
+            .post(self.replay_url("render"))
+            .json(change)
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            return Err(LiveClientError::Status(res.status()));
+        }
+        Ok(res.json().await?)
+    }
 }
 
 #[cfg(test)]
