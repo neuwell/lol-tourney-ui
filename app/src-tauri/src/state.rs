@@ -182,6 +182,10 @@ impl Tracker {
                     state: "off".to_string(),
                     ..OcrStatus::default()
                 },
+                spectator: SpectatorStatus {
+                    wide: true,
+                    ..SpectatorStatus::default()
+                },
                 ..ViewState::default()
             }),
         }
@@ -238,12 +242,23 @@ impl Tracker {
         let change = match shot {
             "blue_spawn" => spectator::spawn_shot(TeamSide::Blue),
             "red_spawn" => spectator::spawn_shot(TeamSide::Red),
-            "default" => spectator::default_camera(),
+            "default" => spectator::default_camera(self.tx.borrow().spectator.wide),
             other => return Err(format!("unknown shot {other}")),
         };
         self.send_render(change).await?;
         self.tx
             .send_modify(|s| s.spectator.camera = shot.to_string());
+        Ok(())
+    }
+
+    /// The usual camera sees wider or as the game has it.
+    pub async fn set_wide_view(&self, wide: bool) -> Result<(), String> {
+        self.tx.send_modify(|s| s.spectator.wide = wide);
+        if self.tx.borrow().spectator.camera.is_empty()
+            || self.tx.borrow().spectator.camera == "default"
+        {
+            self.send_render(spectator::field_of_view(wide)).await?;
+        }
         Ok(())
     }
 
@@ -266,9 +281,15 @@ impl Tracker {
     /// differs from it.
     async fn keep_spectator_ui(&self) {
         let current = self.client.render().await;
-        let (auto, clean) = {
+        let (auto, clean, wide, usual_camera) = {
             let s = self.tx.borrow();
-            (s.spectator.auto_ui, s.spectator.clean)
+            let camera = &s.spectator.camera;
+            (
+                s.spectator.auto_ui,
+                s.spectator.clean,
+                s.spectator.wide,
+                camera.is_empty() || camera == "default",
+            )
         };
         let available = current.is_ok();
         let fog = current
@@ -288,7 +309,12 @@ impl Tracker {
         let (true, Ok(current)) = (auto, current) else {
             return;
         };
-        let diff = spectator::differences(&current, &spectator::broadcast_ui(clean));
+        let mut want = spectator::broadcast_ui(clean);
+        // The wide view too, unless a camera shot is on.
+        if usual_camera {
+            want["fieldOfView"] = spectator::field_of_view(wide)["fieldOfView"].clone();
+        }
+        let diff = spectator::differences(&current, &want);
         if !diff.is_empty() {
             log::info!("spectator: setting the interface for broadcasting: {diff:?}");
             let _ = self.send_render(serde_json::Value::Object(diff)).await;

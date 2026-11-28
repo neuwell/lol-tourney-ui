@@ -65,6 +65,11 @@ async fn set_fog(tracker: State<'_, Arc<Tracker>>, fog: bool) -> Result<(), Stri
 }
 
 #[tauri::command]
+async fn set_wide_view(tracker: State<'_, Arc<Tracker>>, wide: bool) -> Result<(), String> {
+    tracker.set_wide_view(wide).await
+}
+
+#[tauri::command]
 async fn set_camera(tracker: State<'_, Arc<Tracker>>, shot: String) -> Result<(), String> {
     tracker.set_camera(&shot).await
 }
@@ -406,6 +411,7 @@ pub fn run() {
             set_clean_screen,
             set_fog,
             set_camera,
+            set_wide_view,
             set_overlay_background,
             add_dragon,
             undo_dragon,

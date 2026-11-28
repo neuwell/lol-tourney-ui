@@ -236,7 +236,7 @@ const GameStatus: React.FC = () => {
               on={spectator?.auto_ui ?? false}
               onClick={() => call("set_auto_ui", { on: !(spectator?.auto_ui ?? false) })}
               title="UI 自動設定"
-              hint="観戦画面を配信用に：上のスコアバー・チャット・タイマーを消します"
+              hint="観戦画面を配信用に：上のスコアバー・チャット・タイマーを消し、視界を広めにします"
               status={spectatorLine}
             />
           </div>
@@ -286,6 +286,19 @@ const GameStatus: React.FC = () => {
                       className="w-20"
                     />
                     <span className={`text-xs ${faint}`}>ゲームの UI をミニマップだけにし、オーバーレイの下の成績表を下へ隠します（OCR は止まります）</span>
+                  </div>
+
+                  <span className={muted}>視界の広さ</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Toggle
+                      on={spectator?.wide ?? true}
+                      onClick={() => call("set_wide_view", { wide: !(spectator?.wide ?? true) })}
+                      labels={["広め", "通常"]}
+                      className="w-20"
+                    />
+                    <span className={`text-xs ${faint}`}>
+                      カメラの視野を広げます（Ctrl+Shift+Z で引くのに近い見え方）。UI 自動設定が ON の間は、この設定を保ちます
+                    </span>
                   </div>
 
                   <span className={muted}>視界の霧</span>

@@ -25,6 +25,11 @@ fog: boolean | null,
  */
 camera: string, 
 /**
+ * The usual camera sees wider (a wider field of view, like zooming out
+ * with Ctrl+Shift+Z). On by default; the broadcast setting keeps it.
+ */
+wide: boolean, 
+/**
  * The last error from the Replay API, if a change failed.
  */
 error: string | null, };

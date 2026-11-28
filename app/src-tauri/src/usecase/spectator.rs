@@ -29,6 +29,9 @@ pub struct SpectatorStatus {
     pub fog: Option<bool>,
     /// The camera shot set from the Control Panel: "default" or e.g. "blue_spawn".
     pub camera: String,
+    /// The usual camera sees wider (a wider field of view, like zooming out
+    /// with Ctrl+Shift+Z). On by default; the broadcast setting keeps it.
+    pub wide: bool,
     /// The last error from the Replay API, if a change failed.
     pub error: Option<String>,
 }
@@ -70,15 +73,25 @@ pub fn differences(current: &Value, want: &Value) -> Map<String, Value> {
         .collect()
 }
 
+/// The game's own field of view (degrees), and the wider one.
+pub const NORMAL_FOV: f64 = 40.0;
+pub const WIDE_FOV: f64 = 52.0;
+
+/// The usual camera's field of view.
+pub fn field_of_view(wide: bool) -> Value {
+    json!({ "fieldOfView": if wide { WIDE_FOV } else { NORMAL_FOV } })
+}
+
 /// The usual spectator camera, and the interface back.
-pub fn default_camera() -> Value {
-    json!({
+pub fn default_camera(wide: bool) -> Value {
+    let mut camera = json!({
         "cameraMode": "top",
         "cameraAttached": false,
-        "fieldOfView": 40.0,
         "depthOfFieldEnabled": false,
         "interfaceAll": true,
-    })
+    });
+    camera["fieldOfView"] = field_of_view(wide)["fieldOfView"].clone();
+    camera
 }
 
 /// A sample cinematic shot: low over the team's base, looking back at its
@@ -135,6 +148,8 @@ mod tests {
     fn the_spawn_shot_looks_at_each_fountain() {
         assert_eq!(spawn_shot(TeamSide::Blue)["cameraMode"], "fps");
         assert_eq!(spawn_shot(TeamSide::Red)["cameraRotation"]["x"], 45.0);
-        assert_eq!(default_camera()["cameraMode"], "top");
+        assert_eq!(default_camera(false)["cameraMode"], "top");
+        assert_eq!(default_camera(true)["fieldOfView"], WIDE_FOV);
+        assert_eq!(field_of_view(false)["fieldOfView"], NORMAL_FOV);
     }
 }
