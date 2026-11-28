@@ -34,6 +34,9 @@ use crate::usecase::{baron, base, drake, roster, scoreboard};
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// How often the spectator screen is read (and kept set for broadcasting).
 const SPECTATOR_INTERVAL: Duration = Duration::from_secs(2);
+/// The clean screen changes the game's interface and the overlay's stats
+/// panel this far apart.
+const CLEAN_STAGGER: Duration = Duration::from_secs(1);
 /// A zoom change sends the field of view this often (10 times a second).
 const ZOOM_STEP: Duration = Duration::from_millis(100);
 /// Champion select moves faster than the game state: a hover lasts a moment.
@@ -227,7 +230,32 @@ impl Tracker {
 
     /// The clean screen: the game's interface down to the minimap, and the
     /// overlay's stats panel slides away (the Viewer reads `spectator.clean`).
+    ///
+    /// The game's interface changes its bottom part while it hides or comes
+    /// back, so the overlay's stats panel covers it: on, the game's interface
+    /// hides first and the panel a moment later; off, the panel comes back
+    /// first and the game's interface a moment later.
     pub async fn set_clean_screen(&self, on: bool) -> Result<(), String> {
+        self.tx.send_modify(|s| s.spectator.clean_wanted = on);
+        let still_wanted = || self.tx.borrow().spectator.clean_wanted == on;
+        if on {
+            self.send_clean_ui(true).await?;
+            tokio::time::sleep(CLEAN_STAGGER).await;
+            if still_wanted() {
+                self.tx.send_modify(|s| s.spectator.stats_hidden = true);
+            }
+        } else {
+            self.tx.send_modify(|s| s.spectator.stats_hidden = false);
+            tokio::time::sleep(CLEAN_STAGGER).await;
+            if still_wanted() {
+                self.send_clean_ui(false).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The game's interface with or without the clean screen.
+    async fn send_clean_ui(&self, on: bool) -> Result<(), String> {
         let auto = self.tx.borrow().spectator.auto_ui;
         let change = if auto {
             spectator::broadcast_ui(on)

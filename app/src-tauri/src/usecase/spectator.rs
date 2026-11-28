@@ -25,8 +25,13 @@ pub struct SpectatorStatus {
     pub auto_ui: bool,
     /// The Replay API answered (spectating with `EnableReplayApi=1`).
     pub available: bool,
-    /// The clean screen is on.
+    /// The clean screen as last chosen in the Control Panel.
+    pub clean_wanted: bool,
+    /// The game's interface is set for the clean screen.
     pub clean: bool,
+    /// The overlay's stats panel is hidden (the clean screen, a moment after
+    /// the game's interface; the Viewer reads it).
+    pub stats_hidden: bool,
     /// The camera shot set from the Control Panel: "default" or e.g. "blue_spawn".
     pub camera: String,
     /// The usual camera's field of view: "tele", "normal" or "wide"

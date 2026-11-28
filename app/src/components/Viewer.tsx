@@ -87,7 +87,7 @@ const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => (
   <Stage state={state}>
     <Scoreboard state={state} />
     <ObjectiveTimers state={state} />
-    {state?.show_player_stats && state.game && <BottomBar game={state.game} statsHidden={state.spectator.clean} />}
+    {state?.show_player_stats && state.game && <BottomBar game={state.game} statsHidden={state.spectator.stats_hidden} />}
   </Stage>
 );
 

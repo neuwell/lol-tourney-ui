@@ -280,8 +280,8 @@ const GameStatus: React.FC = () => {
                   <span className={muted}>クリーン画面</span>
                   <div className="flex items-center gap-2 min-w-0">
                     <Toggle
-                      on={spectator?.clean ?? false}
-                      onClick={() => call("set_clean_screen", { on: !(spectator?.clean ?? false) })}
+                      on={spectator?.clean_wanted ?? false}
+                      onClick={() => call("set_clean_screen", { on: !(spectator?.clean_wanted ?? false) })}
                       labels={["ON", "OFF"]}
                       className="w-20"
                     />

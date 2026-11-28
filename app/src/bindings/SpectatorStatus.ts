@@ -13,9 +13,18 @@ auto_ui: boolean,
  */
 available: boolean, 
 /**
- * The clean screen is on.
+ * The clean screen as last chosen in the Control Panel.
+ */
+clean_wanted: boolean, 
+/**
+ * The game's interface is set for the clean screen.
  */
 clean: boolean, 
+/**
+ * The overlay's stats panel is hidden (the clean screen, a moment after
+ * the game's interface; the Viewer reads it).
+ */
+stats_hidden: boolean, 
 /**
  * The camera shot set from the Control Panel: "default" or e.g. "blue_spawn".
  */
