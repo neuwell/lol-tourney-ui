@@ -17,18 +17,14 @@ available: boolean,
  */
 clean: boolean, 
 /**
- * The fog of war shows (each team's vision); off shows both teams'.
- */
-fog: boolean | null, 
-/**
  * The camera shot set from the Control Panel: "default" or e.g. "blue_spawn".
  */
 camera: string, 
 /**
- * The usual camera sees wider (a wider field of view, like zooming out
- * with Ctrl+Shift+Z). On by default; the broadcast setting keeps it.
+ * The usual camera's field of view: "tele", "normal" or "wide"
+ * ([`zoom_fov`]). The broadcast setting keeps it.
  */
-wide: boolean, 
+zoom: string, 
 /**
  * The last error from the Replay API, if a change failed.
  */

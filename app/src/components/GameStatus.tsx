@@ -21,7 +21,7 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
  * - 設定: set up before a game: team names, the overlay, the screen reading,
  *   the URLs for OBS, the recording's quality.
  * - 操作 (shown first): what is done during a game: the spectator screen
- *   (clean screen, fog, camera shots, through the game's Replay API) and
+ *   (clean screen, zoom, camera shots, through the game's Replay API) and
  *   replays (saving the last seconds and what the replay scene plays,
  *   ReplayPanel.tsx).
  * - 手動調整: fixing what the app got wrong: objective counts (when OCR
@@ -236,7 +236,7 @@ const GameStatus: React.FC = () => {
               on={spectator?.auto_ui ?? false}
               onClick={() => call("set_auto_ui", { on: !(spectator?.auto_ui ?? false) })}
               title="UI 自動設定"
-              hint="観戦画面を配信用に：上のスコアバー・チャット・タイマーを消し、視界を広めにします"
+              hint="観戦画面を配信用に：上のスコアバー・チャット・タイマーを消し、視界の広さを保ちます"
               status={spectatorLine}
             />
           </div>
@@ -290,34 +290,22 @@ const GameStatus: React.FC = () => {
 
                   <span className={muted}>視界の広さ</span>
                   <div className="flex items-center gap-2 min-w-0">
-                    <Toggle
-                      on={spectator?.wide ?? true}
-                      onClick={() => call("set_wide_view", { wide: !(spectator?.wide ?? true) })}
-                      labels={["広め", "通常"]}
-                      className="w-20"
-                    />
-                    <span className={`text-xs ${faint}`}>
-                      カメラの視野を広げます（Ctrl+Shift+Z で引くのに近い見え方）。UI 自動設定が ON の間は、この設定を保ちます
-                    </span>
-                  </div>
-
-                  <span className={muted}>視界の霧</span>
-                  <div className="flex items-center gap-2 min-w-0">
                     {(
                       [
-                        [true, "霧あり（通常）"],
-                        [false, "両チームの視界"],
+                        ["tele", "望遠（30）"],
+                        ["normal", "通常（50）"],
+                        ["wide", "広角（60）"],
                       ] as const
-                    ).map(([fog, label]) => (
+                    ).map(([zoom, label]) => (
                       <button
-                        key={label}
-                        onClick={() => call("set_fog", { fog })}
-                        className={`${grey} w-36 ${spectator?.fog === fog ? "ring-2 ring-[#d9bd82]" : ""}`}
+                        key={zoom}
+                        onClick={() => call("set_zoom", { zoom })}
+                        className={`${grey} w-28 ${(spectator?.zoom || "normal") === zoom ? "ring-2 ring-[#d9bd82]" : ""}`}
                       >
                         {label}
                       </button>
                     ))}
-                    <span className={`text-xs ${faint}`}>青だけ・赤だけの視界は、API を確認してから追加します</span>
+                    <span className={`text-xs ${faint}`}>視野の角度を 2 秒かけて変えます。UI 自動設定が ON の間は、選んだ広さを保ちます</span>
                   </div>
 
                   <span className={muted}>カメラ</span>

@@ -42,7 +42,7 @@ lcu: LcuStatus,
 draft: Draft | null, 
 /**
  * The spectator screen (the game's Replay API): its broadcast setting,
- * the clean screen, the fog and the camera.
+ * the clean screen, the zoom and the camera.
  */
 spectator: SpectatorStatus, 
 /**

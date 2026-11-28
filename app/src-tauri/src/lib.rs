@@ -59,14 +59,10 @@ async fn set_clean_screen(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<
     tracker.set_clean_screen(on).await
 }
 
+/// The usual camera's zoom: "tele", "normal" or "wide" (over 2 s).
 #[tauri::command]
-async fn set_fog(tracker: State<'_, Arc<Tracker>>, fog: bool) -> Result<(), String> {
-    tracker.set_fog(fog).await
-}
-
-#[tauri::command]
-async fn set_wide_view(tracker: State<'_, Arc<Tracker>>, wide: bool) -> Result<(), String> {
-    tracker.set_wide_view(wide).await
+async fn set_zoom(tracker: State<'_, Arc<Tracker>>, zoom: String) -> Result<(), String> {
+    tracker.set_zoom(&zoom).await
 }
 
 #[tauri::command]
@@ -409,9 +405,8 @@ pub fn run() {
             set_show_player_stats,
             set_auto_ui,
             set_clean_screen,
-            set_fog,
             set_camera,
-            set_wide_view,
+            set_zoom,
             set_overlay_background,
             add_dragon,
             undo_dragon,

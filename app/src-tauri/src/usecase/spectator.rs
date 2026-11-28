@@ -1,12 +1,14 @@
 //! The spectator screen, changed through the game's Replay API
-//! (`/replay/render`): which parts of the game's own interface show, the fog
-//! of war, and the camera.
+//! (`/replay/render`): which parts of the game's own interface show, the
+//! camera's field of view, and camera shots.
 //!
 //! - The broadcast interface ([`broadcast_ui`]): no top score bar, chat or
 //!   objective timers (the overlay has its own); the bottom scoreboard and the
 //!   announcements stay, since the screen reading (OCR) reads them.
 //! - The clean screen: also no scoreboard, champion frames, target or
 //!   callouts, only the minimap (the overlay's stats panel slides away too).
+//! - The field of view: telephoto, normal or wide ([`zoom_fov`]), changed
+//!   gradually by the caller ([`eased_fov`]).
 //! - Camera shots: a sample cinematic shot of a team's fountain, where the
 //!   champions come out at the start of the game.
 
@@ -25,13 +27,11 @@ pub struct SpectatorStatus {
     pub available: bool,
     /// The clean screen is on.
     pub clean: bool,
-    /// The fog of war shows (each team's vision); off shows both teams'.
-    pub fog: Option<bool>,
     /// The camera shot set from the Control Panel: "default" or e.g. "blue_spawn".
     pub camera: String,
-    /// The usual camera sees wider (a wider field of view, like zooming out
-    /// with Ctrl+Shift+Z). On by default; the broadcast setting keeps it.
-    pub wide: bool,
+    /// The usual camera's field of view: "tele", "normal" or "wide"
+    /// ([`zoom_fov`]). The broadcast setting keeps it.
+    pub zoom: String,
     /// The last error from the Replay API, if a change failed.
     pub error: Option<String>,
 }
@@ -73,25 +73,45 @@ pub fn differences(current: &Value, want: &Value) -> Map<String, Value> {
         .collect()
 }
 
-/// The game's own field of view (degrees), and the wider one.
-pub const NORMAL_FOV: f64 = 40.0;
-pub const WIDE_FOV: f64 = 52.0;
+/// The field of view (degrees) of each zoom; the game's own is 40.
+pub const TELE_FOV: f64 = 30.0;
+pub const NORMAL_FOV: f64 = 50.0;
+pub const WIDE_FOV: f64 = 60.0;
+/// How long a change of zoom takes.
+pub const ZOOM_SECS: f64 = 2.0;
 
-/// The usual camera's field of view.
-pub fn field_of_view(wide: bool) -> Value {
-    json!({ "fieldOfView": if wide { WIDE_FOV } else { NORMAL_FOV } })
+/// The field of view of a zoom ("tele", "normal" or "wide"), `None` for anything else.
+pub fn zoom_fov(zoom: &str) -> Option<f64> {
+    match zoom {
+        "tele" => Some(TELE_FOV),
+        "normal" => Some(NORMAL_FOV),
+        "wide" => Some(WIDE_FOV),
+        _ => None,
+    }
 }
 
-/// The usual spectator camera, and the interface back.
-pub fn default_camera(wide: bool) -> Value {
-    let mut camera = json!({
+/// The field of view `t` (0 to 1) of the way from `from` to `to`, easing in
+/// and out so the change starts and ends gently.
+pub fn eased_fov(from: f64, to: f64, t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    let eased = t * t * (3.0 - 2.0 * t);
+    from + (to - from) * eased
+}
+
+/// The usual spectator camera at `fov`, the interface back, and the depth of
+/// field off and as the game has it (a cinematic shot changes it).
+pub fn default_camera(fov: f64) -> Value {
+    json!({
         "cameraMode": "top",
         "cameraAttached": false,
+        "fieldOfView": fov,
         "depthOfFieldEnabled": false,
+        "depthOfFieldNear": 0.0,
+        "depthOfFieldMid": 2000.0,
+        "depthOfFieldFar": 5000.0,
+        "depthOfFieldWidth": 800.0,
         "interfaceAll": true,
-    });
-    camera["fieldOfView"] = field_of_view(wide)["fieldOfView"].clone();
-    camera
+    })
 }
 
 /// A sample cinematic shot: low over the team's base, looking back at its
@@ -148,8 +168,20 @@ mod tests {
     fn the_spawn_shot_looks_at_each_fountain() {
         assert_eq!(spawn_shot(TeamSide::Blue)["cameraMode"], "fps");
         assert_eq!(spawn_shot(TeamSide::Red)["cameraRotation"]["x"], 45.0);
-        assert_eq!(default_camera(false)["cameraMode"], "top");
-        assert_eq!(default_camera(true)["fieldOfView"], WIDE_FOV);
-        assert_eq!(field_of_view(false)["fieldOfView"], NORMAL_FOV);
+        assert_eq!(default_camera(NORMAL_FOV)["cameraMode"], "top");
+        assert_eq!(default_camera(WIDE_FOV)["depthOfFieldMid"], 2000.0);
+    }
+
+    #[test]
+    fn zooms_ease_in_and_out() {
+        assert_eq!(zoom_fov("tele"), Some(30.0));
+        assert_eq!(zoom_fov("normal"), Some(50.0));
+        assert_eq!(zoom_fov("wide"), Some(60.0));
+        assert_eq!(zoom_fov("x"), None);
+        assert_eq!(eased_fov(50.0, 30.0, 0.0), 50.0);
+        assert_eq!(eased_fov(50.0, 30.0, 0.5), 40.0);
+        assert_eq!(eased_fov(50.0, 30.0, 1.0), 30.0);
+        // Slow at the start.
+        assert!(eased_fov(50.0, 60.0, 0.1) < 51.0);
     }
 }

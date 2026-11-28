@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 #[cfg(test)]
@@ -33,6 +34,8 @@ use crate::usecase::{baron, base, drake, roster, scoreboard};
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// How often the spectator screen is read (and kept set for broadcasting).
 const SPECTATOR_INTERVAL: Duration = Duration::from_secs(2);
+/// A zoom change sends the field of view this often (about 30 times a second).
+const ZOOM_STEP: Duration = Duration::from_millis(33);
 /// Champion select moves faster than the game state: a hover lasts a moment.
 const DRAFT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -58,7 +61,7 @@ pub struct ViewState {
     /// The last champion select seen; kept after it ends, until the next one.
     pub draft: Option<Draft>,
     /// The spectator screen (the game's Replay API): its broadcast setting,
-    /// the clean screen, the fog and the camera.
+    /// the clean screen, the zoom and the camera.
     pub spectator: SpectatorStatus,
     /// The last game, for the result scene; kept until the next game starts.
     pub result: Option<GameResult>,
@@ -135,6 +138,10 @@ pub struct Tracker {
     /// Where the result is saved, so it survives a restart; and the raw
     /// end-of-game stats next to it (`last-eog.json`), for checking.
     result_file: std::sync::Mutex<Option<PathBuf>>,
+    /// The zoom being changed (each change counts up; an older one stops),
+    /// and until when: the broadcast setting leaves the field of view alone meanwhile.
+    zoom_generation: std::sync::atomic::AtomicU64,
+    zoom_until: std::sync::Mutex<Option<std::time::Instant>>,
     /// Fetching the match history after the game: when last tried, and how
     /// many times.
     match_tries: std::sync::Mutex<(Option<std::time::Instant>, u32)>,
@@ -174,6 +181,8 @@ impl Tracker {
             gold: Default::default(),
             players: Default::default(),
             result_file: Default::default(),
+            zoom_generation: Default::default(),
+            zoom_until: Default::default(),
             match_tries: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
@@ -183,7 +192,7 @@ impl Tracker {
                     ..OcrStatus::default()
                 },
                 spectator: SpectatorStatus {
-                    wide: true,
+                    zoom: "normal".to_string(),
                     ..SpectatorStatus::default()
                 },
                 ..ViewState::default()
@@ -229,20 +238,15 @@ impl Tracker {
         self.send_render(change).await
     }
 
-    /// The fog of war on (each team's vision) or off (both teams').
-    pub async fn set_fog(&self, fog: bool) -> Result<(), String> {
-        self.send_render(serde_json::json!({ "fogOfWar": fog }))
-            .await?;
-        self.tx.send_modify(|s| s.spectator.fog = Some(fog));
-        Ok(())
-    }
-
     /// A camera shot: "default", "blue_spawn" or "red_spawn".
     pub async fn set_camera(&self, shot: &str) -> Result<(), String> {
+        let zoom = self.tx.borrow().spectator.zoom.clone();
         let change = match shot {
             "blue_spawn" => spectator::spawn_shot(TeamSide::Blue),
             "red_spawn" => spectator::spawn_shot(TeamSide::Red),
-            "default" => spectator::default_camera(self.tx.borrow().spectator.wide),
+            "default" => spectator::default_camera(
+                spectator::zoom_fov(&zoom).unwrap_or(spectator::NORMAL_FOV),
+            ),
             other => return Err(format!("unknown shot {other}")),
         };
         self.send_render(change).await?;
@@ -251,15 +255,43 @@ impl Tracker {
         Ok(())
     }
 
-    /// The usual camera sees wider or as the game has it.
-    pub async fn set_wide_view(&self, wide: bool) -> Result<(), String> {
-        self.tx.send_modify(|s| s.spectator.wide = wide);
-        if self.tx.borrow().spectator.camera.is_empty()
-            || self.tx.borrow().spectator.camera == "default"
-        {
-            self.send_render(spectator::field_of_view(wide)).await?;
+    /// The usual camera's zoom ("tele", "normal" or "wide"), changed
+    /// gradually over [`spectator::ZOOM_SECS`]. A newer zoom stops this one.
+    pub async fn set_zoom(&self, zoom: &str) -> Result<(), String> {
+        let to = spectator::zoom_fov(zoom).ok_or_else(|| format!("unknown zoom {zoom}"))?;
+        let previous = self.tx.borrow().spectator.zoom.clone();
+        self.tx.send_modify(|s| s.spectator.zoom = zoom.to_string());
+        let usual_camera = {
+            let s = self.tx.borrow();
+            s.spectator.camera.is_empty() || s.spectator.camera == "default"
+        };
+        if !usual_camera {
+            return Ok(());
         }
-        Ok(())
+        // From where it is now (it may be mid-change).
+        let from = match self.client.render().await {
+            Ok(r) => r.get("fieldOfView").and_then(serde_json::Value::as_f64),
+            Err(_) => None,
+        }
+        .or_else(|| spectator::zoom_fov(&previous))
+        .unwrap_or(spectator::NORMAL_FOV);
+        let generation = self.zoom_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let length = Duration::from_secs_f64(spectator::ZOOM_SECS);
+        *self.zoom_until.lock().unwrap() = Some(std::time::Instant::now() + length);
+        let start = std::time::Instant::now();
+        loop {
+            if self.zoom_generation.load(Ordering::SeqCst) != generation {
+                return Ok(()); // a newer zoom took over
+            }
+            let t = start.elapsed().as_secs_f64() / spectator::ZOOM_SECS;
+            let fov = spectator::eased_fov(from, to, t);
+            self.send_render(serde_json::json!({ "fieldOfView": fov }))
+                .await?;
+            if t >= 1.0 {
+                return Ok(());
+            }
+            tokio::time::sleep(ZOOM_STEP).await;
+        }
     }
 
     /// Sends a change to `/replay/render`; the error is shown too.
@@ -281,26 +313,20 @@ impl Tracker {
     /// differs from it.
     async fn keep_spectator_ui(&self) {
         let current = self.client.render().await;
-        let (auto, clean, wide, usual_camera) = {
+        let (auto, clean, zoom, usual_camera) = {
             let s = self.tx.borrow();
             let camera = &s.spectator.camera;
             (
                 s.spectator.auto_ui,
                 s.spectator.clean,
-                s.spectator.wide,
+                s.spectator.zoom.clone(),
                 camera.is_empty() || camera == "default",
             )
         };
         let available = current.is_ok();
-        let fog = current
-            .as_ref()
-            .ok()
-            .and_then(|r| r.get("fogOfWar"))
-            .and_then(serde_json::Value::as_bool);
         self.tx.send_if_modified(|s| {
-            let changed = s.spectator.available != available || s.spectator.fog != fog;
+            let changed = s.spectator.available != available;
             s.spectator.available = available;
-            s.spectator.fog = fog;
             if !available {
                 s.spectator.error = None;
             }
@@ -310,9 +336,14 @@ impl Tracker {
             return;
         };
         let mut want = spectator::broadcast_ui(clean);
-        // The wide view too, unless a camera shot is on.
-        if usual_camera {
-            want["fieldOfView"] = spectator::field_of_view(wide)["fieldOfView"].clone();
+        // The zoom too, unless a camera shot is on or the zoom is changing.
+        let zooming = self
+            .zoom_until
+            .lock()
+            .unwrap()
+            .is_some_and(|until| std::time::Instant::now() < until);
+        if let (true, false, Some(fov)) = (usual_camera, zooming, spectator::zoom_fov(&zoom)) {
+            want["fieldOfView"] = serde_json::json!(fov);
         }
         let diff = spectator::differences(&current, &want);
         if !diff.is_empty() {
