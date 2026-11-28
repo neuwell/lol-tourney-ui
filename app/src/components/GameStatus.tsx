@@ -9,7 +9,7 @@ import { formatTime } from "../lib/time";
 import type { Objective } from "../bindings/Objective";
 import type { DragonTake } from "../bindings/DragonTake";
 import { BAD, card, type Side, code, faint, field, GOOD, grey, Line, muted, sectionTitle, sideButton, sideText, Toggle, WARN } from "./panel";
-import ReplayPanel, { RECORDER_STATE } from "./ReplayPanel";
+import ReplayPanel, { RECORDER_STATE, RecordSettingsCard } from "./ReplayPanel";
 import { useReplayState } from "../hooks/useReplayState";
 import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
 
@@ -17,13 +17,15 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
  * The Control Panel, dark and wide (two columns side by side). Above the
  * tabs (under the app's name), always on screen: the three switches turned on before a game
  * (getting the game data, reading the screen, recording for replays).
- * Then four tabs:
- * - 配信: what the screen reading has picked up, and the URLs for OBS.
- * - 設定: set up before or adjusted during a game: team names, objective
- *   counts (when OCR missed or misread), the overlay, the screen reading.
- * - リプレイ: recording the game, saving the last seconds, and what the
- *   replay scene plays (ReplayPanel.tsx).
- * - ログ・アイコン: the event log and every overlay icon, for checking.
+ * Then three tabs:
+ * - 設定: set up before a game: team names, the overlay, the screen reading,
+ *   the URLs for OBS, the recording's quality.
+ * - 操作 (shown first): what is done during a game: the spectator screen's
+ *   controls (space kept for the buttons to come), objective counts (when OCR
+ *   missed or misread), the result scene's winner, and replays (saving the
+ *   last seconds and what the replay scene plays, ReplayPanel.tsx).
+ * - ログ・アイコン: what the screen reading has picked up, the event log and
+ *   every overlay icon, for checking.
  *
  * Every control keeps its size whatever it shows (ON/OFF, "コピーしました",
  * a status message, an empty history), so nothing shifts when a button is
@@ -31,12 +33,11 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
  * and every status line is always there, with "—" when there is nothing.
  */
 
-type Tab = "live" | "settings" | "replay" | "logs";
+type Tab = "settings" | "control" | "logs";
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: "live", label: "配信" },
   { id: "settings", label: "設定" },
-  { id: "replay", label: "リプレイ" },
+  { id: "control", label: "操作" },
   { id: "logs", label: "ログ・アイコン" },
 ];
 
@@ -101,7 +102,7 @@ const StartSwitch: React.FC<{
 const GameStatus: React.FC = () => {
   const state = useViewState();
   const replay = useReplayState();
-  const [tab, setTab] = useState<Tab>("live");
+  const [tab, setTab] = useState<Tab>("control");
   const [viewer, setViewer] = useState<ViewerInfo>();
   const [blue, setBlue] = useState("");
   const [red, setRed] = useState("");
@@ -248,123 +249,15 @@ const GameStatus: React.FC = () => {
           ))}
         </nav>
 
-        {tab === "live" && (
+        {tab === "control" && (
           <div className={columns}>
             <div className={column}>
-              {/* What the screen reading has picked up. */}
+              {/* 観戦画面の操作: buttons to come (spectator UI, camera, ...). */}
               <section className={card}>
-                <h2 className={sectionTitle}>読み取りの結果</h2>
-                <div className="grid grid-cols-[7rem_1fr] items-center gap-x-3 gap-y-2">
-                  <span className={muted}>スコアボード</span>
-                  <Line className={scoreboardRows === null ? muted : scoreboardRows === 10 ? GOOD : WARN}>
-                    {scoreboardRows === null ? "—" : `${scoreboardRows} / 10 人のゴールドを読み取り`}
-                  </Line>
-
-                  <span className={muted}>読んだ文字</span>
-                  <Line title={ocr?.last_text ?? undefined}>
-                    <code className={code}>{ocr?.last_text ?? "—"}</code>
-                  </Line>
-
-                  <span className={muted}>記録したもの</span>
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Line className="flex-1 min-w-0">
-                      {ocr?.last_announcement ? (
-                        <>
-                          <span className={sideText[ocr.last_announcement.side]}>{teamLabel(ocr.last_announcement.side)}</span>{" "}
-                          {objectiveLabel(ocr.last_announcement.objective)}
-                        </>
-                      ) : (
-                        "—"
-                      )}
-                    </Line>
-                    <button onClick={() => call("undo_announcement")} disabled={!ocr?.last_announcement} className={`${grey} w-20`}>
-                      取り消し
-                    </button>
-                  </div>
+                <h2 className={sectionTitle}>観戦画面の操作</h2>
+                <div className="h-40 rounded border border-dashed border-[#343845] flex items-center justify-center">
+                  <span className={`text-xs ${faint}`}>観戦中のゲーム画面を切り替えるボタン（UI の表示、カメラなど）をここに追加していきます</span>
                 </div>
-                <p className={`mt-2 text-xs ${faint}`}>
-                  誤読したときは「取り消し」か、「設定」タブのオブジェクトで直してください
-                </p>
-              </section>
-            </div>
-
-            <div className={column}>
-              {/* OBS */}
-              <section className={card}>
-                <h2 className={sectionTitle}>OBS のブラウザソース</h2>
-                {viewer?.url ? (
-                  <div className="space-y-2">
-                    {urlRow("試合中", viewer.url)}
-                    {viewer.draft_url && urlRow("バンピック", viewer.draft_url)}
-                    {viewer.replay_url && urlRow("リプレイ", viewer.replay_url)}
-                    {viewer.result_url && urlRow("リザルト", viewer.result_url)}
-                  </div>
-                ) : (
-                  <Line className={BAD}>Viewer サーバーを起動できませんでした: {viewer?.error ?? "不明なエラー"}</Line>
-                )}
-                <p className={`mt-2 text-xs ${faint}`}>
-                  幅 1920・高さ 1080 で追加してください。試合中の画面は背景が透過され、バンピックの画面は背景つきです。リプレイの画面は「シーンがアクティブになったときにブラウザを更新」を ON、「表示されていないときにソースをシャットダウン」を OFF にしてください（読み込むたびに、キューがあればキューを順に、なければ最新の保存動画を再生し、別のシーンに切り替えても最後まで再生します）
-                </p>
-              </section>
-
-              {/* リザルト */}
-              <section className={card}>
-                <h2 className={sectionTitle}>リザルト画面</h2>
-                {state?.result ? (
-                  <>
-                    <Line className={muted}>
-                      {`${formatTime(state.result.game_time)} まで記録（${state.result.frames.length} 分ぶん）・`}
-                      {state.result.eog ? <span className={GOOD}>試合終了の集計あり</span> : <span className={WARN}>試合終了の集計待ち</span>}
-                    </Line>
-                    <div className="mt-2 flex items-center gap-2">
-                      <span className={`w-16 ${muted}`}>勝利</span>
-                      {(
-                        [
-                          [null, autoWinnerLabel(state.result.eog?.winner ?? state.result.winner_nexus ?? null)],
-                          ["blue", "Blue"],
-                          ["red", "Red"],
-                        ] as const
-                      ).map(([side, label]) => (
-                        <button
-                          key={label}
-                          onClick={() => call("set_result_winner", { winner: side })}
-                          className={`${grey} px-3 ${state.result?.winner_manual === side ? "ring-2 ring-[#d9bd82]" : ""}`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <Line className={muted}>まだ試合を記録していません（データ取得が ON の間、試合中に記録します）</Line>
-                )}
-                <p className={`mt-2 text-xs ${faint}`}>
-                  試合が終わると、League クライアントの集計（勝敗・与ダメージなど）を読み込みます。観戦では集計が届かないことがあるので、そのときは勝利チームを選んでください。次の試合が始まるまで残ります
-                </p>
-              </section>
-            </div>
-          </div>
-        )}
-
-        {tab === "settings" && (
-          <div className={columns}>
-            <div className={column}>
-              {/* チーム名 */}
-              <section className={card}>
-                <h2 className={sectionTitle}>チーム名</h2>
-                <form onSubmit={applyTeams} className="flex items-center gap-2">
-                  <label className="flex-1 flex items-center gap-1.5 min-w-0">
-                    <span className={`w-8 shrink-0 font-semibold ${sideText.blue}`}>Blue</span>
-                    <input value={blue} onChange={(e) => setBlue(e.target.value)} className={`flex-1 min-w-0 ${field}`} />
-                  </label>
-                  <label className="flex-1 flex items-center gap-1.5 min-w-0">
-                    <span className={`w-8 shrink-0 font-semibold ${sideText.red}`}>Red</span>
-                    <input value={red} onChange={(e) => setRed(e.target.value)} className={`flex-1 min-w-0 ${field}`} />
-                  </label>
-                  <button type="submit" className={`${grey} w-20`}>
-                    反映
-                  </button>
-                </form>
               </section>
 
               {/* オブジェクト */}
@@ -446,9 +339,71 @@ const GameStatus: React.FC = () => {
                   <span />
                 </div>
               </section>
+
+              {/* リザルト */}
+              <section className={card}>
+                <h2 className={sectionTitle}>リザルト画面</h2>
+                {state?.result ? (
+                  <>
+                    <Line className={muted}>
+                      {`${formatTime(state.result.game_time)} まで記録（${state.result.frames.length} 分ぶん）・`}
+                      {state.result.eog ? <span className={GOOD}>試合終了の集計あり</span> : <span className={WARN}>試合終了の集計待ち</span>}
+                    </Line>
+                    <div className="mt-2 flex items-center gap-2">
+                      <span className={`w-16 ${muted}`}>勝利</span>
+                      {(
+                        [
+                          [null, autoWinnerLabel(state.result.eog?.winner ?? state.result.winner_nexus ?? null)],
+                          ["blue", "Blue"],
+                          ["red", "Red"],
+                        ] as const
+                      ).map(([side, label]) => (
+                        <button
+                          key={label}
+                          onClick={() => call("set_result_winner", { winner: side })}
+                          className={`${grey} px-3 ${state.result?.winner_manual === side ? "ring-2 ring-[#d9bd82]" : ""}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <Line className={muted}>まだ試合を記録していません（データ取得が ON の間、試合中に記録します）</Line>
+                )}
+                <p className={`mt-2 text-xs ${faint}`}>
+                  試合が終わると、League クライアントの集計（勝敗・与ダメージなど）を読み込みます。観戦では集計が届かないことがあるので、そのときは勝利チームを選んでください。次の試合が始まるまで残ります
+                </p>
+              </section>
             </div>
 
             <div className={column}>
+              <ReplayPanel />
+            </div>
+          </div>
+        )}
+
+        {tab === "settings" && (
+          <div className={columns}>
+            <div className={column}>
+              {/* チーム名 */}
+              <section className={card}>
+                <h2 className={sectionTitle}>チーム名</h2>
+                <form onSubmit={applyTeams} className="flex items-center gap-2">
+                  <label className="flex-1 flex items-center gap-1.5 min-w-0">
+                    <span className={`w-8 shrink-0 font-semibold ${sideText.blue}`}>Blue</span>
+                    <input value={blue} onChange={(e) => setBlue(e.target.value)} className={`flex-1 min-w-0 ${field}`} />
+                  </label>
+                  <label className="flex-1 flex items-center gap-1.5 min-w-0">
+                    <span className={`w-8 shrink-0 font-semibold ${sideText.red}`}>Red</span>
+                    <input value={red} onChange={(e) => setRed(e.target.value)} className={`flex-1 min-w-0 ${field}`} />
+                  </label>
+                  <button type="submit" className={`${grey} w-20`}>
+                    反映
+                  </button>
+                </form>
+              </section>
+
               {/* オーバーレイ */}
               <section className={card}>
                 <h2 className={sectionTitle}>オーバーレイ</h2>
@@ -516,13 +471,70 @@ const GameStatus: React.FC = () => {
                 </p>
               </section>
             </div>
+
+            <div className={column}>
+              {/* OBS */}
+              <section className={card}>
+                <h2 className={sectionTitle}>OBS のブラウザソース</h2>
+                {viewer?.url ? (
+                  <div className="space-y-2">
+                    {urlRow("試合中", viewer.url)}
+                    {viewer.draft_url && urlRow("バンピック", viewer.draft_url)}
+                    {viewer.replay_url && urlRow("リプレイ", viewer.replay_url)}
+                    {viewer.result_url && urlRow("リザルト", viewer.result_url)}
+                  </div>
+                ) : (
+                  <Line className={BAD}>Viewer サーバーを起動できませんでした: {viewer?.error ?? "不明なエラー"}</Line>
+                )}
+                <p className={`mt-2 text-xs ${faint}`}>
+                  幅 1920・高さ 1080 で追加してください。試合中の画面は背景が透過され、バンピックの画面は背景つきです。リプレイの画面は「シーンがアクティブになったときにブラウザを更新」を ON、「表示されていないときにソースをシャットダウン」を OFF にしてください（読み込むたびに、キューがあればキューを順に、なければ最新の保存動画を再生し、別のシーンに切り替えても最後まで再生します）
+                </p>
+              </section>
+
+              <RecordSettingsCard />
+            </div>
           </div>
         )}
 
-        {tab === "replay" && <ReplayPanel />}
-
         {tab === "logs" && (
           <div className={columns}>
+            <div className={column}>
+              {/* What the screen reading has picked up. */}
+              <section className={card}>
+                <h2 className={sectionTitle}>読み取りの結果</h2>
+                <div className="grid grid-cols-[7rem_1fr] items-center gap-x-3 gap-y-2">
+                  <span className={muted}>スコアボード</span>
+                  <Line className={scoreboardRows === null ? muted : scoreboardRows === 10 ? GOOD : WARN}>
+                    {scoreboardRows === null ? "—" : `${scoreboardRows} / 10 人のゴールドを読み取り`}
+                  </Line>
+
+                  <span className={muted}>読んだ文字</span>
+                  <Line title={ocr?.last_text ?? undefined}>
+                    <code className={code}>{ocr?.last_text ?? "—"}</code>
+                  </Line>
+
+                  <span className={muted}>記録したもの</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Line className="flex-1 min-w-0">
+                      {ocr?.last_announcement ? (
+                        <>
+                          <span className={sideText[ocr.last_announcement.side]}>{teamLabel(ocr.last_announcement.side)}</span>{" "}
+                          {objectiveLabel(ocr.last_announcement.objective)}
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </Line>
+                    <button onClick={() => call("undo_announcement")} disabled={!ocr?.last_announcement} className={`${grey} w-20`}>
+                      取り消し
+                    </button>
+                  </div>
+                </div>
+                <p className={`mt-2 text-xs ${faint}`}>
+                  誤読したときは「取り消し」か、「操作」タブのオブジェクトの数で直してください
+                </p>
+              </section>
+
             {/* イベントログ */}
             <section className={card}>
               <h2 className={sectionTitle}>イベントログ</h2>
@@ -548,6 +560,7 @@ const GameStatus: React.FC = () => {
                 {!game?.events.length && <p className={`px-3 py-2 ${faint}`}>まだイベントはありません</p>}
               </div>
             </section>
+            </div>
 
             {/* アイコン一覧 */}
             <section className={card}>
