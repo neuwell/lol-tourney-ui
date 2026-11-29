@@ -16,8 +16,6 @@
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use super::side::TeamSide;
-
 /// What the Control Panel shows about the spectator screen.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -134,27 +132,50 @@ pub fn default_camera(fov: f64) -> Value {
 /// starts (still loading), one froze the game.
 pub const SHOT_AFTER_SECS: f64 = 10.0;
 
-/// A sample cinematic shot: low over the team's base, looking back at its
-/// fountain as the champions come out, the background blurred and the
-/// interface hidden. Positions are game units (x and z across the map, y up);
-/// the angles are degrees (yaw, then pitch down). Tune here.
-pub fn spawn_shot(side: TeamSide) -> Value {
-    let (position, yaw) = match side {
-        TeamSide::Blue => (json!({ "x": 1900.0, "y": 420.0, "z": 1900.0 }), 225.0),
-        TeamSide::Red => (json!({ "x": 12950.0, "y": 420.0, "z": 12950.0 }), 45.0),
-    };
+/// A camera move: from one position to another over `secs`, looking one way
+/// the whole time. Positions are game units (x and z across the map, y up);
+/// the rotation is degrees (x: the way it faces, y: how far it looks down).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraMove {
+    pub from: (f64, f64, f64),
+    pub to: (f64, f64, f64),
+    pub rotation: (f64, f64),
+    pub secs: f64,
+}
+
+/// A test shot: the blue side's champions coming out of their fountain at
+/// the start of the game, the camera gliding up and away over 4 s (values
+/// found with League Director).
+pub const BLUE_SPAWN: CameraMove = CameraMove {
+    from: (1398.0, 842.0, 1729.0),
+    to: (2845.0, 1532.0, 3700.0),
+    rotation: (215.0, 15.0),
+    secs: 4.0,
+};
+
+/// The camera's moves by name: `None` for an unknown one.
+pub fn camera_move(name: &str) -> Option<CameraMove> {
+    match name {
+        "blue_spawn" => Some(BLUE_SPAWN),
+        _ => None,
+    }
+}
+
+/// Where the move is `t` (0 to 1) of the way, easing in and out, as
+/// `/replay/render` takes it: the free camera, its position and rotation.
+pub fn camera_move_at(m: &CameraMove, t: f64) -> Value {
+    let t = t.clamp(0.0, 1.0);
+    let eased = t * t * (3.0 - 2.0 * t);
+    let at = |a: f64, b: f64| a + (b - a) * eased;
     json!({
         "cameraMode": "fps",
         "cameraAttached": false,
-        "cameraPosition": position,
-        "cameraRotation": { "x": yaw, "y": 12.0, "z": 0.0 },
-        "fieldOfView": 55.0,
-        "depthOfFieldEnabled": true,
-        "depthOfFieldNear": 0.0,
-        "depthOfFieldMid": 900.0,
-        "depthOfFieldFar": 3500.0,
-        "depthOfFieldWidth": 1200.0,
-        "interfaceAll": false,
+        "cameraPosition": {
+            "x": at(m.from.0, m.to.0),
+            "y": at(m.from.1, m.to.1),
+            "z": at(m.from.2, m.to.2),
+        },
+        "cameraRotation": { "x": m.rotation.0, "y": m.rotation.1, "z": 0.0 },
     })
 }
 
@@ -185,9 +206,26 @@ mod tests {
     }
 
     #[test]
-    fn the_spawn_shot_looks_at_each_fountain() {
-        assert_eq!(spawn_shot(TeamSide::Blue)["cameraMode"], "fps");
-        assert_eq!(spawn_shot(TeamSide::Red)["cameraRotation"]["x"], 45.0);
+    fn the_blue_spawn_move_glides_from_start_to_end() {
+        let m = camera_move("blue_spawn").unwrap();
+        let start = camera_move_at(&m, 0.0);
+        assert_eq!(start["cameraMode"], "fps");
+        assert_eq!(
+            start["cameraPosition"],
+            json!({ "x": 1398.0, "y": 842.0, "z": 1729.0 })
+        );
+        assert_eq!(
+            start["cameraRotation"],
+            json!({ "x": 215.0, "y": 15.0, "z": 0.0 })
+        );
+        let end = camera_move_at(&m, 1.0);
+        assert_eq!(
+            end["cameraPosition"],
+            json!({ "x": 2845.0, "y": 1532.0, "z": 3700.0 })
+        );
+        let half = camera_move_at(&m, 0.5);
+        assert_eq!(half["cameraPosition"]["y"], 1187.0);
+        assert!(camera_move("red_spawn").is_none());
         assert_eq!(default_camera(NORMAL_FOV)["cameraMode"], "top");
         assert_eq!(default_camera(WIDE_FOV)["depthOfFieldMid"], 2000.0);
     }

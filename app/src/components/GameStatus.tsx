@@ -274,7 +274,7 @@ const GameStatus: React.FC = () => {
               {/* 観戦画面の操作 (the game's Replay API) */}
               <section className={card}>
                 <div className="flex items-baseline justify-between">
-                  <h2 className={`${sectionTitle} flex items-center gap-1.5`}>観戦画面の操作<Hint>観戦中のゲームの Replay API で操作します。ゲームの Config\game.cfg の [General] に EnableReplayApi=1 が必要です。映画風のカメラは試合開始時に泉から出てくるところを映すサンプルで、位置や角度は調整中です。ゲーム開始から 10 秒間は押せません（読み込み中に押すとゲームが固まることがあったため）</Hint></h2>
+                  <h2 className={`${sectionTitle} flex items-center gap-1.5`}>観戦画面の操作<Hint>観戦中のゲームの Replay API で操作します。ゲームの Config\game.cfg の [General] に EnableReplayApi=1 が必要です。「ブルー出撃（テスト）」は、試合開始時にブルーサイドの選手が泉から出てくるところを、カメラが 4 秒かけて引きながら映すテスト用のカメラです。ゲーム開始から 10 秒間は押せません（読み込み中に押すとゲームが固まることがあったため）</Hint></h2>
                   <Line className={`text-xs text-right ${spectatorLine.className}`} title={spectatorLine.text}>
                     {spectator?.available ? "接続中" : "未接続"}
                   </Line>
@@ -318,8 +318,7 @@ const GameStatus: React.FC = () => {
                   <div className="flex items-center gap-2 min-w-0">
                     {(
                       [
-                        ["blue_spawn", "青の出撃（映画風）"],
-                        ["red_spawn", "赤の出撃（映画風）"],
+                        ["blue_spawn", "ブルー出撃（テスト）"],
                         ["default", "通常に戻す"],
                       ] as const
                     ).map(([shot, label]) => (

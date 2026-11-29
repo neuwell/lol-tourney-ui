@@ -39,6 +39,9 @@ const SPECTATOR_INTERVAL: Duration = Duration::from_secs(2);
 const CLEAN_STAGGER: Duration = Duration::from_secs(1);
 /// A zoom change sends the field of view this often (10 times a second).
 const ZOOM_STEP: Duration = Duration::from_millis(100);
+/// A camera move sends the position this often (about 30 times a second:
+/// the camera travels further than the zoom changes, so more often).
+const CAMERA_STEP: Duration = Duration::from_millis(33);
 /// Champion select moves faster than the game state: a hover lasts a moment.
 const DRAFT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -145,6 +148,8 @@ pub struct Tracker {
     /// and until when: the broadcast setting leaves the field of view alone meanwhile.
     zoom_generation: std::sync::atomic::AtomicU64,
     zoom_until: std::sync::Mutex<Option<std::time::Instant>>,
+    /// The camera move on its way (each shot counts up; an older one stops).
+    camera_generation: std::sync::atomic::AtomicU64,
     /// Fetching the match history after the game: when last tried, and how
     /// many times.
     match_tries: std::sync::Mutex<(Option<std::time::Instant>, u32)>,
@@ -186,6 +191,7 @@ impl Tracker {
             result_file: Default::default(),
             zoom_generation: Default::default(),
             zoom_until: Default::default(),
+            camera_generation: Default::default(),
             match_tries: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
@@ -268,28 +274,40 @@ impl Tracker {
 
     /// A camera shot: "default", "blue_spawn" or "red_spawn".
     pub async fn set_camera(&self, shot: &str) -> Result<(), String> {
-        let zoom = self.tx.borrow().spectator.zoom.clone();
-        // A cinematic shot right after the game starts (still loading) once
-        // froze the game: not in the first seconds.
+        // A newer shot (or back to the usual camera) stops a move on its way.
+        let generation = self.camera_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        if shot == "default" {
+            let zoom = self.tx.borrow().spectator.zoom.clone();
+            let fov = spectator::zoom_fov(&zoom).unwrap_or(spectator::NORMAL_FOV);
+            self.send_render(spectator::default_camera(fov)).await?;
+            self.tx
+                .send_modify(|s| s.spectator.camera = shot.to_string());
+            return Ok(());
+        }
+        let m = spectator::camera_move(shot).ok_or_else(|| format!("unknown shot {shot}"))?;
+        // A shot right after the game starts (still loading) once froze the
+        // game: not in the first seconds.
         let game_time = self.tx.borrow().game.as_ref().map(|g| g.game_time);
-        if shot != "default" && game_time.is_some_and(|t| t < spectator::SHOT_AFTER_SECS) {
+        if game_time.is_some_and(|t| t < spectator::SHOT_AFTER_SECS) {
             return Err(format!(
                 "ゲーム開始から {} 秒間は使えません",
                 spectator::SHOT_AFTER_SECS
             ));
         }
-        let change = match shot {
-            "blue_spawn" => spectator::spawn_shot(TeamSide::Blue),
-            "red_spawn" => spectator::spawn_shot(TeamSide::Red),
-            "default" => spectator::default_camera(
-                spectator::zoom_fov(&zoom).unwrap_or(spectator::NORMAL_FOV),
-            ),
-            other => return Err(format!("unknown shot {other}")),
-        };
-        self.send_render(change).await?;
         self.tx
             .send_modify(|s| s.spectator.camera = shot.to_string());
-        Ok(())
+        let start = std::time::Instant::now();
+        loop {
+            if self.camera_generation.load(Ordering::SeqCst) != generation {
+                return Ok(()); // another shot took over
+            }
+            let t = start.elapsed().as_secs_f64() / m.secs;
+            self.send_render(spectator::camera_move_at(&m, t)).await?;
+            if t >= 1.0 {
+                return Ok(());
+            }
+            tokio::time::sleep(CAMERA_STEP).await;
+        }
     }
 
     /// The usual camera's zoom ("tele", "normal" or "wide"), changed
