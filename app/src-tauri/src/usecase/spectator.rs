@@ -1,6 +1,6 @@
 //! The spectator screen, changed through the game's Replay API
-//! (`/replay/render`): which parts of the game's own interface show, and
-//! the camera's field of view.
+//! (`/replay/render`): which parts of the game's own interface show, the
+//! camera's field of view, and camera shots.
 //!
 //! - The broadcast interface ([`broadcast_ui`]): no top score bar, chat or
 //!   objective timers (the overlay has its own); the bottom scoreboard and the
@@ -10,6 +10,8 @@
 //! - The field of view: telephoto, normal or wide ([`zoom_fov`]), changed
 //!   gradually by the caller ([`eased_fov`]); or free, left to whoever
 //!   spectates ([`changed_by_hand`] switches to it).
+//! - Camera shots: a sample cinematic shot of a team's fountain, where the
+//!   champions come out at the start of the game.
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -29,6 +31,8 @@ pub struct SpectatorStatus {
     /// The overlay's stats panel is hidden (the clean screen, a moment after
     /// the game's interface; the Viewer reads it).
     pub stats_hidden: bool,
+    /// The camera shot set from the Control Panel: "default" or e.g. "blue_spawn".
+    pub camera: String,
     /// The usual camera's field of view: "tele", "normal" or "wide"
     /// ([`zoom_fov`]), kept by the broadcast setting; or "free", left alone.
     pub zoom: String,
@@ -108,6 +112,73 @@ pub fn eased_fov(from: f64, to: f64, t: f64) -> f64 {
     from + (to - from) * eased
 }
 
+/// The usual spectator camera at `fov`, the interface back, and the depth of
+/// field off and as the game has it (a cinematic shot changes it).
+pub fn default_camera(fov: f64) -> Value {
+    json!({
+        "cameraMode": "top",
+        "cameraAttached": false,
+        "fieldOfView": fov,
+        "depthOfFieldEnabled": false,
+        "depthOfFieldNear": 0.0,
+        "depthOfFieldMid": 2000.0,
+        "depthOfFieldFar": 5000.0,
+        "depthOfFieldWidth": 800.0,
+        "interfaceAll": true,
+    })
+}
+
+/// Camera shots can be set only this far into the game: right after it
+/// starts (still loading), one froze the game.
+pub const SHOT_AFTER_SECS: f64 = 10.0;
+
+/// A camera move: from one position to another over `secs`, looking one way
+/// the whole time. Positions are game units (x and z across the map, y up);
+/// the rotation is degrees (x: the way it faces, y: how far it looks down).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraMove {
+    pub from: (f64, f64, f64),
+    pub to: (f64, f64, f64),
+    pub rotation: (f64, f64),
+    pub secs: f64,
+}
+
+/// A test shot: the blue side's champions coming out of their fountain at
+/// the start of the game, the camera gliding up and away over 4 s (values
+/// found with League Director).
+pub const BLUE_SPAWN: CameraMove = CameraMove {
+    from: (1398.0, 842.0, 1729.0),
+    to: (2845.0, 1532.0, 3700.0),
+    rotation: (215.0, 15.0),
+    secs: 4.0,
+};
+
+/// The camera's moves by name: `None` for an unknown one.
+pub fn camera_move(name: &str) -> Option<CameraMove> {
+    match name {
+        "blue_spawn" => Some(BLUE_SPAWN),
+        _ => None,
+    }
+}
+
+/// Where the move is `t` (0 to 1) of the way, easing in and out, as
+/// `/replay/render` takes it: the free camera, its position and rotation.
+pub fn camera_move_at(m: &CameraMove, t: f64) -> Value {
+    let t = t.clamp(0.0, 1.0);
+    let eased = t * t * (3.0 - 2.0 * t);
+    let at = |a: f64, b: f64| a + (b - a) * eased;
+    json!({
+        "cameraMode": "fps",
+        "cameraAttached": false,
+        "cameraPosition": {
+            "x": at(m.from.0, m.to.0),
+            "y": at(m.from.1, m.to.1),
+            "z": at(m.from.2, m.to.2),
+        },
+        "cameraRotation": { "x": m.rotation.0, "y": m.rotation.1, "z": 0.0 },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +203,31 @@ mod tests {
         let want = json!({ "interfaceChat": false, "interfaceScore": false });
         let diff = differences(&current, &want);
         assert_eq!(Value::Object(diff), json!({ "interfaceScore": false }));
+    }
+
+    #[test]
+    fn the_blue_spawn_move_glides_from_start_to_end() {
+        let m = camera_move("blue_spawn").unwrap();
+        let start = camera_move_at(&m, 0.0);
+        assert_eq!(start["cameraMode"], "fps");
+        assert_eq!(
+            start["cameraPosition"],
+            json!({ "x": 1398.0, "y": 842.0, "z": 1729.0 })
+        );
+        assert_eq!(
+            start["cameraRotation"],
+            json!({ "x": 215.0, "y": 15.0, "z": 0.0 })
+        );
+        let end = camera_move_at(&m, 1.0);
+        assert_eq!(
+            end["cameraPosition"],
+            json!({ "x": 2845.0, "y": 1532.0, "z": 3700.0 })
+        );
+        let half = camera_move_at(&m, 0.5);
+        assert_eq!(half["cameraPosition"]["y"], 1187.0);
+        assert!(camera_move("red_spawn").is_none());
+        assert_eq!(default_camera(NORMAL_FOV)["cameraMode"], "top");
+        assert_eq!(default_camera(WIDE_FOV)["depthOfFieldMid"], 2000.0);
     }
 
     #[test]

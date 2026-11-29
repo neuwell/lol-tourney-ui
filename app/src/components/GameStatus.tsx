@@ -21,7 +21,7 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
  * - 設定: set up before a game: team names, the overlay, the screen reading,
  *   the URLs for OBS, the recording's quality.
  * - 操作 (shown first): what is done during a game: the spectator screen
- *   (clean screen and zoom, through the game's Replay API) and
+ *   (clean screen, zoom, camera shots, through the game's Replay API) and
  *   replays (saving the last seconds and what the replay scene plays,
  *   ReplayPanel.tsx).
  * - 手動調整: fixing what the app got wrong: objective counts (when OCR
@@ -34,6 +34,9 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
  * pressed or the state changes: buttons have fixed widths and one height,
  * and every status line is always there, with "—" when there is nothing.
  */
+
+/** Camera shots only after this far into the game (src-tauri usecase/spectator.rs). */
+const SHOT_AFTER_SECS = 10;
 
 type Tab = "settings" | "control" | "adjust" | "logs";
 
@@ -271,7 +274,7 @@ const GameStatus: React.FC = () => {
               {/* 観戦画面の操作 (the game's Replay API) */}
               <section className={card}>
                 <div className="flex items-baseline justify-between">
-                  <h2 className={`${sectionTitle} flex items-center gap-1.5`}>観戦画面の操作<Hint>観戦中のゲームの Replay API で操作します。ゲームの Config\game.cfg の [General] に EnableReplayApi=1 が必要です。</Hint></h2>
+                  <h2 className={`${sectionTitle} flex items-center gap-1.5`}>観戦画面の操作<Hint>観戦中のゲームの Replay API で操作します。ゲームの Config\game.cfg の [General] に EnableReplayApi=1 が必要です。「ブルー出撃（テスト）」は、試合開始時にブルーサイドの選手が泉から出てくるところを、カメラが 4 秒かけて引きながら映すテスト用のカメラです。ゲーム開始から 10 秒間は押せません（読み込み中に押すとゲームが固まることがあったため）</Hint></h2>
                   <Line className={`text-xs text-right ${spectatorLine.className}`} title={spectatorLine.text}>
                     {spectator?.available ? "接続中" : "未接続"}
                   </Line>
@@ -311,6 +314,25 @@ const GameStatus: React.FC = () => {
                     </Hint>
                   </div>
 
+                  <span className={muted}>カメラ</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    {(
+                      [
+                        ["blue_spawn", "ブルー出撃（テスト）"],
+                        ["default", "通常に戻す"],
+                      ] as const
+                    ).map(([shot, label]) => (
+                      <button
+                        key={shot}
+                        onClick={() => call("set_camera", { shot })}
+                        // Not in the game's first 10 s (it once froze the game while loading).
+                        disabled={shot !== "default" && (game?.game_time ?? 0) < SHOT_AFTER_SECS}
+                        className={`${grey} w-40 ${(spectator?.camera || "default") === shot ? "ring-2 ring-[#d9bd82]" : ""}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </section>
 
