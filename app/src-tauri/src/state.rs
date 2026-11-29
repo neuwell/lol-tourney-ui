@@ -266,32 +266,6 @@ impl Tracker {
         self.send_render(change).await
     }
 
-    /// A camera shot: "default", "blue_spawn" or "red_spawn".
-    pub async fn set_camera(&self, shot: &str) -> Result<(), String> {
-        let zoom = self.tx.borrow().spectator.zoom.clone();
-        // A cinematic shot right after the game starts (still loading) once
-        // froze the game: not in the first seconds.
-        let game_time = self.tx.borrow().game.as_ref().map(|g| g.game_time);
-        if shot != "default" && game_time.is_some_and(|t| t < spectator::SHOT_AFTER_SECS) {
-            return Err(format!(
-                "ゲーム開始から {} 秒間は使えません",
-                spectator::SHOT_AFTER_SECS
-            ));
-        }
-        let change = match shot {
-            "blue_spawn" => spectator::spawn_shot(TeamSide::Blue),
-            "red_spawn" => spectator::spawn_shot(TeamSide::Red),
-            "default" => spectator::default_camera(
-                spectator::zoom_fov(&zoom).unwrap_or(spectator::NORMAL_FOV),
-            ),
-            other => return Err(format!("unknown shot {other}")),
-        };
-        self.send_render(change).await?;
-        self.tx
-            .send_modify(|s| s.spectator.camera = shot.to_string());
-        Ok(())
-    }
-
     /// The usual camera's zoom ("tele", "normal" or "wide"), changed
     /// gradually over [`spectator::ZOOM_SECS`]. A newer zoom stops this one.
     /// "free" leaves the field of view to whoever spectates.
@@ -305,13 +279,6 @@ impl Tracker {
         let to = spectator::zoom_fov(zoom).ok_or_else(|| format!("unknown zoom {zoom}"))?;
         let previous = self.tx.borrow().spectator.zoom.clone();
         self.tx.send_modify(|s| s.spectator.zoom = zoom.to_string());
-        let usual_camera = {
-            let s = self.tx.borrow();
-            s.spectator.camera.is_empty() || s.spectator.camera == "default"
-        };
-        if !usual_camera {
-            return Ok(());
-        }
         // From where it is now (it may be mid-change).
         let from = match self.client.render().await {
             Ok(r) => r.get("fieldOfView").and_then(serde_json::Value::as_f64),
@@ -357,14 +324,12 @@ impl Tracker {
     /// differs from it.
     async fn keep_spectator_ui(&self) {
         let current = self.client.render().await;
-        let (auto, clean, zoom, usual_camera) = {
+        let (auto, clean, zoom) = {
             let s = self.tx.borrow();
-            let camera = &s.spectator.camera;
             (
                 s.spectator.auto_ui,
                 s.spectator.clean,
                 s.spectator.zoom.clone(),
-                camera.is_empty() || camera == "default",
             )
         };
         let available = current.is_ok();
@@ -380,13 +345,13 @@ impl Tracker {
             return;
         };
         let mut want = spectator::broadcast_ui(clean);
-        // The zoom too, unless a camera shot is on or the zoom is changing.
+        // The zoom too, unless it is changing.
         let zooming = self
             .zoom_until
             .lock()
             .unwrap()
             .is_some_and(|until| std::time::Instant::now() < until);
-        if let (true, false, Some(fov)) = (usual_camera, zooming, spectator::zoom_fov(&zoom)) {
+        if let (false, Some(fov)) = (zooming, spectator::zoom_fov(&zoom)) {
             let now = current
                 .get("fieldOfView")
                 .and_then(serde_json::Value::as_f64);
