@@ -66,6 +66,11 @@ async fn set_zoom(tracker: State<'_, Arc<Tracker>>, zoom: String) -> Result<(), 
 }
 
 #[tauri::command]
+async fn set_camera(tracker: State<'_, Arc<Tracker>>, shot: String) -> Result<(), String> {
+    tracker.set_camera(&shot).await
+}
+
+#[tauri::command]
 fn set_show_player_stats(tracker: State<'_, Arc<Tracker>>, show: bool) {
     tracker.set_show_player_stats(show);
 }
@@ -400,6 +405,7 @@ pub fn run() {
             set_show_player_stats,
             set_auto_ui,
             set_clean_screen,
+            set_camera,
             set_zoom,
             set_overlay_background,
             add_dragon,

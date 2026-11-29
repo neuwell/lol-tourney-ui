@@ -1,6 +1,6 @@
 //! The spectator screen, changed through the game's Replay API
-//! (`/replay/render`): which parts of the game's own interface show, and
-//! the camera's field of view.
+//! (`/replay/render`): which parts of the game's own interface show, the
+//! camera's field of view, and camera shots.
 //!
 //! - The broadcast interface ([`broadcast_ui`]): no top score bar, chat or
 //!   objective timers (the overlay has its own); the bottom scoreboard and the
@@ -10,9 +10,13 @@
 //! - The field of view: telephoto, normal or wide ([`zoom_fov`]), changed
 //!   gradually by the caller ([`eased_fov`]); or free, left to whoever
 //!   spectates ([`changed_by_hand`] switches to it).
+//! - Camera shots: a sample cinematic shot of a team's fountain, where the
+//!   champions come out at the start of the game.
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
+
+use super::side::TeamSide;
 
 /// What the Control Panel shows about the spectator screen.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -29,6 +33,8 @@ pub struct SpectatorStatus {
     /// The overlay's stats panel is hidden (the clean screen, a moment after
     /// the game's interface; the Viewer reads it).
     pub stats_hidden: bool,
+    /// The camera shot set from the Control Panel: "default" or e.g. "blue_spawn".
+    pub camera: String,
     /// The usual camera's field of view: "tele", "normal" or "wide"
     /// ([`zoom_fov`]), kept by the broadcast setting; or "free", left alone.
     pub zoom: String,
@@ -108,6 +114,50 @@ pub fn eased_fov(from: f64, to: f64, t: f64) -> f64 {
     from + (to - from) * eased
 }
 
+/// The usual spectator camera at `fov`, the interface back, and the depth of
+/// field off and as the game has it (a cinematic shot changes it).
+pub fn default_camera(fov: f64) -> Value {
+    json!({
+        "cameraMode": "top",
+        "cameraAttached": false,
+        "fieldOfView": fov,
+        "depthOfFieldEnabled": false,
+        "depthOfFieldNear": 0.0,
+        "depthOfFieldMid": 2000.0,
+        "depthOfFieldFar": 5000.0,
+        "depthOfFieldWidth": 800.0,
+        "interfaceAll": true,
+    })
+}
+
+/// Camera shots can be set only this far into the game: right after it
+/// starts (still loading), one froze the game.
+pub const SHOT_AFTER_SECS: f64 = 10.0;
+
+/// A sample cinematic shot: low over the team's base, looking back at its
+/// fountain as the champions come out, the background blurred and the
+/// interface hidden. Positions are game units (x and z across the map, y up);
+/// the angles are degrees (yaw, then pitch down). Tune here.
+pub fn spawn_shot(side: TeamSide) -> Value {
+    let (position, yaw) = match side {
+        TeamSide::Blue => (json!({ "x": 1900.0, "y": 420.0, "z": 1900.0 }), 225.0),
+        TeamSide::Red => (json!({ "x": 12950.0, "y": 420.0, "z": 12950.0 }), 45.0),
+    };
+    json!({
+        "cameraMode": "fps",
+        "cameraAttached": false,
+        "cameraPosition": position,
+        "cameraRotation": { "x": yaw, "y": 12.0, "z": 0.0 },
+        "fieldOfView": 55.0,
+        "depthOfFieldEnabled": true,
+        "depthOfFieldNear": 0.0,
+        "depthOfFieldMid": 900.0,
+        "depthOfFieldFar": 3500.0,
+        "depthOfFieldWidth": 1200.0,
+        "interfaceAll": false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +182,14 @@ mod tests {
         let want = json!({ "interfaceChat": false, "interfaceScore": false });
         let diff = differences(&current, &want);
         assert_eq!(Value::Object(diff), json!({ "interfaceScore": false }));
+    }
+
+    #[test]
+    fn the_spawn_shot_looks_at_each_fountain() {
+        assert_eq!(spawn_shot(TeamSide::Blue)["cameraMode"], "fps");
+        assert_eq!(spawn_shot(TeamSide::Red)["cameraRotation"]["x"], 45.0);
+        assert_eq!(default_camera(NORMAL_FOV)["cameraMode"], "top");
+        assert_eq!(default_camera(WIDE_FOV)["depthOfFieldMid"], 2000.0);
     }
 
     #[test]
