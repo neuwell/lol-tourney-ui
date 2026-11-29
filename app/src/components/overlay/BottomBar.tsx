@@ -26,8 +26,12 @@ const BANNER = `w-[140px] ${MIDDLE_H}`;
  * (244px), so the minimap can be bigger; the middle is packed to fit between them.
  * The ends' top corners are rounded like the top bar's bottom ones.
  * The detail card and the stats are opaque; the minimap end is a frame the minimap shows through.
+ * `statsHidden` (the Control Panel's clean screen) slides the stats away, leaving the rest.
  */
-const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
+/** How long the stats panel takes to slide away (clean screen) or back. */
+const STATS_FADE_MS = 600;
+
+const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean }> = ({ game, statsHidden = false }) => {
   const version = useDataDragonVersion();
   const runeIcons = useRuneIcons(version);
   const itemCosts = useItemCosts(version);
@@ -68,9 +72,19 @@ const BottomBar: React.FC<{ game: GameView }> = ({ game }) => {
           <ChampionBanner player={blue[lane]} side="blue" />
         </CrossFade>
       </div>
-      {/* Opaque, in the overlay's background colour (Control Panel), like the detail card. */}
-      <div className={`${PANEL} overlay-bg-full relative flex-1 min-w-0 ${MIDDLE_H}`}>
-        <StatsTable blue={blue} red={red} highlight={lane} version={version} runeIcons={runeIcons} itemCosts={itemCosts} />
+      {/* Opaque, in the overlay's background colour (Control Panel), like the detail card.
+          The clean screen slides it down out of the picture (the rest stays). */}
+      <div className={`relative flex-1 min-w-0 ${MIDDLE_H} overflow-hidden`}>
+        <div
+          className={`${PANEL} overlay-bg-full absolute inset-0 ease-in-out`}
+          style={{
+            transform: statsHidden ? "translateY(105%)" : "translateY(0)",
+            opacity: statsHidden ? 0 : 1,
+            transition: `transform ${STATS_FADE_MS}ms, opacity ${STATS_FADE_MS}ms`,
+          }}
+        >
+          <StatsTable blue={blue} red={red} highlight={lane} version={version} runeIcons={runeIcons} itemCosts={itemCosts} />
+        </div>
       </div>
       <div className={`${BANNER} shrink-0 overlay-bg-soft`}>
         <CrossFade id={id("red", red[lane])} className="h-full">

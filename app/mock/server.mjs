@@ -33,6 +33,7 @@
 //                                          game has ended; Lobby after draft/lobby
 //   GET /lcu/lol-end-of-game/v1/eog-stats-block  end-of-game stats once the game has ended
 //   GET /lcu/lol-gameflow/v1/session              the game's id (4242)
+//   GET/POST /replay/render                       the game's Replay API: what the spectator screen shows
 //   GET /lcu/lol-match-history/v1/games/4242      its match history, 15 s after it ended
 //   GET /lcu/lol-match-history/v1/game-timelines/4242  and its timeline
 //   GET /mock/draft/lobby                  back to the lobby (no draft) until draft/reset or step
@@ -393,9 +394,40 @@ const routes = {
   },
 };
 
+// The game's Replay API (/replay/render), as spectating with EnableReplayApi=1:
+// what the spectator screen shows, changed by POSTing some of its fields.
+const render = {
+  interfaceAll: true, interfaceAnnounce: true, interfaceChat: true, interfaceFrames: true,
+  interfaceKillCallouts: true, interfaceMinimap: true, interfaceNeutralTimers: true, interfaceReplay: true,
+  interfaceScore: true, interfaceScoreboard: true, interfaceTarget: true, interfaceTimeline: true,
+  fogOfWar: true, cameraMode: "top", cameraAttached: false, fieldOfView: 40.0, depthOfFieldEnabled: false,
+  cameraPosition: { x: 0, y: 1911, z: 0 }, cameraRotation: { x: 0, y: 56, z: 0 },
+};
+
 createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
   const path = url.pathname.replace(/\/$/, "") || "/";
+  if (path === "/replay/render") {
+    const reply = () => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(render));
+    };
+    if (req.method !== "POST") return reply();
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      try {
+        const change = JSON.parse(body || "{}");
+        Object.assign(render, change);
+        console.log(`render: ${JSON.stringify(change)}`);
+      } catch (e) {
+        res.writeHead(400);
+        return res.end(String(e));
+      }
+      reply();
+    });
+    return;
+  }
   const control = controls[path];
   if (control) {
     const result = control(url.searchParams);

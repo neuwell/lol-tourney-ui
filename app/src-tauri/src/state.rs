@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 #[cfg(test)]
@@ -26,10 +27,18 @@ use crate::usecase::dragons;
 use crate::usecase::gold::{GoldBook, ScoreboardReading};
 use crate::usecase::result::{self, GameResult};
 use crate::usecase::side::TeamSide;
+use crate::usecase::spectator::{self, SpectatorStatus};
 use crate::usecase::timeline::{OwnEvent, Timeline};
 use crate::usecase::{baron, base, drake, roster, scoreboard};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// How often the spectator screen is read (and kept set for broadcasting).
+const SPECTATOR_INTERVAL: Duration = Duration::from_secs(2);
+/// The clean screen changes the game's interface and the overlay's stats
+/// panel this far apart.
+const CLEAN_STAGGER: Duration = Duration::from_secs(1);
+/// A zoom change sends the field of view this often (10 times a second).
+const ZOOM_STEP: Duration = Duration::from_millis(100);
 /// Champion select moves faster than the game state: a hover lasts a moment.
 const DRAFT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -54,6 +63,9 @@ pub struct ViewState {
     pub lcu: LcuStatus,
     /// The last champion select seen; kept after it ends, until the next one.
     pub draft: Option<Draft>,
+    /// The spectator screen (the game's Replay API): its broadcast setting,
+    /// the clean screen, the zoom and the camera.
+    pub spectator: SpectatorStatus,
     /// The last game, for the result scene; kept until the next game starts.
     pub result: Option<GameResult>,
 }
@@ -129,6 +141,10 @@ pub struct Tracker {
     /// Where the result is saved, so it survives a restart; and the raw
     /// end-of-game stats next to it (`last-eog.json`), for checking.
     result_file: std::sync::Mutex<Option<PathBuf>>,
+    /// The zoom being changed (each change counts up; an older one stops),
+    /// and until when: the broadcast setting leaves the field of view alone meanwhile.
+    zoom_generation: std::sync::atomic::AtomicU64,
+    zoom_until: std::sync::Mutex<Option<std::time::Instant>>,
     /// Fetching the match history after the game: when last tried, and how
     /// many times.
     match_tries: std::sync::Mutex<(Option<std::time::Instant>, u32)>,
@@ -168,6 +184,8 @@ impl Tracker {
             gold: Default::default(),
             players: Default::default(),
             result_file: Default::default(),
+            zoom_generation: Default::default(),
+            zoom_until: Default::default(),
             match_tries: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
@@ -175,6 +193,10 @@ impl Tracker {
                 ocr: OcrStatus {
                     state: "off".to_string(),
                     ..OcrStatus::default()
+                },
+                spectator: SpectatorStatus {
+                    zoom: "normal".to_string(),
+                    ..SpectatorStatus::default()
                 },
                 ..ViewState::default()
             }),
@@ -195,6 +217,171 @@ impl Tracker {
             s.tracking = tracking;
             changed
         });
+    }
+
+    /// Keeps the game's interface set for broadcasting while on (applied at
+    /// once and again whenever it differs, e.g. a new game).
+    pub async fn set_auto_ui(&self, on: bool) {
+        self.tx.send_modify(|s| s.spectator.auto_ui = on);
+        if on {
+            self.keep_spectator_ui().await;
+        }
+    }
+
+    /// The clean screen: the game's interface down to the minimap, and the
+    /// overlay's stats panel slides away (the Viewer reads `spectator.clean`).
+    ///
+    /// The game's interface changes its bottom part while it hides or comes
+    /// back, so the overlay's stats panel covers it: on, the game's interface
+    /// hides first and the panel a moment later; off, the panel comes back
+    /// first and the game's interface a moment later.
+    pub async fn set_clean_screen(&self, on: bool) -> Result<(), String> {
+        self.tx.send_modify(|s| s.spectator.clean_wanted = on);
+        let still_wanted = || self.tx.borrow().spectator.clean_wanted == on;
+        if on {
+            self.send_clean_ui(true).await?;
+            tokio::time::sleep(CLEAN_STAGGER).await;
+            if still_wanted() {
+                self.tx.send_modify(|s| s.spectator.stats_hidden = true);
+            }
+        } else {
+            self.tx.send_modify(|s| s.spectator.stats_hidden = false);
+            tokio::time::sleep(CLEAN_STAGGER).await;
+            if still_wanted() {
+                self.send_clean_ui(false).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The game's interface with or without the clean screen.
+    async fn send_clean_ui(&self, on: bool) -> Result<(), String> {
+        let auto = self.tx.borrow().spectator.auto_ui;
+        let change = if auto {
+            spectator::broadcast_ui(on)
+        } else {
+            spectator::clean_ui(on)
+        };
+        self.tx.send_modify(|s| s.spectator.clean = on);
+        self.send_render(change).await
+    }
+
+    /// The usual camera's zoom ("tele", "normal" or "wide"), changed
+    /// gradually over [`spectator::ZOOM_SECS`]. A newer zoom stops this one.
+    /// "free" leaves the field of view to whoever spectates.
+    pub async fn set_zoom(&self, zoom: &str) -> Result<(), String> {
+        if zoom == "free" {
+            // Stops a change on its way, and nothing more is sent.
+            self.zoom_generation.fetch_add(1, Ordering::SeqCst);
+            self.tx.send_modify(|s| s.spectator.zoom = zoom.to_string());
+            return Ok(());
+        }
+        let to = spectator::zoom_fov(zoom).ok_or_else(|| format!("unknown zoom {zoom}"))?;
+        let previous = self.tx.borrow().spectator.zoom.clone();
+        self.tx.send_modify(|s| s.spectator.zoom = zoom.to_string());
+        // From where it is now (it may be mid-change).
+        let from = match self.client.render().await {
+            Ok(r) => r.get("fieldOfView").and_then(serde_json::Value::as_f64),
+            Err(_) => None,
+        }
+        .or_else(|| spectator::zoom_fov(&previous))
+        .unwrap_or(spectator::NORMAL_FOV);
+        let generation = self.zoom_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let length = Duration::from_secs_f64(spectator::ZOOM_SECS);
+        *self.zoom_until.lock().unwrap() = Some(std::time::Instant::now() + length);
+        let start = std::time::Instant::now();
+        loop {
+            if self.zoom_generation.load(Ordering::SeqCst) != generation {
+                return Ok(()); // a newer zoom took over
+            }
+            let t = start.elapsed().as_secs_f64() / spectator::ZOOM_SECS;
+            let fov = spectator::eased_fov(from, to, t);
+            self.send_render(serde_json::json!({ "fieldOfView": fov }))
+                .await?;
+            if t >= 1.0 {
+                return Ok(());
+            }
+            tokio::time::sleep(ZOOM_STEP).await;
+        }
+    }
+
+    /// Sends a change to `/replay/render`; the error is shown too.
+    async fn send_render(&self, change: serde_json::Value) -> Result<(), String> {
+        let result = self.client.set_render(&change).await.map_err(|e| {
+            format!("観戦画面を変更できません（観戦中で、game.cfg に EnableReplayApi=1 が必要です）: {e}")
+        });
+        let error = result.as_ref().err().cloned();
+        self.tx.send_if_modified(|s| {
+            let changed = s.spectator.error != error || s.spectator.available != error.is_none();
+            s.spectator.error = error.clone();
+            s.spectator.available = error.is_none();
+            changed
+        });
+        result.map(|_| ())
+    }
+
+    /// Reads the spectator screen; with the broadcast setting on, sends what
+    /// differs from it.
+    async fn keep_spectator_ui(&self) {
+        let current = self.client.render().await;
+        let (auto, clean, zoom) = {
+            let s = self.tx.borrow();
+            (
+                s.spectator.auto_ui,
+                s.spectator.clean,
+                s.spectator.zoom.clone(),
+            )
+        };
+        let available = current.is_ok();
+        self.tx.send_if_modified(|s| {
+            let changed = s.spectator.available != available;
+            s.spectator.available = available;
+            if !available {
+                s.spectator.error = None;
+            }
+            changed
+        });
+        let (true, Ok(current)) = (auto, current) else {
+            return;
+        };
+        let mut want = spectator::broadcast_ui(clean);
+        // The zoom too, unless it is changing.
+        let zooming = self
+            .zoom_until
+            .lock()
+            .unwrap()
+            .is_some_and(|until| std::time::Instant::now() < until);
+        if let (false, Some(fov)) = (zooming, spectator::zoom_fov(&zoom)) {
+            let now = current
+                .get("fieldOfView")
+                .and_then(serde_json::Value::as_f64);
+            if spectator::changed_by_hand(now, fov) {
+                // Whoever spectates changed it: theirs from now on.
+                log::info!("spectator: field of view changed by hand ({now:?}), zoom left free");
+                self.tx
+                    .send_modify(|s| s.spectator.zoom = "free".to_string());
+            } else {
+                want["fieldOfView"] = serde_json::json!(fov);
+            }
+        }
+        let diff = spectator::differences(&current, &want);
+        if !diff.is_empty() {
+            log::info!("spectator: setting the interface for broadcasting: {diff:?}");
+            let _ = self.send_render(serde_json::Value::Object(diff)).await;
+        }
+    }
+
+    /// Watches the spectator screen while tracking is on. Runs for the app's lifetime.
+    pub async fn run_spectator(&self) {
+        let mut tick = tokio::time::interval(SPECTATOR_INTERVAL);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            if !self.tx.borrow().tracking {
+                continue;
+            }
+            self.keep_spectator_ui().await;
+        }
     }
 
     pub fn set_show_player_stats(&self, show: bool) {

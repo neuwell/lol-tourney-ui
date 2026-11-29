@@ -47,6 +47,24 @@ fn set_tracking(tracker: State<'_, Arc<Tracker>>, tracking: bool) {
     tracker.set_tracking(tracking);
 }
 
+/// Keep the spectator screen's interface set for broadcasting.
+#[tauri::command]
+async fn set_auto_ui(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<(), String> {
+    tracker.set_auto_ui(on).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn set_clean_screen(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<(), String> {
+    tracker.set_clean_screen(on).await
+}
+
+/// The usual camera's zoom: "tele", "normal" or "wide" (over 2 s).
+#[tauri::command]
+async fn set_zoom(tracker: State<'_, Arc<Tracker>>, zoom: String) -> Result<(), String> {
+    tracker.set_zoom(&zoom).await
+}
+
 #[tauri::command]
 fn set_show_player_stats(tracker: State<'_, Arc<Tracker>>, show: bool) {
     tracker.set_show_player_stats(show);
@@ -331,6 +349,8 @@ pub fn run() {
             tauri::async_runtime::spawn(async move { poller.run().await });
             let draft_poller = tracker.clone();
             tauri::async_runtime::spawn(async move { draft_poller.run_draft().await });
+            let spectator = tracker.clone();
+            tauri::async_runtime::spawn(async move { spectator.run_spectator().await });
             tauri::async_runtime::spawn(emit_state_changes(handle.clone(), tracker.clone()));
             run_ocr(tracker.clone());
             run_scoreboard_ocr(tracker.clone());
@@ -378,6 +398,9 @@ pub fn run() {
             set_result_winner,
             set_tracking,
             set_show_player_stats,
+            set_auto_ui,
+            set_clean_screen,
+            set_zoom,
             set_overlay_background,
             add_dragon,
             undo_dragon,

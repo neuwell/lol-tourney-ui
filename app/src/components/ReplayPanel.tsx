@@ -3,17 +3,16 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Clip } from "../bindings/Clip";
 import type { RecordSettings } from "../bindings/RecordSettings";
 import { useReplayState } from "../hooks/useReplayState";
-import { BAD, button, card, faint, GOOD, grey, Line, muted, sectionTitle, WARN } from "./panel";
+import { BAD, button, card, faint, GOOD, grey, Hint, Line, muted, sectionTitle, WARN } from "./panel";
 
 /*
- * The Control Panel's リプレイ tab, in two columns:
- * - left: the recorder (what it is doing; turned on above the tabs), the buttons that save the
- *   last 15/20/30 seconds, what the replay scene is playing with the seconds
- *   left, and the recording's quality settings (the scene's URL for OBS is on
- *   the 配信 tab).
- * - right: the queue (played in order the next time the replay scene loads,
- *   instead of the newest clip) and the saved clips, newest first (each can
- *   be deleted, with a second click to confirm).
+ * Replays on the Control Panel's 操作 tab, in one column: the recorder (what
+ * it is doing; turned on above the tabs) and the buttons that save the last
+ * 15/20/30 seconds, what the replay scene is playing with the seconds left,
+ * the queue (played in order the next time the replay scene loads, instead
+ * of the newest clip) and the saved clips, newest first (each can be
+ * deleted, with a second click to confirm). The recording's quality is set
+ * on the 設定 tab (RecordSettingsCard), the scene's URL for OBS too.
  */
 
 const LENGTHS = [15, 20, 30] as const;
@@ -66,9 +65,6 @@ const ReplayPanel: React.FC = () => {
   const [error, setError] = useState<string>();
   // The clip whose 削除 was clicked once: a second click deletes it.
   const [confirmDelete, setConfirmDelete] = useState<string>();
-  const settings = state?.settings ?? DEFAULT_SETTINGS;
-  const setSettings = (change: Partial<RecordSettings>) => call("set_replay_settings", { settings: { ...settings, ...change } });
-
   const call = (cmd: string, args?: Record<string, unknown>) =>
     invoke(cmd, args)
       .then(() => setError(undefined))
@@ -101,11 +97,10 @@ const ReplayPanel: React.FC = () => {
   const lastError = error ?? state?.save_error ?? null;
 
   return (
-    <div className="grid grid-cols-2 gap-3 items-start">
-      <div className="space-y-3 min-w-0">
+    <div className="space-y-3 min-w-0">
         {/* 録画 */}
         <section className={card}>
-          <h2 className={sectionTitle}>録画</h2>
+          <h2 className={`${sectionTitle} flex items-center gap-1.5`}>録画<Hint>ON の間はゲーム画面（下のスコアボード・左右の選手欄・ミニマップにかからない一番大きい 16:9、1080p なら 1496×842・60fps）とゲームの音（ボイスチャットや BGM は入りません）を録り続け、ボタンを押した時点から直前の秒数を保存します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください</Hint></h2>
           {/* Turned on and off with the switch above the tabs. */}
           {recorder?.error ? (
             // Shown whole (not cut off): it names what failed.
@@ -133,47 +128,6 @@ const ReplayPanel: React.FC = () => {
           <Line className={`mt-2 text-xs ${lastError ? BAD : state?.saving ? WARN : muted}`} title={lastError ?? undefined}>
             {lastError ?? (state?.saving ? "保存しています…" : clips.length ? `最新: ${clipName(clips[clips.length - 1].file)}` : "—")}
           </Line>
-          <p className={`mt-1 text-xs ${faint}`}>
-            ON の間はゲーム画面（下のスコアボード・左右の選手欄・ミニマップにかからない一番大きい 16:9、1080p なら 1496×842・60fps）とゲームの音（ボイスチャットや BGM は入りません）を録り続け、ボタンを押した時点から直前の秒数を保存します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください
-          </p>
-        </section>
-
-        {/* 録画の設定 */}
-        <section className={card}>
-          <h2 className={sectionTitle}>録画の設定</h2>
-          <div className="grid grid-cols-[7rem_1fr] items-center gap-x-2 gap-y-2">
-            <span className={muted}>フレームレート</span>
-            <Choice
-              value={settings.fps}
-              options={[
-                { value: 60, label: "60fps" },
-                { value: 30, label: "30fps（軽い）" },
-              ]}
-              onChange={(fps) => setSettings({ fps })}
-            />
-            <span className={muted}>画質</span>
-            <Choice
-              value={settings.quality}
-              options={[
-                { value: "high", label: "高画質" },
-                { value: "standard", label: "標準" },
-                { value: "light", label: "軽量" },
-              ]}
-              onChange={(quality) => setSettings({ quality })}
-            />
-            <span className={muted}>エンコード</span>
-            <Choice
-              value={settings.speed}
-              options={[
-                { value: "quality", label: "画質優先" },
-                { value: "fast", label: "速度優先（軽い）" },
-              ]}
-              onChange={(speed) => setSettings({ speed })}
-            />
-          </div>
-          <p className={`mt-2 text-xs ${faint}`}>
-            画質は 高画質＝最大 24Mbps・標準＝12Mbps・軽量＝6Mbps。ゲームや OBS が重くなるときは、30fps・速度優先・軽量の順に試してください。変えると録画をやり直すため、それまでにたまった分は消えます
-          </p>
         </section>
 
         {/* 再生中 */}
@@ -207,13 +161,10 @@ const ReplayPanel: React.FC = () => {
           </div>
         </section>
 
-      </div>
-
-      <div className="space-y-3 min-w-0">
         {/* 再生キュー */}
         <section className={card}>
           <div className="flex items-center justify-between">
-            <h2 className={sectionTitle}>再生キュー</h2>
+            <h2 className={`${sectionTitle} flex items-center gap-1.5`}>再生キュー<Hint>再生し終わった動画はキューから外れます。すべて再生すると空になります</Hint></h2>
             <button onClick={() => call("clear_replay_queue")} disabled={!queue.length} className={`${grey} w-32 mb-2`}>
               キューを空にする
             </button>
@@ -236,7 +187,6 @@ const ReplayPanel: React.FC = () => {
             })}
             {!queue.length && <li className={`px-3 py-2 ${faint}`}>キューは空です（リプレイ画面は最新の保存動画を再生します）</li>}
           </ol>
-          <p className={`mt-2 text-xs ${faint}`}>再生し終わった動画はキューから外れます。すべて再生すると空になります</p>
         </section>
 
         {/* 保存した動画 */}
@@ -285,8 +235,57 @@ const ReplayPanel: React.FC = () => {
             {!clips.length && <li className={`px-3 py-2 ${faint}`}>まだ保存した動画はありません</li>}
           </ul>
         </section>
-      </div>
     </div>
+  );
+};
+
+/**
+ * The recording's quality (the 設定 tab): frame rate, quality and encoder
+ * speed. Changing them restarts the recording.
+ */
+export const RecordSettingsCard: React.FC = () => {
+  const state = useReplayState();
+  const [error, setError] = useState<string>();
+  const settings = state?.settings ?? DEFAULT_SETTINGS;
+  const setSettings = (change: Partial<RecordSettings>) =>
+    invoke("set_replay_settings", { settings: { ...settings, ...change } })
+      .then(() => setError(undefined))
+      .catch((e) => setError(String(e)));
+  return (
+    <section className={card}>
+      <h2 className={`${sectionTitle} flex items-center gap-1.5`}>録画の設定<Hint>画質は 高画質＝最大 24Mbps・標準＝12Mbps・軽量＝6Mbps。ゲームや OBS が重くなるときは、30fps・速度優先・軽量の順に試してください。変えると録画をやり直すため、それまでにたまった分は消えます</Hint></h2>
+      <div className="grid grid-cols-[7rem_1fr] items-center gap-x-2 gap-y-2">
+        <span className={muted}>フレームレート</span>
+        <Choice
+          value={settings.fps}
+          options={[
+            { value: 60, label: "60fps" },
+            { value: 30, label: "30fps（軽い）" },
+          ]}
+          onChange={(fps) => setSettings({ fps })}
+        />
+        <span className={muted}>画質</span>
+        <Choice
+          value={settings.quality}
+          options={[
+            { value: "high", label: "高画質" },
+            { value: "standard", label: "標準" },
+            { value: "light", label: "軽量" },
+          ]}
+          onChange={(quality) => setSettings({ quality })}
+        />
+        <span className={muted}>エンコード</span>
+        <Choice
+          value={settings.speed}
+          options={[
+            { value: "quality", label: "画質優先" },
+            { value: "fast", label: "速度優先（軽い）" },
+          ]}
+          onChange={(speed) => setSettings({ speed })}
+        />
+      </div>
+      {error && <Line className={`mt-1 text-xs ${BAD}`}>{error}</Line>}
+    </section>
   );
 };
 
