@@ -63,7 +63,9 @@
 //
 // Total gold isn't in the real API (the app reads it from the spectator
 // scoreboard on Windows). As demo data every player gets `totalGold`: 500 to
-// start, then `mockGoldPerMin` (default by role) plus 300 a kill and 150 an assist.
+// start, then `mockGoldPerMin` (default by role) plus 300 a kill and 150 an
+// assist. The teams' income rises and falls in turn (see `passiveGold`), so the
+// gold lead swings back and forth like a real game's.
 
 import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
@@ -117,6 +119,30 @@ const QUEST_DONE_AT = 900;
 
 // Demo total gold per minute by role (before kills and assists).
 const GOLD_PER_MINUTE = { TOP: 400, JUNGLE: 380, MIDDLE: 420, BOTTOM: 440, UTILITY: 280 };
+/** Waves in a team's income: how far each swings above and below the rate, and over how long (s). */
+const GOLD_SWINGS = [
+  { amount: 0.3, period: 480 },
+  { amount: 0.25, period: 1500 },
+];
+
+/**
+ * Gold earned over time by `p` by `t` seconds, apart from kills: the rate
+ * (`mockGoldPerMin`, else by role) times 1 plus the waves above, red's
+ * opposite blue's, so one team pulls ahead and then the other, unevenly.
+ * Never falls: the rate stays above 0.
+ */
+const passiveGold = (p, t) => {
+  const perSec = (p.mockGoldPerMin ?? GOLD_PER_MINUTE[p.position] ?? 400) / 60;
+  const phase = p.team === "CHAOS" ? Math.PI : 0;
+  // The integral of perSec * (1 + Σ amount * cos(w t + phase)) from 0 to t.
+  const waves = GOLD_SWINGS.reduce((sum, { amount, period }) => {
+    const w = (2 * Math.PI) / period;
+    return sum + (amount / w) * (Math.sin(w * t + phase) - Math.sin(phase));
+  }, 0);
+  return perSec * (t + waves);
+};
+/** `p`'s total gold at `t`, with `kills` and `assists` by then. */
+const totalGoldAt = (p, t, kills, assists) => Math.floor(500 + passiveGold(p, t) + kills * 300 + assists * 150);
 
 /** An `upgradeDemo` item as it is at `now` (see the header); the field itself isn't served. */
 const withUpgrade = (item, now) => {
@@ -293,9 +319,8 @@ const routes = {
         timestamp: Math.round(t * 1000),
         participantFrames: Object.fromEntries(
           list.map((p, i) => {
-            const gpm = p.mockGoldPerMin ?? GOLD_PER_MINUTE[p.position] ?? 400;
             const cspm = { JUNGLE: 6, UTILITY: 1.2 }[p.position] ?? 8.5;
-            const totalGold = Math.floor(500 + (t / 60) * gpm + killsBy(p.riotIdGameName, t) * 300 + assistsBy(p.riotIdGameName, t) * 150);
+            const totalGold = totalGoldAt(p, t, killsBy(p.riotIdGameName, t), assistsBy(p.riotIdGameName, t));
             const cs = Math.floor((t / 60) * cspm);
             return [String(i + 1), { participantId: i + 1, totalGold, minionsKilled: cs, jungleMinionsKilled: 0 }];
           }),
@@ -357,7 +382,6 @@ const routes = {
       const lastDeath = kills.filter((e) => e.VictimName === p.riotIdGameName).at(-1);
       const respawnTimer = lastDeath ? lastDeath.EventTime + deathLength - now : 0;
       const csPerMinute = { JUNGLE: 6, UTILITY: 1.2 }[p.position] ?? 8.5;
-      const goldPerMinute = p.mockGoldPerMin ?? GOLD_PER_MINUTE[p.position] ?? 400;
       const kills_ = kills.filter((e) => e.KillerName === p.riotIdGameName).length;
       const assists_ = kills.filter((e) => e.Assisters?.includes(p.riotIdGameName)).length;
       // One finished item every `mockItemEverySec` (default 5 minutes) after 3:00.
@@ -380,7 +404,7 @@ const routes = {
         isDead: respawnTimer > 0,
         respawnTimer: Math.max(0, respawnTimer),
         items,
-        totalGold: Math.floor(500 + (now / 60) * goldPerMinute + kills_ * 300 + assists_ * 150),
+        totalGold: totalGoldAt(p, now, kills_, assists_),
         scores: {
           ...p.scores,
           kills: kills_,
