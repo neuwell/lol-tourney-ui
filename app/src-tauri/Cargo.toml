@@ -1,6 +1,6 @@
 [package]
 name = "lol-tourney-ui-desktop"
-version = "0.10.0"
+version = "0.11.0"
 description = "LOL TOURNEY UI: League of Legends tournament broadcast overlay"
 authors = ["neuwell"]
 license = "MIT"

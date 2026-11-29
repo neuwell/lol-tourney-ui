@@ -87,10 +87,26 @@ League クライアント（LCU、チャンピオンセレクト）    ─ 0.5 �
 
 - 状態を持つのは Rust 側だけです。ページを読み込み直しても、OBS を開き直しても同じものが出ます。
 - サーバーは `127.0.0.1` だけで待ち受けます（同じ PC の OBS から読む前提）。
-- ゲームの API に無い情報は、アプリが自分で補います。
-  - ゴールド・CS・シャットダウンゴールド：観戦画面下部のスコアボードを OCR で読む。
-  - ドラゴン・バロン・ヘラルド・グラブ：画面中央のアナウンスを OCR で読むか、Control Panel で手入力する。
-  - 補った記録は試合ごとに保存し、API のイベントと合わせて使います（`app/src-tauri/src/usecase/timeline.rs`）。
+
+### どの値をどこから取っているか
+
+| 値 | 取り方 | 補足 |
+|---|---|---|
+| ゲーム内時刻・マップの属性 | Live Client Data API（`gamestats`） | 1 秒ごと |
+| 選手・チャンピオン・レベル・K/D/A・アイテム・スペル・ルーン・スキン・デス中の残り時間 | Live Client Data API（`playerlist`） | |
+| キル・タワー・インヒビター・試合終了 | Live Client Data API（`eventdata`） | 今の時刻より後のイベントは使わない（リプレイの巻き戻し） |
+| 累計ゴールド・CS・シャットダウンゴールド | OCR（観戦画面下部のスコアボード） | Windows のみ。1 秒ごと。読めないときは CS は API、ゴールドはアイテムの価格の合計 |
+| ドラゴン（属性）・エルダー・バロン・ヘラルド・グラブの獲得 | OCR（画面中央のアナウンス）か Control Panel の手入力 | API のイベント（`DragonKill` など）は観戦では届かない。届けば合わせて使う。記録は試合ごとに保存（`usecase/timeline.rs`） |
+| タイマー・ソウル・バフの残り時間・インヒビターとネクサスタワーの復活 | アプリで計算 | 上の獲得・破壊の時刻から |
+| レーンごとのゴールド差・チームのゴールド | アプリで計算 | 累計ゴールド（なければアイテムの価格）から |
+| バンピック（ピック・バン・残り時間・ロール・スキン・選手名） | LCU（`/lol-champ-select/v1/session`） | 0.5 秒ごと。観戦者として参加 |
+| ロビーか試合中か（バンピック画面の待機表示） | LCU（`/lol-gameflow/v1/gameflow-phase`） | |
+| 試合後の結果（勝敗・与ダメージ・1 分ごとの推移） | LCU（試合履歴・時系列） | 取れないときは試合中の記録。勝敗はネクサスタワーか Control Panel |
+| チーム名・オーバーレイの背景色 | Control Panel | |
+| チャンピオン・アイテムなどの画像と名前、アイテムの価格 | Data Dragon | 実行時に読み込む |
+| ロールのアイコン | Community Dragon | 実行時に読み込む |
+| 観戦画面の表示（UI の出し入れ・視界の広さ） | Replay API（`/replay/render`） | 読み書き。`game.cfg` の設定が必要 |
+| リプレイの映像と音 | ffmpeg（ゲームのウィンドウを録画） | Windows のみ |
 
 ## リザルト画面
 
@@ -231,17 +247,16 @@ CI（`.github/workflows/ci.yml`）でも PR ごとに同じことを実行しま
 ## ビルドとリリース
 
 ```sh
-yarn tauri build   # 実行中の OS 向け
-yarn app           # macOS（Apple Silicon）向け
+yarn tauri build   # Windows で実行して、インストーラーを作る
 ```
 
 **バージョンを上げた PR を `main` にマージすると、自動でリリースされます**（`.github/workflows/desktop-app-build.yaml`）。
 
 - `app/package.json`・`app/src-tauri/tauri.conf.json`・`app/src-tauri/Cargo.toml`（と `Cargo.lock`）のバージョンをそろえて上げる。そろっていないと止まる。
-- macOS 版と Windows 版をビルドし、マージした PR の一覧を説明文にして公開する（タグ `app-v<バージョン>`）。
-- macOS 版が失敗したときは Windows 版だけで公開し、あとで Actions から再実行すると追加される。Windows 版が失敗したときは下書きのまま残る。
+- Windows 版だけをビルドし（配信 PC は Windows のため）、マージした PR の一覧を説明文にして公開する（タグ `app-v<バージョン>`）。
+- ビルドが失敗したときは下書きのまま残る。Actions から再実行すると、同じ下書きを使ってやり直す。
 - マージ前に配信 PC で試したいときは、PR に `build` ラベルを付けると Windows のインストーラーを作ります（Actions の成果物、リリースはしない。`.github/workflows/pr-build.yml`）。
-- コード署名をしていないので、初回起動時に OS の警告が出ます（macOS は右クリック →「開く」、Windows は「詳細情報」→「実行」）。
+- コード署名をしていないので、初回起動時に Windows の警告が出ます（「詳細情報」→「実行」で起動できます）。
 
 ## ライセンス
 
