@@ -86,11 +86,17 @@ const QUEST_POCKET_ROLES = ["BOTTOM", "UTILITY"];
  * Inventory slots 0-5 left to right, then the special pockets on the outer
  * edge: the Role Quest slot, and outermost the trinket (only one can be held).
  */
-export const Items: React.FC<{ player: PlayerView; side: Side; version: string; size?: ItemSize }> = ({
+/**
+ * A player's items: the six inventory slots, then the Role Quest pocket and
+ * the trinket on the outer side. `inward` (the stats table) fills the slots
+ * from the middle of the screen outward, so blue's start on the right.
+ */
+export const Items: React.FC<{ player: PlayerView; side: Side; version: string; size?: ItemSize; inward?: boolean }> = ({
   player,
   side,
   version,
   size = "sm",
+  inward = false,
 }) => {
   const showQuest = player.quest_item !== null || QUEST_POCKET_ROLES.includes(player.position);
   const pockets = [
@@ -105,7 +111,7 @@ export const Items: React.FC<{ player: PlayerView; side: Side; version: string; 
     <ItemIcon key="trinket" item={player.trinket} version={version} size={size} className="overlay-bg-well rounded-full" round />,
   ];
   const inventory = (
-    <div className="flex gap-0.5">
+    <div className={`flex gap-0.5 ${inward && side === "blue" ? "flex-row-reverse" : ""}`}>
       {player.items.map((item, slot) => (
         <ItemIcon key={slot} item={item} version={version} size={size} className="overlay-bg-well ring-1 ring-[#d9bd82]/15" />
       ))}

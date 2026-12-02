@@ -26,10 +26,19 @@ const BANNER = `w-[140px] ${MIDDLE_H}`;
  * (244px), so the minimap can be bigger; the middle is packed to fit between them.
  * The ends' top corners are rounded like the top bar's bottom ones.
  * The detail card and the stats are opaque; the minimap end is a frame the minimap shows through.
- * `statsHidden` (the Control Panel's clean screen) slides the stats away, leaving the rest.
+ * `statsHidden` (the Control Panel's clean screen) slides the stats and both
+ * champion banners down out of the picture, leaving the detail card and the
+ * minimap frame.
  */
-/** How long the stats panel takes to slide away (clean screen) or back. */
+/** How long the middle takes to slide away (clean screen) or back. */
 const STATS_FADE_MS = 600;
+
+/** The clean screen's slide: down and out while hidden, back up when not. */
+const slide = (hidden: boolean): React.CSSProperties => ({
+  transform: hidden ? "translateY(105%)" : "translateY(0)",
+  opacity: hidden ? 0 : 1,
+  transition: `transform ${STATS_FADE_MS}ms ease-in-out, opacity ${STATS_FADE_MS}ms ease-in-out`,
+});
 
 const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean }> = ({ game, statsHidden = false }) => {
   const version = useDataDragonVersion();
@@ -67,29 +76,27 @@ const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean }> = ({ game, 
           />
         </CrossFade>
       </div>
-      <div className={`${BANNER} shrink-0 overlay-bg-soft`}>
-        <CrossFade id={id("blue", blue[lane])} className="h-full">
-          <ChampionBanner player={blue[lane]} side="blue" />
-        </CrossFade>
+      {/* The banners and the stats: the clean screen slides them down out of
+          the picture (the detail card and the minimap frame stay). */}
+      <div className={`${BANNER} shrink-0 overflow-hidden`}>
+        <div className="h-full overlay-bg-soft" style={slide(statsHidden)}>
+          <CrossFade id={id("blue", blue[lane])} className="h-full">
+            <ChampionBanner player={blue[lane]} side="blue" />
+          </CrossFade>
+        </div>
       </div>
-      {/* Opaque, in the overlay's background colour (Control Panel), like the detail card.
-          The clean screen slides it down out of the picture (the rest stays). */}
+      {/* Opaque, in the overlay's background colour (Control Panel), like the detail card. */}
       <div className={`relative flex-1 min-w-0 ${MIDDLE_H} overflow-hidden`}>
-        <div
-          className={`${PANEL} overlay-bg-full absolute inset-0 ease-in-out`}
-          style={{
-            transform: statsHidden ? "translateY(105%)" : "translateY(0)",
-            opacity: statsHidden ? 0 : 1,
-            transition: `transform ${STATS_FADE_MS}ms, opacity ${STATS_FADE_MS}ms`,
-          }}
-        >
+        <div className={`${PANEL} overlay-bg-full absolute inset-0`} style={slide(statsHidden)}>
           <StatsTable blue={blue} red={red} highlight={lane} version={version} runeIcons={runeIcons} itemCosts={itemCosts} />
         </div>
       </div>
-      <div className={`${BANNER} shrink-0 overlay-bg-soft`}>
-        <CrossFade id={id("red", red[lane])} className="h-full">
-          <ChampionBanner player={red[lane]} side="red" />
-        </CrossFade>
+      <div className={`${BANNER} shrink-0 overflow-hidden`}>
+        <div className="h-full overlay-bg-soft" style={slide(statsHidden)}>
+          <CrossFade id={id("red", red[lane])} className="h-full">
+            <ChampionBanner player={red[lane]} side="red" />
+          </CrossFade>
+        </div>
       </div>
       <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden rounded-t-lg bg-transparent`}>
         <MinimapFrame />
