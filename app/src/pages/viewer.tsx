@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import Viewer from "../components/Viewer";
 import { useViewerSocket } from "../hooks/useViewerSocket";
+import { retryImages } from "../lib/retryImages";
 import "../css/Viewer.css";
 
 // Runs in a plain browser (OBS browser source), not in a Tauri window:
@@ -12,6 +13,8 @@ const ViewerPage: React.FC = () => {
     <Viewer state={state}></Viewer>
   );
 };
+
+retryImages();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

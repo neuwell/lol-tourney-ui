@@ -5,6 +5,7 @@
 //!   (in dev builds, a redirect to the Vite dev server, which proxies `/ws` and `/api` back here)
 //! - `GET /api/state`: the current [`ViewState`] as JSON
 //! - `GET /ws`: WebSocket that sends the [`ViewState`] on connect and on every change
+//! - `GET /ddragon/<path>`: Data Dragon's images (`/cdn/<path>` there), kept on disk
 //! - `GET /result`: the result scene (`result.html`)
 //! - `GET /replay`: the replay scene (`replay.html`), and for it:
 //!   - `GET /api/replay/playlist`: what to play on load (the queue, else the newest clip)
@@ -16,7 +17,7 @@ use std::{net::SocketAddr, sync::Arc};
 use axum::{
     extract::{
         ws::{Message, WebSocket},
-        State, WebSocketUpgrade,
+        Path, State, WebSocketUpgrade,
     },
     http::{header, StatusCode, Uri},
     response::{IntoResponse, Redirect, Response},
@@ -28,6 +29,7 @@ use tauri::{AppHandle, Url};
 use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
 
+use crate::images::{self, ImageCache, ImageError};
 use crate::replay::{Playing, Playlist, Replays};
 use crate::state::{Tracker, ViewState};
 
@@ -38,6 +40,7 @@ struct ServerState {
     app: AppHandle,
     tracker: Arc<Tracker>,
     replays: Arc<Replays>,
+    images: Arc<ImageCache>,
     /// Set in dev builds: the viewer is served by Vite instead of embedded assets.
     dev_url: Option<Url>,
 }
@@ -81,13 +84,20 @@ pub async fn bind(app: &AppHandle) -> std::io::Result<Viewer> {
     })
 }
 
-pub async fn serve(viewer: Viewer, app: AppHandle, tracker: Arc<Tracker>, replays: Arc<Replays>) {
+pub async fn serve(
+    viewer: Viewer,
+    app: AppHandle,
+    tracker: Arc<Tracker>,
+    replays: Arc<Replays>,
+    images: Arc<ImageCache>,
+) {
     let clips = ServeDir::new(replays.dir());
     let state = ServerState {
         dev_url: dev_url(&app),
         app,
         tracker,
         replays,
+        images,
     };
     let router = Router::new()
         .route("/api/state", get(api_state))
@@ -96,6 +106,7 @@ pub async fn serve(viewer: Viewer, app: AppHandle, tracker: Arc<Tracker>, replay
         .route("/api/replay/playing", post(replay_playing))
         .route("/api/replay/finished", post(replay_finished))
         .route("/api/replay/stopped", post(replay_stopped))
+        .route("/ddragon/{*path}", get(ddragon_image))
         .nest_service("/replays", clips)
         .fallback(static_asset)
         .with_state(state);
@@ -114,6 +125,24 @@ fn dev_url(app: &AppHandle) -> Option<Url> {
 
 async fn api_state(State(s): State<ServerState>) -> Json<ViewState> {
     Json(s.tracker.snapshot())
+}
+
+async fn ddragon_image(State(s): State<ServerState>, Path(path): Path<String>) -> Response {
+    let no_store = [(header::CACHE_CONTROL, "no-store")];
+    match s.images.get(&path).await {
+        Ok(bytes) => {
+            let headers = [
+                (
+                    header::CONTENT_TYPE,
+                    images::content_type(&path).unwrap_or("application/octet-stream"),
+                ),
+                (header::CACHE_CONTROL, "public, max-age=86400"),
+            ];
+            (headers, bytes).into_response()
+        }
+        Err(ImageError::Unreachable(_)) => (StatusCode::BAD_GATEWAY, no_store).into_response(),
+        Err(_) => (StatusCode::NOT_FOUND, no_store).into_response(),
+    }
 }
 
 async fn replay_playlist(State(s): State<ServerState>) -> Json<Playlist> {
