@@ -51,6 +51,7 @@ export default defineConfig(async () => ({
         main: 'index.html',
         viewer: 'viewer.html',
         draft: 'draft.html',
+        mayhem: 'mayhem.html',
         replay: 'replay.html',
         result: 'result.html',
       }

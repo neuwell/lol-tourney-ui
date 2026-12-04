@@ -1,0 +1,49 @@
+/*
+ * Champion select scene of ARAM: Mayhem (components/mayhem/MayhemBoard.tsx).
+ * The stage, the header and the waiting screen are the draft scene's
+ * (draft.css); here are the player cards and the bench.
+ */
+@layer components {
+  /* A player: the champion's art, and a plate with the name under it. */
+  .mayhem-card {
+    width: 170px;
+    background: rgb(var(--overlay-bg-rgb) / 0.92);
+    border: 1px solid var(--arcane-gold-faint);
+    transition: border-color 300ms;
+  }
+  .mayhem-card-locked { border-color: var(--arcane-gold-line); }
+  .mayhem-card-blue { border-bottom: 4px solid var(--arcane-sapphire); }
+  .mayhem-card-red { border-bottom: 4px solid var(--arcane-ruby); }
+
+  .mayhem-art {
+    position: relative;
+    height: 540px;
+    overflow: hidden;
+    background: linear-gradient(to bottom, rgb(255 255 255 / 0.05), transparent 60%);
+  }
+  .mayhem-art-shade { background: linear-gradient(to bottom, transparent 72%, rgb(0 0 0 / 0.85) 100%); }
+  /* A new art (a swap with the bench, a skin chosen) fades in over the one before. */
+  .mayhem-art-in { animation: mayhem-art-in 500ms ease-out both; }
+  @keyframes mayhem-art-in {
+    from { opacity: 0; transform: scale(1.06); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  .mayhem-plate {
+    height: 96px;
+    padding: 12px 12px 0;
+    border-top: 1px solid var(--arcane-gold-faint);
+  }
+  .mayhem-spell { border: 1px solid var(--arcane-gold-faint); }
+
+  .mayhem-bench {
+    width: 80px;
+    height: 80px;
+    border: 1px solid var(--arcane-gold-faint);
+    animation: draft-fade-in 400ms ease-out both;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mayhem-art-in, .mayhem-bench { animation: none; }
+  }
+}

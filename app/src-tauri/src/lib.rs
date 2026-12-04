@@ -21,6 +21,8 @@ pub struct ViewerInfo {
     url: Option<String>,
     /// The champion select scene.
     draft_url: Option<String>,
+    /// The champion select scene for ARAM: Mayhem.
+    mayhem_url: Option<String>,
     /// The replay scene.
     replay_url: Option<String>,
     /// The result scene.
@@ -360,6 +362,7 @@ pub fn run() {
                     log::info!("viewer: {}", viewer.url);
                     let url = viewer.url.clone();
                     let draft_url = viewer.draft_url.clone();
+                    let mayhem_url = viewer.mayhem_url.clone();
                     let replay_url = viewer.replay_url.clone();
                     let result_url = viewer.result_url.clone();
                     tauri::async_runtime::spawn(server::serve(
@@ -371,6 +374,7 @@ pub fn run() {
                     ViewerInfo {
                         url: Some(url),
                         draft_url: Some(draft_url),
+                        mayhem_url: Some(mayhem_url),
                         replay_url: Some(replay_url),
                         result_url: Some(result_url),
                         error: None,
@@ -381,6 +385,7 @@ pub fn run() {
                     ViewerInfo {
                         url: None,
                         draft_url: None,
+                        mayhem_url: None,
                         replay_url: None,
                         result_url: None,
                         error: Some(e.to_string()),

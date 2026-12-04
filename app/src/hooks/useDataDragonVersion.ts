@@ -92,6 +92,11 @@ export const spellImage = (version: string, key: string) => `${CDN}/${version}/i
 export const loadingArt = (key: string, skin: number) => `${CDN}/img/champion/loading/${key}_${skin}.jpg`;
 /** Wide splash art of the skin (1215x717). */
 export const splashArt = (key: string, skin: number) => `${CDN}/img/champion/splash/${key}_${skin}.jpg`;
+/**
+ * Splash art of the skin with the champion's face in the middle (1280x720),
+ * the League client's champion select background. Some skins have none.
+ */
+export const centeredArt = (key: string, skin: number) => `${CDN}/img/champion/centered/${key}_${skin}.jpg`;
 
 /** Falls back to the default skin when Data Dragon has no art for this skin number. */
 export const fallbackToDefaultSkin = (e: React.SyntheticEvent<HTMLImageElement>) => {

@@ -11,6 +11,7 @@ League of Legends の大会配信用デスクトップアプリです。試合�
 | Control Panel | 操作用。タブは「設定」（試合前の準備）「操作」（試合中の操作）「手動調整」（取りこぼしの修正）「ログ・アイコン」（確認用） | アプリのウィンドウ |
 | オーバーレイ | 試合中の上部バー・タイマー・下部スタッツ。背景は透過 | `http://localhost:3939/` |
 | バンピック | チャンピオンセレクト。背景つき | `http://localhost:3939/draft` |
+| メイヘム | ARAM: メイヘムのチャンピオンセレクト。背景つき | `http://localhost:3939/mayhem` |
 | リプレイ | 保存した直前の場面を再生 | `http://localhost:3939/replay` |
 | リザルト | 試合後の勝利チームと結果 | `http://localhost:3939/result` |
 
@@ -18,7 +19,7 @@ OBS には、どれも幅 1920・高さ 1080 のブラウザソースとして�
 
 ### OBS のシーン
 
-シーンを 4 つ作り、それぞれにアプリの画面を 1 つずつ置きます。インゲームだけは、ゲーム画面の上にオーバーレイを重ねます。
+シーンを 4 つ作り、それぞれにアプリの画面を 1 つずつ置きます。インゲームだけは、ゲーム画面の上にオーバーレイを重ねます。ARAM: メイヘムの試合では、バンピックのシーンに `/draft` の代わりに `/mayhem` を置きます（下の「メイヘムの画面」）。
 
 OBS 用の素材は [`assets/`](assets/) にあります（バンピック画面と同じ雰囲気）。
 
@@ -100,6 +101,7 @@ League クライアント（LCU、チャンピオンセレクト）    ─ 0.5 �
 | タイマー・ソウル・バフの残り時間・インヒビターとネクサスタワーの復活 | アプリで計算 | 上の獲得・破壊の時刻から |
 | レーンごとのゴールド差・チームのゴールド | アプリで計算 | 累計ゴールド（なければアイテムの価格）から |
 | バンピック（ピック・バン・残り時間・ロール・スキン・選手名） | LCU（`/lol-champ-select/v1/session`） | 0.5 秒ごと。観戦者として参加 |
+| メイヘムのピック（チャンピオン・スキン・スペル・選手名・ベンチ・残り時間） | LCU（同じ `/lol-champ-select/v1/session`） | バンピックと同じ取得で、画面だけが別 |
 | ロビーか試合中か（バンピック画面の待機表示） | LCU（`/lol-gameflow/v1/gameflow-phase`） | |
 | 試合後の結果（勝敗・与ダメージ・1 分ごとの推移） | LCU（試合履歴・時系列） | 取れないときは試合中の記録。勝敗はネクサスタワーか Control Panel |
 | チーム名・オーバーレイの背景色 | Control Panel | |
@@ -107,6 +109,19 @@ League クライアント（LCU、チャンピオンセレクト）    ─ 0.5 �
 | ロールのアイコン | Community Dragon | 実行時に読み込む |
 | 観戦画面の表示（UI の出し入れ・視界の広さ） | Replay API（`/replay/render`） | 読み書き。`game.cfg` の設定が必要 |
 | リプレイの映像と音 | ffmpeg（ゲームのウィンドウを録画） | Windows のみ |
+
+## メイヘムの画面
+
+ARAM: メイヘムにはバン・ロール・ピックの順番・サイド選択が無いので、バンピックとは別の画面（`/mayhem`）にしています。
+
+- 各チームの 5 人を、ロビー順に縦長のカードで並べます。選手名は最初から出します。
+- ピック中（15 秒）は、全員が同時に、配られたカードから 1 体を選びます。カードは通常 2 枚で、「祝福」が出た選手には 3 枚目があります。選ぶ前は「PICKING」、カードを選んだ時点でチャンピオンの絵・名前・サモナースペルが出ます。時間内に選ばなかった選手は、ピックの終わりに 1 体が決まります。
+- そのあとのファイナライズ（30 秒）で起きる、ベンチとの交換、スキンとスペルの変更も、そのまま反映します。
+- ベンチ（選ばれなかったカードと、交換で手放されたチャンピオン）は、カードの下に並びます。ベンチはチームごとにあり、最大 10 体です。選手がカードを選ぶたびに残りのカードが入るので、ピック中から出ます。
+- カードの絵は、Data Dragon の `centered`（顔が中央に来るように切られたスプラッシュアート、1280×720）の中央を使います。標準スキン 173 体と、ほかのスキン 180 枚を並べて、顔が中央の帯に入ることを確認しました（2026-12）。`centered` が無いスキン（確認した 353 枚のうち 6 枚）はロード画面の縦長の絵、それも無いとき（クロマなど）は標準スキンの絵にします。
+- 顔が中央から外れているスキンは、`app/src/components/mayhem/MayhemBoard.tsx` の `CENTERED_ART_FOCUS` に、見せる横位置を `"Jinx_29": "56%"` の形で足します（50% が中央）。
+- データの形は、2026-12-04 にカスタムのメイヘム（queue 3270）へ選手として入って記録したものと、クライアントの型定義・設定・ピック画面のコード（パッチ 16.23）で確かめたものです（[docs/lol-dev-reference.md](app/docs/lol-dev-reference.md)）。メイヘムのカスタムは観戦できます（ロビーの観戦枠は 4 人。ロビーを作るときに観戦を許可します）。
+- 観戦者に届くベンチの中身は確認できていません。セッションにはベンチが 1 つしか無く、どちらのチームのものが入るか（または空か）は資料から決まりませんでした。画面は、届いたベンチをそのまま 1 列で出します。モック（`mock/lcu/mayhem.mjs`）は、両チームのピックと、ブルー側のベンチが見える前提です。
 
 ## リザルト画面
 
@@ -141,8 +156,8 @@ app/
     state.rs      Tracker：取得のループと状態
     server.rs     OBS 向けのローカルサーバー
   src/
-    pages/        各画面の入口（App = Control Panel、viewer、draft、replay、result）
-    components/   画面の部品（overlay/ がオーバーレイ、draft/ がバンピック、result/ がリザルト）
+    pages/        各画面の入口（App = Control Panel、viewer、draft、mayhem、replay、result）
+    components/   画面の部品（overlay/ がオーバーレイ、draft/ がバンピック、mayhem/ がメイヘム、result/ がリザルト）
     bindings/     Rust から生成した TypeScript の型（手で編集しない）
   mock/           ゲームクライアントと LCU のモック
   docs/           LoL の API・データのリファレンス
@@ -181,7 +196,7 @@ yarn mock                                                         # ターミナ
 DEV_LOL_API_URL=http://localhost:3999/liveclientdata DEV_AUTO_TRACK=1 yarn tauri dev   # ターミナル 2
 ```
 
-開発中の画面は Vite（:1420）から開きます：`/viewer.html`（オーバーレイ）、`/draft.html`（バンピック）、`/replay.html`（リプレイ）、`/result.html`（リザルト）。本物のゲームにつなぐときは `DEV_LOL_API_URL` を付けずに `yarn tauri dev` です。
+開発中の画面は Vite（:1420）から開きます：`/viewer.html`（オーバーレイ）、`/draft.html`（バンピック）、`/mayhem.html`（メイヘム）、`/replay.html`（リプレイ）、`/result.html`（リザルト）。本物のゲームにつなぐときは `DEV_LOL_API_URL` を付けずに `yarn tauri dev` です。
 
 ### devcontainer
 
@@ -194,12 +209,13 @@ VS Code で開くと、開発用コンテナとモック（compose の `mock`）
 
 ### モック
 
-`mock/server.mjs` はシナリオ（`mock/db.json`）を時間どおりに再生します。時刻に達したイベントだけが返り、キル数・アイテム・ゴールドも時間とともに増えます。`db.json` を編集すると自動で読み直します。バンピック（`mock/lcu/draft.mjs`）も再生します。
+`mock/server.mjs` はシナリオ（`mock/db.json`）を時間どおりに再生します。時刻に達したイベントだけが返り、キル数・アイテム・ゴールドも時間とともに増えます。`db.json` を編集すると自動で読み直します。バンピック（`mock/lcu/draft.mjs`）も再生します。ARAM: メイヘムのチャンピオンセレクト（`mock/lcu/mayhem.mjs`）に切り替えることもできます。
 
 ```sh
 MOCK_START=1450 MOCK_SPEED=10 yarn mock   # 24:10 から 10 倍速
 MOCK_HIDE_EPIC_EVENTS=1 yarn mock         # ドラゴン・バロン・ヘラルドのイベントを流さない（本物の試合と同じ。手入力・OCR の確認用）
 MOCK_SCENARIO=mock/scenarios/xxx.json yarn mock
+MOCK_DRAFT=mayhem yarn mock               # バンピックの代わりに、ARAM: メイヘムのチャンピオンセレクトを再生
 
 yarn mock:time 25:00    # 時刻を移動（巻き戻しの確認にも）
 yarn mock:speed 10      # 速さ（0 で一時停止）
@@ -210,6 +226,8 @@ yarn mock:record        # 本物の試合（観戦・リプレイ可）を記録
 curl localhost:3999/mock/draft/reset         # バンピックを最初から
 curl "localhost:3999/mock/draft/step?n=20"   # n 手目へ（20 でファイナライズ）
 curl localhost:3999/mock/draft/lobby         # ロビーに戻った状態（待機画面）
+curl "localhost:3999/mock/draft/mode?m=mayhem"   # メイヘムに切り替えて最初から（m=tournament で戻す）
+curl "localhost:3999/mock/draft/time?t=20"       # 開始から t 秒へ（メイヘムは 15 秒でファイナライズ）
 ```
 
 試合が終わる（`GameEnd`）と、モックは試合履歴と時系列も 15 秒後から返します（ゲーム ID 4242）。
