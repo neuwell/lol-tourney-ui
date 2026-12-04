@@ -151,6 +151,8 @@ API で取れないオブジェクト（ドラゴン・バロン・ヘラルド�
   - `cdn/img/champion/splash/{Name}_0.jpg`
   - `cdn/{ver}/img/item/{id}.png`
   - `cdn/{ver}/img/spell/{key}.png`
+- オーバーレイの画像は、アプリのサーバーの `/ddragon/...`（Data Dragon の `/cdn/...` と同じパス）から読む。サーバーはディスクに保存したものを返し、なければ取得する（`src-tauri/src/images.rs`）
+- パスは大文字・小文字を区別し、ない画像には 404 ではなく 403 が返る
 - 全データの一括ダウンロード: `cdn/dragontail-{ver}.tgz`
 - 言語一覧: https://ddragon.leagueoflegends.com/cdn/languages.json
 - ドラゴンやオブジェクトの画像・アイコンは Data Dragon に含まれていない。このリポジトリでは、オブジェクト（タワー・ゴールド・グラブ・ヘラルド・バロン、ドラゴン 7 属性と属性不明）はすべて自作の SVG（`src/components/overlay/icons.tsx`）で描いている。エピックモンスター（ドラゴンの属性不明・7 属性、ヴォイドグラブ、リフトヘラルド、バロン）は 2026 年のゲーム内アイコン（ミニマップ・スコアボード）の形に似せた塗りのシルエットで、それ以外（タワー・インヒビター・ゴールド・キル）は線画。全種類はコントロールパネルの一番下「アイコン一覧」で確認できる

@@ -1,3 +1,4 @@
+mod images;
 mod ocr;
 mod replay;
 mod repository;
@@ -10,6 +11,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use images::ImageCache;
 use replay::Replays;
 use repository::{lcu::LcuClient, LiveClient};
 use state::{Teams, Tracker, ViewState};
@@ -335,6 +337,10 @@ pub fn run() {
                     std::env::temp_dir().join("lol-tourney-ui")
                 }
             };
+            // Data Dragon's images: the cache folder, as they can be fetched again.
+            let cache_dir = app.path().app_cache_dir().unwrap_or(data_dir.clone());
+            let images = Arc::new(ImageCache::new(cache_dir.join("ddragon"))?);
+            tauri::async_runtime::spawn(images.clone().prefetch());
             let replays = Arc::new(Replays::new(&data_dir));
             replay::recorder::run(replays.clone());
             let expiry = replays.clone();
@@ -367,6 +373,7 @@ pub fn run() {
                         handle,
                         tracker.clone(),
                         replays.clone(),
+                        images,
                     ));
                     ViewerInfo {
                         url: Some(url),
