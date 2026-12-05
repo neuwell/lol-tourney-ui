@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import MayhemBoard from "../components/mayhem/MayhemBoard";
 import { Stage } from "../components/Viewer";
 import { useViewerSocket } from "../hooks/useViewerSocket";
+import { retryImages } from "../lib/retryImages";
 import "../css/Viewer.css";
 import "../css/draft.css";
 import "../css/mayhem.css";
@@ -17,6 +18,8 @@ const MayhemPage: React.FC = () => {
     </Stage>
   );
 };
+
+retryImages();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

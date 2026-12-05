@@ -62,8 +62,6 @@ const ItemIcon: React.FC<{ item: ItemView | null; version: string; className: st
         alt=""
         // Round slots clip the image only, so the count can sit over the edge.
         className={`w-full h-full ${round ? "rounded-full" : ""}`}
-        // Items removed from Data Dragon: leave the slot empty rather than a broken image.
-        onError={(e) => (e.currentTarget.style.visibility = "hidden")}
       />
     )}
     {item && <CooldownVeil cooldown={item.cooldown} />}

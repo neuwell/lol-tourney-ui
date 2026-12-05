@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import DraftBoard from "../components/draft/DraftBoard";
 import { Stage } from "../components/Viewer";
 import { useViewerSocket } from "../hooks/useViewerSocket";
+import { retryImages } from "../lib/retryImages";
 import "../css/Viewer.css";
 import "../css/draft.css";
 
@@ -16,6 +17,8 @@ const DraftPage: React.FC = () => {
     </Stage>
   );
 };
+
+retryImages();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

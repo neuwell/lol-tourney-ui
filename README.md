@@ -105,7 +105,7 @@ League クライアント（LCU、チャンピオンセレクト）    ─ 0.5 �
 | ロビーか試合中か（バンピック画面の待機表示） | LCU（`/lol-gameflow/v1/gameflow-phase`） | |
 | 試合後の結果（勝敗・与ダメージ・1 分ごとの推移） | LCU（試合履歴・時系列） | 取れないときは試合中の記録。勝敗はネクサスタワーか Control Panel |
 | チーム名・オーバーレイの背景色 | Control Panel | |
-| チャンピオン・アイテムなどの画像と名前、アイテムの価格 | Data Dragon | 実行時に読み込む |
+| チャンピオン・アイテムなどの画像と名前、アイテムの価格 | Data Dragon | 実行時に読み込む。画像は PC に保存して使い回す |
 | ロールのアイコン | Community Dragon | 実行時に読み込む |
 | 観戦画面の表示（UI の出し入れ・視界の広さ） | Replay API（`/replay/render`） | 読み書き。`game.cfg` の設定が必要 |
 | リプレイの映像と音 | ffmpeg（ゲームのウィンドウを録画） | Windows のみ |
@@ -181,7 +181,7 @@ assets/             素材（OBS 用のトランジション、リプレイの�
 
 そのほか:
 
-- 画像（Data Dragon）とフォント（Google Fonts）をネットから読むので、インターネットが要ります。
+- 画像（Data Dragon）とフォント（Google Fonts）をネットから読むので、インターネットが要ります。チャンピオンのアイコンとデフォルトスキンは起動時にまとめて保存し（初回は約 15MB）、ほかの画像も一度読んだら保存します（アプリのキャッシュフォルダの `ddragon/`。消しても取り直します）。
 - LCU は Riot の非公式 API です。接続情報は League クライアントの `lockfile` から読みます（見つからないときは `LCU_LOCKFILE` で場所を指定）。
 - 保存先はアプリのデータフォルダです（記録 `timeline.json`、リザルト `result.json`・`last-match.json`・`last-timeline.json`、録画 `replays/`、録画の設定 `replay-settings.json`）。
 
