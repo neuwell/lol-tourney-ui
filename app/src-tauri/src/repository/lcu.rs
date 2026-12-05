@@ -251,6 +251,16 @@ pub struct ChampSelectSession {
     pub their_team: Vec<Member>,
     #[serde(default)]
     pub timer: Timer,
+    /// ARAM: the champions no one took, which a player may swap for.
+    #[serde(default)]
+    pub bench_champions: Vec<BenchChampion>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchChampion {
+    #[serde(default)]
+    pub champion_id: i32,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

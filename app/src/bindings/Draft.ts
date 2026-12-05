@@ -21,4 +21,9 @@ revealed: boolean,
 /**
  * Ban and pick turns finished / in all.
  */
-steps_done: number, steps_total: number, };
+steps_done: number, steps_total: number, 
+/**
+ * ARAM: the champions on the bench, in the client's order. Empty in
+ * modes without one.
+ */
+bench: Array<number>, };

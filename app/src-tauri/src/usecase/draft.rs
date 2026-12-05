@@ -133,6 +133,9 @@ pub struct Draft {
     /// Ban and pick turns finished / in all.
     pub steps_done: u32,
     pub steps_total: u32,
+    /// ARAM: the champions on the bench, in the client's order. Empty in
+    /// modes without one.
+    pub bench: Vec<i32>,
 }
 
 fn side_of(member: &Member) -> TeamSide {
@@ -342,6 +345,11 @@ pub fn compute(session: &ChampSelectSession, names: &HashMap<u64, String>) -> Dr
         revealed,
         steps_done: actions.iter().filter(|(a, _)| a.completed).count() as u32,
         steps_total: actions.len() as u32,
+        bench: session
+            .bench_champions
+            .iter()
+            .filter_map(|b| nonzero(b.champion_id))
+            .collect(),
     }
 }
 
@@ -610,6 +618,62 @@ mod tests {
         let mut s = mock_session();
         s.timer.is_infinite = true;
         assert_eq!(compute(&s, &HashMap::new()).ends_at_ms, None);
+    }
+
+    fn mayhem_session() -> ChampSelectSession {
+        serde_json::from_str(include_str!("../../../mock/lcu/mayhem-session.json")).unwrap()
+    }
+
+    /// mock/lcu/mayhem-session.json: ARAM: Mayhem, 16 s into finalization.
+    #[test]
+    fn mayhem_keeps_lobby_order_and_reads_the_bench() {
+        let d = compute(&mayhem_session(), &HashMap::new());
+        assert_eq!(d.phase, DraftPhase::Finalization);
+        assert_eq!(d.turn, None);
+        assert!(d.blue.bans.is_empty() && d.red.bans.is_empty());
+        // No positions: both teams stay in lobby order.
+        let cells =
+            |team: &DraftTeam| -> Vec<i64> { team.picks.iter().map(|p| p.cell_id).collect() };
+        assert_eq!(cells(&d.blue), vec![0, 1, 2, 3, 4]);
+        assert_eq!(cells(&d.red), vec![5, 6, 7, 8, 9]);
+        // Cell 0 took Yorick, then swapped for Aphelios on the bench.
+        assert_eq!(d.blue.picks[0].champion_id, Some(523));
+        assert_eq!(d.blue.picks[0].skin_num, 9);
+        // The bench of one team: the cards left, then Yorick given up.
+        assert_eq!(d.bench, vec![51, 22, 64, 412, 111, 27, 83]);
+    }
+
+    #[test]
+    fn mayhem_players_pick_at_the_same_time() {
+        let mut s = mayhem_session();
+        s.timer.phase = "BAN_PICK".to_string();
+        for a in s.actions.iter_mut().flatten() {
+            a.completed = false;
+            a.is_in_progress = true;
+            a.champion_id = 0;
+        }
+        for m in s.my_team.iter_mut().chain(s.their_team.iter_mut()) {
+            m.champion_id = 0;
+        }
+        // Cell 1 has taken a champion already: the card left is on the bench.
+        s.actions[0][1].completed = true;
+        s.actions[0][1].is_in_progress = false;
+        s.actions[0][1].champion_id = 103;
+        s.my_team[1].champion_id = 103;
+        s.bench_champions.retain(|b| b.champion_id == 22);
+        let d = compute(&s, &HashMap::new());
+        let picking: Vec<_> = d
+            .blue
+            .picks
+            .iter()
+            .chain(&d.red.picks)
+            .map(|p| (p.active, p.champion_id))
+            .collect();
+        let mut expected = vec![(true, None); 10];
+        expected[1] = (false, Some(103));
+        assert_eq!(picking, expected);
+        // The bench shows while the others are still picking.
+        assert_eq!(d.bench, vec![22]);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! - `GET /`, `GET /viewer.html` and other paths: the built viewer page and its assets
 //! - `GET /draft`: the champion select scene (`draft.html`)
 //!   (in dev builds, a redirect to the Vite dev server, which proxies `/ws` and `/api` back here)
+//! - `GET /draft-aram`: the champion select scene for ARAM: Mayhem (`draft-aram.html`)
 //! - `GET /api/state`: the current [`ViewState`] as JSON
 //! - `GET /ws`: WebSocket that sends the [`ViewState`] on connect and on every change
 //! - `GET /ddragon/<path>`: Data Dragon's images (`/cdn/<path>` there), kept on disk
@@ -49,6 +50,7 @@ pub struct Viewer {
     listener: TcpListener,
     pub url: String,
     pub draft_url: String,
+    pub mayhem_url: String,
     pub replay_url: String,
     pub result_url: String,
 }
@@ -60,17 +62,19 @@ pub async fn bind(app: &AppHandle) -> std::io::Result<Viewer> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(DEFAULT_PORT);
     let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
-    let (url, draft_url, replay_url, result_url) = match dev_url(app) {
+    let (url, draft_url, mayhem_url, replay_url, result_url) = match dev_url(app) {
         // Vite serves the page in dev and proxies /ws back to this server.
         Some(dev) => (
             format!("{dev}viewer.html"),
             format!("{dev}draft.html"),
+            format!("{dev}draft-aram.html"),
             format!("{dev}replay.html"),
             format!("{dev}result.html"),
         ),
         None => (
             format!("http://localhost:{port}/"),
             format!("http://localhost:{port}/draft"),
+            format!("http://localhost:{port}/draft-aram"),
             format!("http://localhost:{port}/replay"),
             format!("http://localhost:{port}/result"),
         ),
@@ -79,6 +83,7 @@ pub async fn bind(app: &AppHandle) -> std::io::Result<Viewer> {
         listener,
         url,
         draft_url,
+        mayhem_url,
         replay_url,
         result_url,
     })
@@ -197,6 +202,7 @@ async fn static_asset(State(s): State<ServerState>, uri: Uri) -> Response {
     let path = match uri.path() {
         "/" => "/viewer.html",
         "/draft" => "/draft.html",
+        "/draft-aram" => "/draft-aram.html",
         "/replay" => "/replay.html",
         "/result" => "/result.html",
         p => p,

@@ -149,6 +149,7 @@ API で取れないオブジェクト（ドラゴン・バロン・ヘラルド�
 - 画像:
   - `cdn/{ver}/img/champion/{Name}.png`
   - `cdn/img/champion/splash/{Name}_0.jpg`
+  - `cdn/img/champion/centered/{Name}_0.jpg`（1280×720。顔が中央に来るように切られたスプラッシュアートで、クライアントのチャンピオンセレクトの背景と同じ。メイヘムの画面のカードに使う。一部のスキンには無く、403 が返る）
   - `cdn/{ver}/img/item/{id}.png`
   - `cdn/{ver}/img/spell/{key}.png`
 - オーバーレイの画像は、アプリのサーバーの `/ddragon/...`（Data Dragon の `/cdn/...` と同じパス）から読む。サーバーはディスクに保存したものを返し、なければ取得する（`src-tauri/src/images.rs`）
@@ -161,6 +162,21 @@ API で取れないオブジェクト（ドラゴン・バロン・ヘラルド�
 ## その他の API
 
 - **LCU（League Client API）**: ロビーやチャンピオンセレクトなど、クライアント側の情報を扱う。**非公式サポート**のため、仕様変更の通知も保証もない。接続情報はクライアントの `lockfile`（ポートとパスワード）から取得する
+
+### ARAM: メイヘムのチャンピオンセレクト（`usecase/draft.rs`、`mock/lcu/mayhem.mjs`）
+
+2026-12-04 に、カスタムのメイヘムへ選手として 1 人で入って `/lol-champ-select/v1/session` を記録した結果と、同じ日にクライアント（パッチ 16.23）の資料で確かめたこと。資料は、LCU の型定義（`/help?format=Full`）、キューの設定（`/lol-game-queues/v1/queues/3270`、`/lol-game-queues/v1/custom`、`/lol-spectator/v1/spectate/config`）、クライアントのチャンピオンセレクトのコード（CommunityDragon の `plugins/rcp-fe-lol-champ-select/global/default/rcp-fe-lol-champ-select.js`）
+
+- ロビー（`/lol-lobby/v2/lobby`）: `gameConfig.gameMode` は `KIWI`、`queueId` は 3270、`mapId` は 12、`customMutatorName` は `AllRandomPickStrategy`。セッションにも `queueId: 3270` が入る
+- 観戦: キュー 3270 は `spectatorEnabled: true`、`maxLobbySpectatorCount: 4`（選手 10 人と合わせて `maximumParticipantListSize: 14`）。観戦できるキューの一覧（`spectatableQueues`）にも 3270 がある。観戦の可否はロビーの設定（`customSpectatorPolicy`: `NotAllowed` / `LobbyAllowed` / `FriendsAllowed` / `AllAllowed`）で決まる。記録したロビーは `NotAllowed` だった
+- 流れ: `BAN_PICK`（15 秒）→ `FINALIZATION`（30 秒）→ `GAME_STARTING`（1 秒足らず）→ セッションが 404 になり、gameflow は `InProgress`
+- `BAN_PICK`: 選手 1 人につき `pick` のアクションが 1 つ、全員が同じ 1 ターンに入る（`hasSimultaneousPicks: true`、`allowSubsetChampionPicks: true`）。配られたカードから 1 体を選ぶ方式で、カードは本人にだけ `/lol-lobby-team-builder/champ-select/v1/subset-champion-list` で見える。カードは通常 2 枚で、3 枚あるときは 3 枚目が「祝福」（持っているチャンピオンが多いほど出やすい追加のカード）。記録した選手には 3 枚配られた
+- カードを選ぶ: クライアントはカードのクリックで、自分のアクションへ `PATCH /lol-champ-select/v1/session/actions/{id}` を `{ championId, completed: true }` で送る。押した時点でピックが決まる。記録では、アクションの `championId` はフェーズが終わるまで 0 のままで、終わりにカードのうちの 1 体が入った（カードを押さずに時間切れになった場合の動きと考えられる）
+- ベンチ: `benchChampions`（`{ championId, isPriority }` の配列）。クライアントのベンチは 10 枠（`CHAMPION_BENCH_SIZE`）で、メイヘムでは `BAN_PICK` の間から表示する（`allowSubsetChampionPicks` のとき）。`BAN_PICK` の間にベンチにあるチャンピオンは、自分のカードでなければ「まもなく解放」の表示で、交換はまだできない。記録では、時間切れのあと `FINALIZATION` に入った時点で、選ばなかった 2 体がベンチに入った
+- `FINALIZATION`: アクションが `completed` になる。ベンチと交換すると、メンバーの `championId` とアクションの `championId` の両方が変わり、手放したチャンピオンがベンチに入る
+- 観戦者のセッション: 型には `isSpectating` があり、クライアントは観戦のとき `team: 1`（ブルー）を左に置く。`benchChampions` はセッションに 1 つだけで、チームごとの項目は無い。観戦者にどちらのチームのベンチが届くか（または空か）は未確認。モックはブルー側のベンチが届く前提
+- バンは無い（`bans.numBans: 0`）。`assignedPosition` は空。`rerollsRemaining` は 0。`selectedSkinId` は `<championId><3 桁のスキン番号>` で、交換の直後は前に使ったスキンが入ることがある
+- 試合中の Live Client Data では `gameStats.gameMode` が `KIWI`。選んだオーグメントは `allgamedata` のどこにも入らない（選手として 1 回選んだ前後で確認。スキーマ `/swagger/v3/openapi.json` にも項目が無い）。LCU の試合履歴（`/lol-match-history/v1/games/{gameId}`）の `participants[].stats` には `playerAugment1`〜`playerAugment6` がある。記録した試合は人数不足で中断になり、すべて 0 だった（最後まで行った試合で値が入るかは未確認）
 - **Tournament API v5**: `/lol/tournament/v5/providers` → tournament を作成 → トーナメントコードを発行（1回の呼び出しで最大1000件）。結果はコールバック URL に POST で届く。コードは1試合につき1つ使う
 - **Riot Web API**（match-v5, summoner-v4 など）: API キーが必要。レート制限がある
 

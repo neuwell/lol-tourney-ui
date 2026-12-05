@@ -19,7 +19,7 @@ import Marquee from "../overlay/Marquee";
  * below) and the roles and players appear.
  */
 
-type Lookup = {
+export type Lookup = {
   version: string;
   champions: Record<number, Champion>;
 };
@@ -50,7 +50,7 @@ const phaseTitle = (draft: Draft): string => {
 };
 
 /** Seconds left on the clock, and the share of the turn left (0-1). */
-const useClock = (draft: Draft | null | undefined) => {
+export const useClock = (draft: Draft | null | undefined) => {
   const now = useNow(100);
   if (!draft || draft.ends_at_ms === null) return { seconds: null, left: 0, share: 1 };
   const left = Math.max(0, draft.ends_at_ms - now);
@@ -112,7 +112,7 @@ const Header: React.FC<{ draft?: Draft | null; teams: ViewState["teams"] }> = ({
 };
 
 /** "..." that fills in one dot at a time; as wide throughout, so the text before it stays put. */
-const LoadingDots: React.FC = () => (
+export const LoadingDots: React.FC = () => (
   <span className="draft-dots inline-block w-[1.6em] text-left" aria-hidden>
     <span>.</span>
     <span>.</span>
@@ -410,7 +410,7 @@ const PARADE_ROWS = [150, 170, 160];
  * behind the title. Nothing about the app or the client shows here; the
  * Control Panel says whether the client is connected.
  */
-const WaitingScreen: React.FC<{ lookup: Lookup }> = ({ lookup }) => {
+export const WaitingScreen: React.FC<{ lookup: Lookup }> = ({ lookup }) => {
   const champions = Object.values(lookup.champions).sort((a, b) => a.name.localeCompare(b.name, "en"));
   const per = Math.ceil(champions.length / PARADE_ROWS.length);
   return (

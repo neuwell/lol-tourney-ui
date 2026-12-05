@@ -9,6 +9,10 @@ export type ViewerInfo = { url: string | null,
  */
 draft_url: string | null, 
 /**
+ * The champion select scene for ARAM: Mayhem.
+ */
+mayhem_url: string | null, 
+/**
  * The replay scene.
  */
 replay_url: string | null, 

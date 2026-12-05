@@ -415,6 +415,7 @@ const GameStatus: React.FC = () => {
                   <div className="space-y-2">
                     {urlRow("試合中", viewer.url)}
                     {viewer.draft_url && urlRow("バンピック", viewer.draft_url)}
+                    {viewer.mayhem_url && urlRow("メイヘム", viewer.mayhem_url)}
                     {viewer.replay_url && urlRow("リプレイ", viewer.replay_url)}
                     {viewer.result_url && urlRow("リザルト", viewer.result_url)}
                   </div>
