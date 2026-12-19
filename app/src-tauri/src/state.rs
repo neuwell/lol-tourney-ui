@@ -34,12 +34,14 @@ use crate::usecase::{baron, base, drake, roster, scoreboard};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// How often the spectator screen is read (and kept set for broadcasting).
-const SPECTATOR_INTERVAL: Duration = Duration::from_secs(2);
+/// Once set it rarely changes, so seldom.
+const SPECTATOR_INTERVAL: Duration = Duration::from_secs(5);
 /// How long each champion's status shows before the next one's.
 const STATUS_INTERVAL: Duration = Duration::from_secs(6);
 /// How often that champion is checked to still be the selected one: the
-/// game's auto camera selects whoever it goes to.
-const STATUS_CHECK: Duration = Duration::from_millis(250);
+/// game's auto camera takes the selection away, and the status is gone from
+/// the screen until it is made again.
+const STATUS_CHECK: Duration = Duration::from_millis(100);
 /// The clean screen changes the game's interface and the overlay's stats
 /// panel this far apart.
 const CLEAN_STAGGER: Duration = Duration::from_secs(1);
