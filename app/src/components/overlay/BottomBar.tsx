@@ -24,8 +24,9 @@ const BANNER = `w-[140px] ${MIDDLE_H}`;
 const STATUS_END = "w-[308px] h-[286px]";
 const STATUS_BANNER = `w-[118px] ${MIDDLE_H}`;
 // Covers the game's own spectator controls (auto camera, fog of war) in the
-// bottom left corner, 117px high and as wide as the status.
-const LID = "h-[120px]";
+// bottom left corner, about as high as they are (no higher: the status is
+// right above) and as wide as the status.
+const LID = "h-[116px]";
 
 /**
  * Full-width bottom bar (replaces the spectator HUD; hide the game's own HUD
