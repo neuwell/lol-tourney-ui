@@ -139,7 +139,9 @@ pub const TELE_FOV: f64 = 30.0;
 pub const NORMAL_FOV: f64 = 50.0;
 pub const WIDE_FOV: f64 = 60.0;
 /// How long a change of zoom takes.
-pub const ZOOM_SECS: f64 = 2.0;
+pub const ZOOM_SECS: f64 = 5.0;
+/// In how many equal stages: one a second.
+const ZOOM_STAGES: f64 = 5.0;
 
 /// The field of view of a zoom ("tele", "normal" or "wide"); `None` for
 /// "free" (left alone) or anything else.
@@ -159,12 +161,15 @@ pub fn changed_by_hand(current: Option<f64>, wanted: f64) -> bool {
     current.is_some_and(|fov| (fov - wanted).abs() > 0.5 && (fov - GAME_FOV).abs() > 0.5)
 }
 
-/// The field of view `t` (0 to 1) of the way from `from` to `to`, easing in
-/// and out so the change starts and ends gently.
+/// The field of view `t` (0 to 1) of the way from `from` to `to`: a little
+/// each second ([`ZOOM_STAGES`]), each of those starting and ending gently,
+/// which is easier on the eyes than one long sweep.
 pub fn eased_fov(from: f64, to: f64, t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
+    let at = t.clamp(0.0, 1.0) * ZOOM_STAGES;
+    let done = at.floor();
+    let t = at - done;
     let eased = t * t * (3.0 - 2.0 * t);
-    from + (to - from) * eased
+    from + (to - from) * (done + eased) / ZOOM_STAGES
 }
 
 #[cfg(test)]
@@ -233,7 +238,13 @@ mod tests {
         assert!(!changed_by_hand(Some(50.0), 50.0));
         assert!(!changed_by_hand(Some(40.0), 50.0));
         assert!(!changed_by_hand(None, 50.0));
-        // Slow at the start.
-        assert!(eased_fov(50.0, 60.0, 0.1) < 51.0);
+        // One stage a second: 4 degrees of the 20 after each.
+        for second in 0..=5 {
+            let fov = eased_fov(50.0, 30.0, f64::from(second) / ZOOM_SECS);
+            assert!((fov - (50.0 - 4.0 * f64::from(second))).abs() < 1e-9);
+        }
+        // Slow at the start and the end of a stage.
+        assert!(eased_fov(50.0, 30.0, 0.02) > 49.8);
+        assert!(eased_fov(50.0, 30.0, 0.18) < 46.2);
     }
 }

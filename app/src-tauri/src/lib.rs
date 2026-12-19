@@ -62,7 +62,7 @@ async fn set_clean_screen(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<
     tracker.set_clean_screen(on).await
 }
 
-/// The usual camera's zoom: "tele", "normal" or "wide" (over 2 s).
+/// The usual camera's zoom: "tele", "normal" or "wide" (over 5 s).
 #[tauri::command]
 async fn set_zoom(tracker: State<'_, Arc<Tracker>>, zoom: String) -> Result<(), String> {
     tracker.set_zoom(&zoom).await
