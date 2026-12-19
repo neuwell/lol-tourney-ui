@@ -98,6 +98,9 @@ pub struct OcrStatus {
     /// Scoreboard rows (of 10) matched to a player with their gold read, in
     /// the last read; `null` while the scoreboard isn't being read.
     pub scoreboard_rows: Option<u32>,
+    /// Why the last read of the scoreboard failed (e.g. no OCR for the
+    /// language); `null` when it didn't.
+    pub scoreboard_error: Option<String>,
     /// Where the scoreboard reads are saved for tuning; `null` when off.
     pub debug_dir: Option<String>,
 }
