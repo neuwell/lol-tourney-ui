@@ -9,6 +9,7 @@ import { formatTime } from "../lib/time";
 import type { Objective } from "../bindings/Objective";
 import type { DragonTake } from "../bindings/DragonTake";
 import { BAD, card, type Side, code, faint, field, GOOD, grey, Hint, Line, muted, sectionTitle, sideButton, sideText, Toggle, WARN } from "./panel";
+import SetupHints from "./SetupHints";
 import ReplayPanel, { RECORDER_STATE, RecordSettingsCard } from "./ReplayPanel";
 import { useReplayState } from "../hooks/useReplayState";
 import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
@@ -16,7 +17,8 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
 /*
  * The Control Panel, dark and wide (two columns side by side). Above the
  * tabs (under the app's name), always on screen: the three switches turned on before a game
- * (getting the game data, reading the screen, recording for replays).
+ * (getting the game data, reading the screen, recording for replays), and
+ * what to do when some data isn't coming in (SetupHints.tsx).
  * Then three tabs:
  * - 設定: set up before a game: team names, the overlay, the screen reading,
  *   the URLs for OBS, the recording's quality.
@@ -246,6 +248,7 @@ const GameStatus: React.FC = () => {
               {draftStatus.text}
             </Line>
           </div>
+          <SetupHints state={state} recorder={recorder} />
         </section>
 
         {/* The tabs, under the switches. */}
