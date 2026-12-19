@@ -28,13 +28,15 @@ use crate::usecase::dragons;
 use crate::usecase::gold::{GoldBook, ScoreboardReading};
 use crate::usecase::result::{self, GameResult};
 use crate::usecase::side::TeamSide;
-use crate::usecase::spectator::{self, SpectatorStatus};
+use crate::usecase::spectator::{self, NameKind, SpectatorStatus};
 use crate::usecase::timeline::{OwnEvent, Timeline};
 use crate::usecase::{baron, base, drake, roster, scoreboard};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// How often the spectator screen is read (and kept set for broadcasting).
 const SPECTATOR_INTERVAL: Duration = Duration::from_secs(2);
+/// How long each champion's status shows before the next one's.
+const STATUS_INTERVAL: Duration = Duration::from_secs(6);
 /// The clean screen changes the game's interface and the overlay's stats
 /// panel this far apart.
 const CLEAN_STAGGER: Duration = Duration::from_secs(1);
@@ -346,9 +348,30 @@ impl Tracker {
             )
         };
         let available = current.is_ok();
+        let selection = current
+            .as_ref()
+            .ok()
+            .and_then(|r| r.get("selectionName")?.as_str().map(str::to_string));
+        let kind = selection
+            .as_deref()
+            .and_then(|name| spectator::name_kind(name, &self.players.lock().unwrap()));
         self.tx.send_if_modified(|s| {
-            let changed = s.spectator.available != available;
+            let mut changed = s.spectator.available != available;
             s.spectator.available = available;
+            if s.spectator.selection != selection {
+                // Not what the app sent: someone clicked it in the game, so
+                // this is how the game calls champions.
+                if let (true, Some(kind)) = (selection != s.spectator.selection_sent, kind) {
+                    if s.spectator.name_kind != kind {
+                        log::info!(
+                            "spectator: the game calls champions by {kind:?} ({selection:?})"
+                        );
+                    }
+                    s.spectator.name_kind = kind;
+                }
+                s.spectator.selection = selection.clone();
+                changed = true;
+            }
             if !available {
                 s.spectator.error = None;
             }
@@ -381,6 +404,60 @@ impl Tracker {
         if !diff.is_empty() {
             log::info!("spectator: setting the interface for broadcasting: {diff:?}");
             let _ = self.send_render(serde_json::Value::Object(diff)).await;
+        }
+    }
+
+    /// Shows the champions' status in turn, or stops and selects nothing.
+    pub async fn set_cycle_status(&self, on: bool) -> Result<(), String> {
+        self.tx.send_modify(|s| s.spectator.cycle_status = on);
+        if on || self.tx.borrow().spectator.selection_sent.is_none() {
+            return Ok(());
+        }
+        self.tx.send_modify(|s| s.spectator.selection_sent = None);
+        self.send_render(spectator::select("")).await
+    }
+
+    pub fn set_name_kind(&self, kind: NameKind) {
+        self.tx.send_modify(|s| s.spectator.name_kind = kind);
+    }
+
+    /// The name that selects the `turn`th champion: blue's in lane order, then
+    /// red's. `None` while the status isn't to be shown (the clean screen
+    /// hides it) or there is no such name.
+    fn status_name(&self, turn: usize) -> Option<String> {
+        let kind = {
+            let s = self.tx.borrow();
+            let shows = s.tracking
+                && s.connected
+                && s.spectator.cycle_status
+                && !s.spectator.clean_wanted
+                && !s.spectator.clean;
+            shows.then_some(s.spectator.name_kind)?
+        };
+        let players = self.players.lock().unwrap();
+        let mut order = roster::lane_order(&players, "ORDER");
+        order.extend(roster::lane_order(&players, "CHAOS"));
+        let names: Vec<_> = order.iter().filter_map(|p| kind.of(p)).collect();
+        (!names.is_empty()).then(|| names[turn % names.len()].to_string())
+    }
+
+    /// Selects the next champion every [`STATUS_INTERVAL`] while that is on.
+    /// Runs for the app's lifetime.
+    pub async fn run_status_cycle(&self) {
+        let mut rx = self.tx.subscribe();
+        let mut turn = 0;
+        loop {
+            let Some(name) = self.status_name(turn) else {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                continue;
+            };
+            turn += 1;
+            self.tx
+                .send_modify(|s| s.spectator.selection_sent = Some(name.clone()));
+            let _ = self.send_render(spectator::select(&name)).await;
+            // Switched off and on again starts right away.
+            let off = rx.wait_for(|s| !s.spectator.cycle_status);
+            let _ = tokio::time::timeout(STATUS_INTERVAL, off).await;
         }
     }
 
@@ -1166,6 +1243,72 @@ mod tests {
                 .unwrap()
                 .clone();
             assert!(state.game.is_some_and(|g| !g.events.is_empty()));
+        });
+    }
+
+    #[test]
+    fn the_champions_status_shows_blue_first_and_not_on_the_clean_screen() {
+        let t = tracker("http://localhost");
+        let player = |team: &str, position: &str, name: &str| Player {
+            team: team.to_string(),
+            position: position.to_string(),
+            riot_id_game_name: name.to_string(),
+            ..Player::default()
+        };
+        *t.players.lock().unwrap() = vec![
+            player("CHAOS", "TOP", "r1"),
+            player("ORDER", "JUNGLE", "b2"),
+            player("ORDER", "TOP", "b1"),
+        ];
+        assert_eq!(t.status_name(0), None);
+        t.tx.send_modify(|s| {
+            s.tracking = true;
+            s.connected = true;
+            s.spectator.cycle_status = true;
+        });
+        let names: Vec<_> = (0..4).filter_map(|i| t.status_name(i)).collect();
+        assert_eq!(names, ["b1", "b2", "r1", "b1"]);
+        t.tx.send_modify(|s| s.spectator.clean_wanted = true);
+        assert_eq!(t.status_name(0), None);
+    }
+
+    #[test]
+    fn a_champion_is_selected_without_the_camera_and_let_go_when_off() {
+        use axum::{routing::post, Json, Router};
+        tauri::async_runtime::block_on(async {
+            let (sent, mut got) = tokio::sync::mpsc::unbounded_channel();
+            let router = Router::new().route(
+                "/replay/render",
+                post(move |Json(change): Json<serde_json::Value>| async move {
+                    sent.send(change.clone()).unwrap();
+                    Json(change)
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/liveclientdata", listener.local_addr().unwrap());
+            tauri::async_runtime::spawn(async move { axum::serve(listener, router).await });
+            let t = std::sync::Arc::new(tracker(&url));
+            *t.players.lock().unwrap() = vec![Player {
+                team: "ORDER".to_string(),
+                riot_id_game_name: "b1".to_string(),
+                ..Player::default()
+            }];
+            t.tx.send_modify(|s| {
+                s.tracking = true;
+                s.connected = true;
+            });
+            let cycle = t.clone();
+            tauri::async_runtime::spawn(async move { cycle.run_status_cycle().await });
+            t.set_cycle_status(true).await.unwrap();
+            let wait = Duration::from_secs(5);
+            let first = tokio::time::timeout(wait, got.recv()).await.unwrap();
+            assert_eq!(
+                first.unwrap(),
+                serde_json::json!({ "selectionName": "b1", "cameraAttached": false })
+            );
+            t.set_cycle_status(false).await.unwrap();
+            let last = tokio::time::timeout(wait, got.recv()).await.unwrap();
+            assert_eq!(last.unwrap()["selectionName"], "");
         });
     }
 

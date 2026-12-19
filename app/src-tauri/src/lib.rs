@@ -68,6 +68,18 @@ async fn set_zoom(tracker: State<'_, Arc<Tracker>>, zoom: String) -> Result<(), 
     tracker.set_zoom(&zoom).await
 }
 
+/// Show the champions' status (the game's own) in turn.
+#[tauri::command]
+async fn set_cycle_status(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<(), String> {
+    tracker.set_cycle_status(on).await
+}
+
+/// What the champions are called when selecting them in the game.
+#[tauri::command]
+fn set_name_kind(tracker: State<'_, Arc<Tracker>>, kind: usecase::spectator::NameKind) {
+    tracker.set_name_kind(kind);
+}
+
 #[tauri::command]
 fn set_show_player_stats(tracker: State<'_, Arc<Tracker>>, show: bool) {
     tracker.set_show_player_stats(show);
@@ -395,6 +407,8 @@ pub fn run() {
             tauri::async_runtime::spawn(async move { draft_poller.run_draft().await });
             let spectator = tracker.clone();
             tauri::async_runtime::spawn(async move { spectator.run_spectator().await });
+            let status = tracker.clone();
+            tauri::async_runtime::spawn(async move { status.run_status_cycle().await });
             tauri::async_runtime::spawn(emit_state_changes(handle.clone(), tracker.clone()));
             run_ocr(tracker.clone());
             run_scoreboard_ocr(tracker.clone());
@@ -446,6 +460,8 @@ pub fn run() {
             set_auto_ui,
             set_clean_screen,
             set_zoom,
+            set_cycle_status,
+            set_name_kind,
             set_overlay_background,
             add_dragon,
             undo_dragon,

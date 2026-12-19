@@ -18,6 +18,9 @@ const ROTATE_MS = 8000;
 const END = "w-[286px] h-[286px]";
 const MIDDLE_H = "h-[244px]";
 const BANNER = `w-[140px] ${MIDDLE_H}`;
+// Covers the game's own spectator controls (auto camera, fog of war) in the
+// bottom left corner: 306x117 on a 1920x1080 screen at the standard HUD size.
+const LID = "w-[308px] h-[120px]";
 
 /**
  * Full-width bottom bar (replaces the spectator HUD; hide the game's own HUD
@@ -29,6 +32,8 @@ const BANNER = `w-[140px] ${MIDDLE_H}`;
  * `statsHidden` (the Control Panel's clean screen) slides the stats and both
  * champion banners down out of the picture, leaving the detail card and the
  * minimap frame.
+ * `gameStatus` (the Control Panel's ステータス表示) leaves the detail card out, for
+ * the game's own champion status to show there, above a lid over the game's controls.
  */
 /** How long the middle takes to slide away (clean screen) or back. */
 const STATS_FADE_MS = 600;
@@ -40,7 +45,11 @@ const slide = (hidden: boolean): React.CSSProperties => ({
   transition: `transform ${STATS_FADE_MS}ms ease-in-out, opacity ${STATS_FADE_MS}ms ease-in-out`,
 });
 
-const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean }> = ({ game, statsHidden = false }) => {
+const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean; gameStatus?: boolean }> = ({
+  game,
+  statsHidden = false,
+  gameStatus = false,
+}) => {
   const version = useDataDragonVersion();
   const runeIcons = useRuneIcons(version);
   const itemCosts = useItemCosts(version);
@@ -63,22 +72,29 @@ const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean }> = ({ game, 
 
   return (
     <div className="absolute inset-x-0 bottom-0 h-[286px] flex items-end">
-      <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden rounded-t-lg bg-transparent`}>
-        <CrossFade id={id(detailSide, detailPlayer)} className="h-full">
-          <ChampionDetail
-            player={detailPlayer}
-            side={detailSide}
-            teamKills={game.scoreboard[detailSide].kills}
-            gameTime={game.game_time}
-            version={version}
-            runeIcons={runeIcons}
-            itemCosts={itemCosts}
-          />
-        </CrossFade>
-      </div>
+      {gameStatus ? (
+        <div className={`relative ${END} shrink-0`}>
+          <div className={`${PANEL} overlay-bg-full absolute left-0 bottom-0 ${LID} rounded-tr-lg`} />
+        </div>
+      ) : (
+        <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden rounded-t-lg bg-transparent`}>
+          <CrossFade id={id(detailSide, detailPlayer)} className="h-full">
+            <ChampionDetail
+              player={detailPlayer}
+              side={detailSide}
+              teamKills={game.scoreboard[detailSide].kills}
+              gameTime={game.game_time}
+              version={version}
+              runeIcons={runeIcons}
+              itemCosts={itemCosts}
+            />
+          </CrossFade>
+        </div>
+      )}
       {/* The banners and the stats: the clean screen slides them down out of
           the picture (the detail card and the minimap frame stay). */}
-      <div className={`${BANNER} shrink-0 overflow-hidden`}>
+      {/* Over the lid, which is a little wider than its end. */}
+      <div className={`relative ${BANNER} shrink-0 overflow-hidden`}>
         <div className="h-full overlay-bg-soft" style={slide(statsHidden)}>
           <CrossFade id={id("blue", blue[lane])} className="h-full">
             <ChampionBanner player={blue[lane]} side="blue" />

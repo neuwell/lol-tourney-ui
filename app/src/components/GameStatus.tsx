@@ -311,6 +311,41 @@ const GameStatus: React.FC = () => {
                     </Hint>
                   </div>
 
+                  <span className={muted}>ステータス</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Toggle
+                      on={spectator?.cycle_status ?? false}
+                      onClick={() => call("set_cycle_status", { on: !(spectator?.cycle_status ?? false) })}
+                      className="w-20"
+                    />
+                    <Hint>
+                      ゲームの左下のチャンピオンのステータスを、カメラを動かさずに 6 秒ごとに切り替えます（Blue の TOP〜SUP、Red の TOP〜SUP の順）。ON の間、オーバーレイ左下の詳細カードは消え、ゲームの操作パネルにはフタをします。クリーン画面の間は休み、詳細カードに戻ります
+                    </Hint>
+                  </div>
+
+                  <span className={muted}>名前の形式</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <select
+                      value={spectator?.name_kind ?? "player"}
+                      onChange={(e) => call("set_name_kind", { kind: e.target.value })}
+                      className={`w-32 shrink-0 ${field}`}
+                    >
+                      <option value="player">選手名</option>
+                      <option value="riot_id">選手名#タグ</option>
+                      <option value="champion">チャンピオン名</option>
+                      <option value="internal">内部名（英語）</option>
+                    </select>
+                    <Hint>
+                      ステータスが切り替わらないときに変えてください。ステータスを OFF にして、ゲーム内でチャンピオンをクリックすると、ゲームが使う形式に自動で合います（「選択中」に名前が出ます）
+                    </Hint>
+                    <Line
+                      className={`flex-1 min-w-0 text-xs ${muted}`}
+                      title={`送った名前: ${spectator?.selection_sent ?? "—"} / ゲームで選択中: ${spectator?.selection || "—"}`}
+                    >
+                      送信: {spectator?.selection_sent ?? "—"} ／ 選択中: {spectator?.selection || "—"}
+                    </Line>
+                  </div>
+
                 </div>
               </section>
 

@@ -11,8 +11,58 @@
 //!   gradually by the caller ([`eased_fov`]); or free, left to whoever
 //!   spectates ([`changed_by_hand`] switches to it).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+
+use super::champions::RAW_PREFIX;
+use crate::repository::players::Player;
+
+/// What `selectionName` calls a champion. No documentation says, so it is a
+/// choice in the Control Panel, also set by what the game itself reports when
+/// a champion is clicked there ([`name_kind`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum NameKind {
+    /// The player's name, without the tag.
+    #[default]
+    Player,
+    /// `Name#TAG`.
+    RiotId,
+    /// The champion's name in the client's language.
+    Champion,
+    /// The champion's internal name (`MonkeyKing`).
+    Internal,
+}
+
+impl NameKind {
+    const ALL: [Self; 4] = [Self::Player, Self::RiotId, Self::Champion, Self::Internal];
+
+    /// The player's name of this kind; `None` when the game doesn't give it.
+    pub fn of(self, p: &Player) -> Option<&str> {
+        let name = match self {
+            Self::Player if !p.riot_id_game_name.is_empty() => &p.riot_id_game_name,
+            Self::Player => &p.summoner_name,
+            Self::RiotId => &p.riot_id,
+            Self::Champion => &p.champion_name,
+            Self::Internal => p.raw_champion_name.strip_prefix(RAW_PREFIX)?,
+        };
+        (!name.is_empty()).then_some(name)
+    }
+}
+
+/// The kind of name `selection` is, if it is one of the players.
+pub fn name_kind(selection: &str, players: &[Player]) -> Option<NameKind> {
+    NameKind::ALL
+        .into_iter()
+        .find(|kind| players.iter().any(|p| kind.of(p) == Some(selection)))
+}
+
+/// Selects a champion, so the game shows its status at the bottom left,
+/// without the camera following it. An empty name selects nothing.
+pub fn select(name: &str) -> Value {
+    json!({ "selectionName": name, "cameraAttached": false })
+}
 
 /// What the Control Panel shows about the spectator screen.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -32,6 +82,15 @@ pub struct SpectatorStatus {
     /// The usual camera's field of view: "tele", "normal" or "wide"
     /// ([`zoom_fov`]), kept by the broadcast setting; or "free", left alone.
     pub zoom: String,
+    /// Show the champions' status (the game's own, bottom left) in turn. The
+    /// overlay's detail card makes way for it.
+    pub cycle_status: bool,
+    /// What the champions are called when selecting them.
+    pub name_kind: NameKind,
+    /// The name last sent to select a champion.
+    pub selection_sent: Option<String>,
+    /// What the game says is selected, as last read (empty: nothing).
+    pub selection: Option<String>,
     /// The last error from the Replay API, if a change failed.
     pub error: Option<String>,
 }
@@ -124,6 +183,31 @@ mod tests {
         assert_eq!(clean["interfaceScoreboard"], false);
         assert_eq!(clean["interfaceMinimap"], true);
         assert_eq!(clean_ui(true)["interfaceScoreboard"], false);
+    }
+
+    #[test]
+    fn a_selection_tells_what_names_the_game_uses() {
+        let players = [Player {
+            champion_name: "ウーコン".to_string(),
+            raw_champion_name: "game_character_displayname_MonkeyKing".to_string(),
+            riot_id: "Faker#KR1".to_string(),
+            riot_id_game_name: "Faker".to_string(),
+            ..Player::default()
+        }];
+        for (name, kind) in [
+            ("Faker", NameKind::Player),
+            ("Faker#KR1", NameKind::RiotId),
+            ("ウーコン", NameKind::Champion),
+            ("MonkeyKing", NameKind::Internal),
+        ] {
+            assert_eq!(name_kind(name, &players), Some(kind));
+            assert_eq!(kind.of(&players[0]), Some(name));
+        }
+        // Nothing, or a minion or turret.
+        assert_eq!(name_kind("", &players), None);
+        assert_eq!(name_kind("Turret_T1_C_01", &players), None);
+        // Unnamed (a bot): no name to send.
+        assert_eq!(NameKind::RiotId.of(&Player::default()), None);
     }
 
     #[test]
