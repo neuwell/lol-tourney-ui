@@ -21,6 +21,11 @@ last_text: string | null, last_announcement: Announcement | null,
  */
 scoreboard_rows: number | null, 
 /**
+ * Why the last read of the scoreboard failed (e.g. no OCR for the
+ * language); `null` when it didn't.
+ */
+scoreboard_error: string | null, 
+/**
  * Where the scoreboard reads are saved for tuning; `null` when off.
  */
 debug_dir: string | null, };

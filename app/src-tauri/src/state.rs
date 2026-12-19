@@ -783,6 +783,7 @@ impl Tracker {
                 s.ocr.state = "off".to_string();
                 s.ocr.error = None;
                 s.ocr.scoreboard_rows = None;
+                s.ocr.scoreboard_error = None;
             }
             changed
         });
@@ -902,9 +903,23 @@ impl Tracker {
             self.gold.lock().unwrap().record(reading, &players, time)
         });
         self.tx.send_if_modified(|s| {
-            let changed = s.ocr.scoreboard_rows != rows;
+            let changed = s.ocr.scoreboard_rows != rows || s.ocr.scoreboard_error.is_some();
             s.ocr.scoreboard_rows = rows;
+            s.ocr.scoreboard_error = None;
             changed
+        });
+    }
+
+    /// The scoreboard couldn't be read at all: the Control Panel says why.
+    pub fn record_scoreboard_error(&self, error: String) {
+        self.tx.send_if_modified(|s| {
+            if s.ocr.scoreboard_error.as_ref() == Some(&error) {
+                return false;
+            }
+            log::warn!("scoreboard OCR failed: {error}");
+            s.ocr.scoreboard_rows = None;
+            s.ocr.scoreboard_error = Some(error);
+            true
         });
     }
 
@@ -1178,6 +1193,18 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scoreboard_error_shows_until_the_next_read() {
+        let t = tracker("http://localhost");
+        t.record_scoreboard(Some(&ScoreboardReading::default()));
+        assert_eq!(t.snapshot().ocr.scoreboard_rows, Some(0));
+        t.record_scoreboard_error("no OCR".to_string());
+        assert_eq!(t.snapshot().ocr.scoreboard_rows, None);
+        assert_eq!(t.snapshot().ocr.scoreboard_error.as_deref(), Some("no OCR"));
+        t.record_scoreboard(Some(&ScoreboardReading::default()));
+        assert_eq!(t.snapshot().ocr.scoreboard_error, None);
+    }
 
     fn tracker(base_url: &str) -> Tracker {
         Tracker::new(
