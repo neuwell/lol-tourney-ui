@@ -231,6 +231,18 @@ impl ImageCache {
         Ok(failed)
     }
 
+    /// The latest `champion.json` in a language.
+    pub async fn champion_list(&self, locale: &str) -> Result<String, reqwest::Error> {
+        let versions: Vec<String> = self.json("api/versions.json").await?;
+        let version = versions.first().map_or("", String::as_str);
+        let url = format!(
+            "{}/cdn/{version}/data/{locale}/champion.json",
+            self.base_url
+        );
+        let res = self.http.get(url).send().await?.error_for_status()?;
+        res.text().await
+    }
+
     async fn json<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, reqwest::Error> {
         let url = format!("{}/{path}", self.base_url);
         let res = self.http.get(url).send().await?.error_for_status()?;

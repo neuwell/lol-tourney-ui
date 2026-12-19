@@ -4,7 +4,7 @@
 //! snapshot through a `watch` channel; every consumer (Tauri windows, viewer
 //! WebSocket clients) subscribes to that channel instead of polling itself.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -22,6 +22,7 @@ use crate::repository::{game_events::GameEvent, players::Player, LiveClient};
 use crate::usecase::barons;
 use crate::usecase::buffs;
 use crate::usecase::camps;
+use crate::usecase::champions::ChampionNames;
 use crate::usecase::draft::{self, Draft};
 use crate::usecase::dragons;
 use crate::usecase::gold::{GoldBook, ScoreboardReading};
@@ -126,6 +127,10 @@ pub struct Tracker {
     lcu: LcuClient,
     /// Riot IDs looked up for players champion select doesn't name, by summoner id.
     draft_names: std::sync::Mutex<HashMap<u64, String>>,
+    /// Champions by display name, for players without a usable internal name.
+    champion_names: std::sync::Mutex<ChampionNames>,
+    /// What was logged about such players, to say it once.
+    champions_logged: std::sync::Mutex<HashSet<String>>,
     tx: watch::Sender<ViewState>,
     /// Objectives the app recorded itself (banner, Control Panel) this game,
     /// merged with the API's events at each poll.
@@ -178,6 +183,8 @@ impl Tracker {
             client,
             lcu,
             draft_names: Default::default(),
+            champion_names: Default::default(),
+            champions_logged: Default::default(),
             timeline: Default::default(),
             timeline_file: Default::default(),
             last_recorded: Default::default(),
@@ -201,6 +208,12 @@ impl Tracker {
                 ..ViewState::default()
             }),
         }
+    }
+
+    /// Adds a language's champion names (Data Dragon's `champion.json`).
+    pub fn add_champion_names(&self, json: &str) -> Result<(), String> {
+        let mut names = self.champion_names.lock().unwrap();
+        names.add(json).map_err(|e| e.to_string())
     }
 
     pub fn snapshot(&self) -> ViewState {
@@ -994,7 +1007,12 @@ impl Tracker {
     async fn poll(&self) -> Result<(GameView, bool), String> {
         let stats = self.client.game_stats().await.map_err(|e| e.to_string())?;
         let mut events = self.client.event_data().await.map_err(|e| e.to_string())?;
-        let players = self.client.player_list().await.map_err(|e| e.to_string())?;
+        let mut players = self.client.player_list().await.map_err(|e| e.to_string())?;
+        for line in self.champion_names.lock().unwrap().fill(&mut players) {
+            if self.champions_logged.lock().unwrap().insert(line.clone()) {
+                log::warn!("champion without its internal name: {line}");
+            }
+        }
 
         // What the app recorded is cleared only when a game starts: the client
         // comes up (it wasn't before) at the beginning of a game, with its
@@ -1148,6 +1166,43 @@ mod tests {
                 .unwrap()
                 .clone();
             assert!(state.game.is_some_and(|g| !g.events.is_empty()));
+        });
+    }
+
+    /// A Japanese client whose player list lacks some internal names, as in
+    /// the game whose images were missing.
+    #[test]
+    fn players_without_an_internal_name_still_get_their_images() {
+        use axum::{routing::get, Router};
+        const PLAYERS: &str = r#"[
+            {"team":"ORDER","championName":"エイトロックス","rawChampionName":"","skinID":7},
+            {"team":"CHAOS","championName":"セラフィーン","rawChampionName":"","skinID":75},
+            {"team":"CHAOS","championName":"カ・サンテ","rawChampionName":"game_character_displayname_KSante"}]"#;
+        tauri::async_runtime::block_on(async {
+            let router = Router::new()
+                .route(
+                    "/gamestats",
+                    get(|| async {
+                        r#"{"gameMode":"CLASSIC","gameTime":100.0,"mapTerrain":"Default"}"#
+                    }),
+                )
+                .route("/eventdata", get(|| async { r#"{"Events":[]}"# }))
+                .route("/playerlist", get(|| async { PLAYERS }));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let tracker = tracker(&format!("http://{}", listener.local_addr().unwrap()));
+            tauri::async_runtime::spawn(async move { axum::serve(listener, router).await });
+            tracker
+                .add_champion_names(crate::usecase::champions::tests::JA)
+                .unwrap();
+            let (game, _) = tracker.poll().await.unwrap();
+            assert_eq!(game.roster.blue[0].champion_key, "Aatrox");
+            let red: Vec<_> = game
+                .roster
+                .red
+                .iter()
+                .map(|p| p.champion_key.as_str())
+                .collect();
+            assert_eq!(red, ["Seraphine", "KSante"]);
         });
     }
 }

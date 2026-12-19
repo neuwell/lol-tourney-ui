@@ -91,6 +91,8 @@ API にはチーム単位の数字がないので、自前で集計している�
 - バロン（`usecase/barons.rs`）: 実際の試合では `BaronKill` が届かない（2026-11 に確認）ため、ドラゴンと同じく、届けばイベント、届かなければ Control Panel の手動入力で獲得を記録する。バロンのタイマーもこれから計算する。バロンの数の表示は OCR 待ち
 - バフ（`usecase/buffs.rs`）: バロンバフ 180 秒、エルダーバフ 150 秒（エルダーは要確認）。最後の獲得から計算する。死んだ選手はバフを失うが、表示はチーム単位の残り時間
 - ドラゴン（`usecase/dragons.rs`）: `DragonKill` が届けばそれを使い（倒したプレイヤーからチームを判定、`DragonType` を mapTerrain と同じ属性名に変換）、アプリが自分で記録したもの（アナウンスの OCR、Control Panel の手動入力。`usecase/timeline.rs`）と合わせる。同じチームで 30 秒以内のものは同じ獲得とみなし、API の方を使う。バロン・ヘラルドも同じ。属性ドラゴン 4 体目でソウル確定。手動の場合、1・2 体目は属性不明、3 体目以降はマップの属性、ソウル確定後はエルダー。次の出現時刻も、この獲得記録から計算する
+- チャンピオンの画像名（`usecase/champions.rs`）: ふつうは `rawChampionName`（`game_character_displayname_Seraphine`）から決める。**2026-12 の観戦では、10 人中 3 人の `rawChampionName` がこの形で届かなかった**（実際の値は未確認。届いたときはログの `champion without its internal name` に残る）。その選手は、表示名（日本語・英語）を Data Dragon の `champion.json` と照らし合わせて決める。一覧は起動時に取得し、キャッシュフォルダに残す
+- サモナースペルのアイコン: 強化されると名前が変わる（`S12_SummonerTeleportUpgrade`、`S5_SummonerSmitePlayerGanker`、`SummonerSmiteAvatarOffensive` / `Utility` を確認）。Data Dragon には元のアイコンしかないので、`SummonerTeleport` / `SummonerSmite` に読み替える
 - アプリが自分で記録したもの（`usecase/timeline.rs`）: アプリのデータフォルダの `timeline.json` に保存し、再起動しても読み戻す。消すのはゲームが始まったときだけ（API につながっていなかった状態から、ゲーム内時刻 90 秒未満で `GameStart` イベントが届いたとき）。選手一覧の変化や時刻の巻き戻しでは消さない（以前は消していたが、リプレイのシーク中に時刻が一瞬 0 になる・手前のキーフレームを経由する・チャンピオン名が一瞬欠けるなどで、関係ない記録まで消えた）。観戦やリプレイを巻き戻すと、その時刻（＋3 秒）より後の記録は表示に使わないだけで残し、時間が進むとまた表示する。巻き戻し後にバナーを読み直したときは、同じ種類・同じチームで 30 秒以内のものを同じ獲得とみなして二重に記録しない（API のイベントも、その時刻の 3 秒後より後のものは使わない）
 
 ### アナウンスの読み取り（OCR、`src-tauri/src/ocr/`）
