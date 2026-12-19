@@ -6,6 +6,7 @@ mod server;
 mod state;
 mod usecase;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -297,6 +298,38 @@ async fn emit_replay_changes(app: AppHandle, replays: Arc<Replays>) {
 }
 
 /// Forward every state change to the app's windows as a `state` event.
+/// Gives the tracker the champions' names: those kept from last time right
+/// away (they work offline), then the latest, tried again until they come.
+async fn load_champion_names(images: Arc<ImageCache>, tracker: Arc<Tracker>, dir: PathBuf) {
+    for locale in usecase::champions::LOCALES {
+        let file = dir.join(format!("champions-{locale}.json"));
+        if let Ok(json) = tokio::fs::read_to_string(&file).await {
+            if let Err(e) = tracker.add_champion_names(&json) {
+                log::warn!("{}: {e}", file.display());
+            }
+        }
+    }
+    for locale in usecase::champions::LOCALES {
+        loop {
+            let error = match images.champion_list(locale).await {
+                Ok(json) => match tracker.add_champion_names(&json) {
+                    Ok(()) => {
+                        let file = dir.join(format!("champions-{locale}.json"));
+                        if let Err(e) = tokio::fs::write(&file, json).await {
+                            log::warn!("{} not saved: {e}", file.display());
+                        }
+                        break;
+                    }
+                    Err(e) => e,
+                },
+                Err(e) => e.to_string(),
+            };
+            log::warn!("champion names ({locale}): {error}");
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
+    }
+}
+
 async fn emit_state_changes(app: AppHandle, tracker: Arc<Tracker>) {
     let mut rx = tracker.subscribe();
     while rx.changed().await.is_ok() {
@@ -341,6 +374,11 @@ pub fn run() {
             let cache_dir = app.path().app_cache_dir().unwrap_or(data_dir.clone());
             let images = Arc::new(ImageCache::new(cache_dir.join("ddragon"))?);
             tauri::async_runtime::spawn(images.clone().prefetch());
+            tauri::async_runtime::spawn(load_champion_names(
+                images.clone(),
+                tracker.clone(),
+                cache_dir,
+            ));
             let replays = Arc::new(Replays::new(&data_dir));
             replay::recorder::run(replays.clone());
             let expiry = replays.clone();

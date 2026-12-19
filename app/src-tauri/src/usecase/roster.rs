@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 
+use super::champions::RAW_PREFIX;
 use super::gold::GoldBook;
 use crate::repository::players::{Cooldown, Player};
 
@@ -76,8 +77,6 @@ pub struct Roster {
     pub red: Vec<PlayerView>,
 }
 
-const RAW_PREFIX: &str = "game_character_displayname_";
-
 /// Internal names that differ from Data Dragon's keys.
 const KEY_ALIASES: &[(&str, &str)] = &[("FiddleSticks", "Fiddlesticks")];
 
@@ -113,12 +112,21 @@ fn position_rank(position: &str) -> usize {
         .unwrap_or(usize::MAX)
 }
 
-/// `GeneratedTip_SummonerSpell_SummonerFlash_DisplayName` -> `SummonerFlash`.
+/// Spells that change name as they are upgraded in game (Smite with the
+/// jungle item, Teleport at 10:00). Data Dragon has the first form's icon only.
+const UPGRADED_SPELLS: [&str; 2] = ["SummonerSmite", "SummonerTeleport"];
+
+/// `GeneratedTip_SummonerSpell_SummonerFlash_DisplayName` -> `SummonerFlash`,
+/// `..._S12_SummonerTeleportUpgrade_DisplayName` -> `SummonerTeleport`.
 fn spell_key(raw: &str) -> Option<String> {
     let key = raw
         .strip_prefix("GeneratedTip_SummonerSpell_")?
         .strip_suffix("_DisplayName")?;
-    (!key.is_empty()).then(|| key.to_string())
+    // `_Jade` spells (another game mode) do have icons of their own.
+    let first_form = UPGRADED_SPELLS
+        .into_iter()
+        .find(|spell| key.contains(spell) && !key.ends_with("_Jade"));
+    (!key.is_empty()).then(|| first_form.unwrap_or(key).to_string())
 }
 
 /// A cooldown only while it is still running and well-formed.
@@ -276,6 +284,25 @@ mod tests {
             ..Player::default()
         };
         assert_eq!(champion_key(&p), "LeeSin");
+    }
+
+    #[test]
+    fn upgraded_spells_use_the_first_forms_icon() {
+        let key = |name: &str| {
+            spell_key(&format!("GeneratedTip_SummonerSpell_{name}_DisplayName")).unwrap()
+        };
+        // As seen in a 2026-12 game.
+        for smite in [
+            "SummonerSmite",
+            "S5_SummonerSmitePlayerGanker",
+            "SummonerSmiteAvatarOffensive",
+            "SummonerSmiteAvatarUtility",
+        ] {
+            assert_eq!(key(smite), "SummonerSmite");
+        }
+        assert_eq!(key("S12_SummonerTeleportUpgrade"), "SummonerTeleport");
+        assert_eq!(key("SummonerFlash"), "SummonerFlash");
+        assert_eq!(key("SummonerSmite_Jade"), "SummonerSmite_Jade");
     }
 
     #[test]
