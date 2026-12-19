@@ -37,6 +37,9 @@ const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const SPECTATOR_INTERVAL: Duration = Duration::from_secs(2);
 /// How long each champion's status shows before the next one's.
 const STATUS_INTERVAL: Duration = Duration::from_secs(6);
+/// How often that champion is checked to still be the selected one: the
+/// game's auto camera selects whoever it goes to.
+const STATUS_CHECK: Duration = Duration::from_millis(250);
 /// The clean screen changes the game's interface and the overlay's stats
 /// panel this far apart.
 const CLEAN_STAGGER: Duration = Duration::from_secs(1);
@@ -441,11 +444,22 @@ impl Tracker {
         (!names.is_empty()).then(|| names[turn % names.len()].to_string())
     }
 
-    /// Selects the next champion every [`STATUS_INTERVAL`] while that is on.
-    /// Runs for the app's lifetime.
+    async fn select_champion(&self, name: &str) {
+        let _ = self.send_render(spectator::select(name)).await;
+        // Switched off meanwhile: this may have come after letting go.
+        if !self.tx.borrow().spectator.cycle_status {
+            let _ = self.send_render(spectator::select("")).await;
+        }
+    }
+
+    /// Selects the next champion every [`STATUS_INTERVAL`] while that is on,
+    /// and again whenever the game selects another one in between (its auto
+    /// camera does). Runs for the app's lifetime.
     pub async fn run_status_cycle(&self) {
-        let mut rx = self.tx.subscribe();
         let mut turn = 0;
+        // Whether the game reports a selection by the name sent. Until it has,
+        // a different name doesn't mean that another champion is selected.
+        let mut reported = false;
         loop {
             let Some(name) = self.status_name(turn) else {
                 tokio::time::sleep(Duration::from_millis(500)).await;
@@ -454,10 +468,22 @@ impl Tracker {
             turn += 1;
             self.tx
                 .send_modify(|s| s.spectator.selection_sent = Some(name.clone()));
-            let _ = self.send_render(spectator::select(&name)).await;
-            // Switched off and on again starts right away.
-            let off = rx.wait_for(|s| !s.spectator.cycle_status);
-            let _ = tokio::time::timeout(STATUS_INTERVAL, off).await;
+            self.select_champion(&name).await;
+            let next = tokio::time::Instant::now() + STATUS_INTERVAL;
+            while tokio::time::Instant::now() < next {
+                tokio::time::sleep(STATUS_CHECK).await;
+                let render = self.client.render().await;
+                if self.status_name(turn).is_none() {
+                    break;
+                }
+                let Ok(render) = render else { continue };
+                let selected = render.get("selectionName").and_then(|n| n.as_str());
+                if selected == Some(&name) {
+                    reported = true;
+                } else if reported {
+                    self.select_champion(&name).await;
+                }
+            }
         }
     }
 
@@ -1300,13 +1326,22 @@ mod tests {
     }
 
     #[test]
-    fn a_champion_is_selected_without_the_camera_and_let_go_when_off() {
-        use axum::{routing::post, Json, Router};
+    fn a_champion_stays_selected_without_the_camera_until_off() {
+        use axum::{routing::get, Json, Router};
         tauri::async_runtime::block_on(async {
             let (sent, mut got) = tokio::sync::mpsc::unbounded_channel();
+            // The game: b1 is read once, then its auto camera selects r1.
+            let selected = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+            let read = selected.clone();
             let router = Router::new().route(
                 "/replay/render",
-                post(move |Json(change): Json<serde_json::Value>| async move {
+                get(move || async move {
+                    let name = std::mem::replace(&mut *read.lock().unwrap(), "r1".to_string());
+                    Json(serde_json::json!({ "selectionName": name }))
+                })
+                .post(move |Json(change): Json<serde_json::Value>| async move {
+                    *selected.lock().unwrap() =
+                        change["selectionName"].as_str().unwrap().to_string();
                     sent.send(change.clone()).unwrap();
                     Json(change)
                 }),
@@ -1328,13 +1363,21 @@ mod tests {
             tauri::async_runtime::spawn(async move { cycle.run_status_cycle().await });
             t.set_cycle_status(true).await.unwrap();
             let wait = Duration::from_secs(5);
-            let first = tokio::time::timeout(wait, got.recv()).await.unwrap();
-            assert_eq!(
-                first.unwrap(),
-                serde_json::json!({ "selectionName": "b1", "cameraAttached": false })
-            );
+            // Selected, and again after the auto camera took it, well before
+            // the next champion's turn.
+            for _ in 0..2 {
+                let change = tokio::time::timeout(wait, got.recv()).await.unwrap();
+                assert_eq!(
+                    change.unwrap(),
+                    serde_json::json!({ "selectionName": "b1", "cameraAttached": false })
+                );
+            }
             t.set_cycle_status(false).await.unwrap();
-            let last = tokio::time::timeout(wait, got.recv()).await.unwrap();
+            tokio::time::sleep(STATUS_CHECK * 3).await;
+            let mut last = None;
+            while let Ok(change) = got.try_recv() {
+                last = Some(change);
+            }
             assert_eq!(last.unwrap()["selectionName"], "");
         });
     }

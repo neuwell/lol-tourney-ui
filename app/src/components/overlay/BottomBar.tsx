@@ -18,9 +18,14 @@ const ROTATE_MS = 8000;
 const END = "w-[286px] h-[286px]";
 const MIDDLE_H = "h-[244px]";
 const BANNER = `w-[140px] ${MIDDLE_H}`;
+// With the game's status in the left end: as wide as that (306px on a
+// 1920x1080 screen at the standard HUD size) and taken from blue's banner, so
+// the stats stay in the centre.
+const STATUS_END = "w-[308px] h-[286px]";
+const STATUS_BANNER = `w-[118px] ${MIDDLE_H}`;
 // Covers the game's own spectator controls (auto camera, fog of war) in the
-// bottom left corner: 306x117 on a 1920x1080 screen at the standard HUD size.
-const LID = "w-[308px] h-[120px]";
+// bottom left corner, 117px high and as wide as the status.
+const LID = "h-[120px]";
 
 /**
  * Full-width bottom bar (replaces the spectator HUD; hide the game's own HUD
@@ -73,8 +78,8 @@ const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean; gameStatus?: 
   return (
     <div className="absolute inset-x-0 bottom-0 h-[286px] flex items-end">
       {gameStatus ? (
-        <div className={`relative ${END} shrink-0`}>
-          <div className={`${PANEL} overlay-bg-full absolute left-0 bottom-0 ${LID} rounded-tr-lg`} />
+        <div className={`relative ${STATUS_END} shrink-0`}>
+          <div className={`${PANEL} overlay-bg-full absolute inset-x-0 bottom-0 ${LID} rounded-tr-lg`} />
         </div>
       ) : (
         <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden rounded-t-lg bg-transparent`}>
@@ -93,8 +98,7 @@ const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean; gameStatus?: 
       )}
       {/* The banners and the stats: the clean screen slides them down out of
           the picture (the detail card and the minimap frame stay). */}
-      {/* Over the lid, which is a little wider than its end. */}
-      <div className={`relative ${BANNER} shrink-0 overflow-hidden`}>
+      <div className={`${gameStatus ? STATUS_BANNER : BANNER} shrink-0 overflow-hidden`}>
         <div className="h-full overlay-bg-soft" style={slide(statsHidden)}>
           <CrossFade id={id("blue", blue[lane])} className="h-full">
             <ChampionBanner player={blue[lane]} side="blue" />
