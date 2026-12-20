@@ -162,6 +162,9 @@ struct Hold {
     reported: bool,
     /// When it is sent again if the game hasn't.
     retry: tokio::time::Instant,
+    /// When the camera is logged next: twice, to tell whether it follows
+    /// (`cameraAttached` read back doesn't prove it).
+    log: Vec<tokio::time::Instant>,
 }
 
 /// Following the champion the game's auto camera is on.
@@ -458,7 +461,7 @@ impl Tracker {
                 s.spectator.pick = None;
                 s.spectator.selection_sent = None;
             });
-            return self.send_render(spectator::select("")).await;
+            return self.send_render(spectator::release_pick()).await;
         };
         let name = self
             .pick_name(&pick)
@@ -488,13 +491,26 @@ impl Tracker {
                 pick: pick.clone(),
                 reported: false,
                 retry: now + PICK_RETRY,
+                log: vec![now + PICK_RETRY * 5, now + PICK_RETRY],
             });
         }
         let Some(hold) = hold else { return };
         let Ok(render) = self.client.render().await else {
             return;
         };
-        let selected = {
+        if hold.log.last().is_some_and(|&at| at <= now) {
+            hold.log.pop();
+            log::info!(
+                "spectator: picked {:?}; the game: {}, {}, attached {}, camera at {}",
+                pick.champion,
+                render["selectionName"],
+                render["cameraMode"],
+                render["cameraAttached"],
+                render["cameraPosition"],
+            );
+        }
+        let let_go = pick.camera && render["cameraAttached"] == false;
+        let selected = !let_go && {
             let players = self.players.lock().unwrap();
             let name = render.get("selectionName").and_then(|n| n.as_str());
             match (
@@ -1664,7 +1680,7 @@ mod tests {
             let wait = Duration::from_secs(5);
             for camera in [true, false] {
                 t.set_pick(pick("Ahri", camera)).await.unwrap();
-                let want = json!({ "selectionName": "r1", "cameraAttached": camera });
+                let want = spectator::select_pick("r1", &pick("Ahri", camera).unwrap());
                 // Sent, and again after the auto camera took it.
                 let mut times = 0;
                 while times < 2 {
@@ -1678,10 +1694,7 @@ mod tests {
             while let Ok(change) = got.try_recv() {
                 last = Some(change);
             }
-            assert_eq!(
-                last.unwrap(),
-                json!({ "selectionName": "", "cameraAttached": false })
-            );
+            assert_eq!(last.unwrap(), spectator::release_pick());
             assert_eq!(t.snapshot().spectator.pick, None);
         });
     }

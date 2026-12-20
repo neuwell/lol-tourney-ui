@@ -144,8 +144,31 @@ impl Pick {
 }
 
 /// Selects the picked champion by name, the camera following if wanted.
+///
+/// The usual overhead camera (`top`) takes `cameraAttached` but doesn't
+/// follow, at least in replays (tried on the real game). The `fps` camera
+/// does, hung above the champion at the overhead camera's height, as
+/// multi-kill-clipper and Spectatorsen do.
 pub fn select_pick(name: &str, pick: &Pick) -> Value {
-    json!({ "selectionName": name, "cameraAttached": pick.camera })
+    if !pick.camera {
+        return json!({ "selectionName": name, "cameraAttached": false, "cameraMode": "top" });
+    }
+    json!({
+        "selectionName": name,
+        "cameraAttached": true,
+        "cameraMode": "fps",
+        "selectionOffset": { "x": 0.0, "y": 1911.85, "z": -1500.0 },
+    })
+}
+
+/// Lets the picked champion go: the usual camera again, following nobody.
+pub fn release_pick() -> Value {
+    json!({
+        "selectionName": "",
+        "cameraAttached": false,
+        "cameraMode": "top",
+        "selectionOffset": { "x": 0.0, "y": 0.0, "z": 0.0 },
+    })
 }
 
 /// Selects a champion, so the game shows its status at the bottom left,
@@ -294,6 +317,25 @@ mod tests {
         assert!(player_called("Turret_T1_C_01", &players).is_none());
         // Unnamed (a bot): no name to send.
         assert_eq!(selection_name(&Player::default()), None);
+    }
+
+    #[test]
+    fn a_pick_changes_the_camera_only_if_wanted() {
+        let pick = |camera: bool| Pick {
+            side: TeamSide::Blue,
+            champion: "Ahri".to_string(),
+            camera,
+        };
+        let follow = select_pick("Faker", &pick(true));
+        assert_eq!(follow["selectionName"], "Faker");
+        assert_eq!(follow["cameraAttached"], true);
+        assert_eq!(follow["cameraMode"], "fps");
+        // Above the champion, not at its feet.
+        assert!(follow["selectionOffset"]["y"].as_f64().unwrap() > 1000.0);
+        let status = select_pick("Faker", &pick(false));
+        assert_eq!(status["cameraAttached"], false);
+        assert_eq!(status["cameraMode"], "top");
+        assert_eq!(release_pick()["cameraMode"], "top");
     }
 
     #[test]
