@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::champions::RAW_PREFIX;
+use super::side::{side_of_team, TeamSide};
 use crate::repository::players::Player;
 
 /// What `selectionName` calls a champion. No documentation says, so it is a
@@ -145,6 +146,30 @@ pub fn on_camera<'a>(
     Some(kept.unwrap_or(closest).1)
 }
 
+/// The champion picked by hand in the Control Panel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Pick {
+    pub side: TeamSide,
+    /// As in the player list (`PlayerView::champion`).
+    pub champion: String,
+    /// The camera follows them too, not only the status.
+    pub camera: bool,
+}
+
+impl Pick {
+    pub fn player<'a>(&self, players: &'a [Player]) -> Option<&'a Player> {
+        players
+            .iter()
+            .find(|p| side_of_team(&p.team) == Some(self.side) && p.champion_name == self.champion)
+    }
+}
+
+/// Selects the picked champion by name, the camera following if wanted.
+pub fn select_pick(name: &str, pick: &Pick) -> Value {
+    json!({ "selectionName": name, "cameraAttached": pick.camera })
+}
+
 /// Selects a champion, so the game shows its status at the bottom left,
 /// without the camera following it. An empty name selects nothing.
 pub fn select(name: &str) -> Value {
@@ -172,6 +197,8 @@ pub struct SpectatorStatus {
     /// Show the champions' status (the game's own, bottom left). The
     /// overlay's detail card makes way for it.
     pub cycle_status: bool,
+    /// Picked by hand: before the automatic ones, until let go.
+    pub pick: Option<Pick>,
     /// Whose status that is.
     pub status_mode: StatusMode,
     /// How the champion the camera is on was found; `null` while it isn't known.

@@ -10,6 +10,7 @@ import type { Objective } from "../bindings/Objective";
 import type { DragonTake } from "../bindings/DragonTake";
 import { BAD, card, type Side, code, faint, field, GOOD, grey, Hint, Line, muted, sectionTitle, sideButton, sideText, Toggle, WARN } from "./panel";
 import SetupHints from "./SetupHints";
+import ChampionPicker from "./ChampionPicker";
 import ReplayPanel, { RECORDER_STATE, RecordSettingsCard } from "./ReplayPanel";
 import { useReplayState } from "../hooks/useReplayState";
 import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
@@ -23,7 +24,8 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
  * - 設定: set up before a game: team names, the overlay, the screen reading,
  *   the URLs for OBS, the recording's quality.
  * - 操作 (shown first): what is done during a game: the spectator screen
- *   (clean screen and zoom, through the game's Replay API) and
+ *   (picking a champion, ChampionPicker.tsx; clean screen and zoom, through
+ *   the game's Replay API) and
  *   replays (saving the last seconds and what the replay scene plays,
  *   ReplayPanel.tsx).
  * - 手動調整: fixing what the app got wrong: objective counts (when OCR
@@ -278,6 +280,7 @@ const GameStatus: React.FC = () => {
         {tab === "control" && (
           <div className={columns}>
             <div className={column}>
+              <ChampionPicker state={state} viewerUrl={viewer?.url} />
               {/* 観戦画面の操作 (the game's Replay API) */}
               <section className={card}>
                 <div className="flex items-baseline justify-between">
@@ -321,7 +324,7 @@ const GameStatus: React.FC = () => {
                     </Hint>
                   </div>
 
-                  <span className={muted}>ステータス</span>
+                  <span className={muted}>自動表示</span>
                   <div className="flex items-center gap-2 min-w-0">
                     <Toggle
                       on={spectator?.cycle_status ?? false}
@@ -343,7 +346,7 @@ const GameStatus: React.FC = () => {
                       </button>
                     ))}
                     <Hint>
-                      ゲームの左下にチャンピオンのステータスを出します。「順番に表示」は、カメラを動かさずに 6 秒ごとに切り替えます（Blue の TOP〜SUP、Red の TOP〜SUP の順）。「カメラの対象」は、オートカメラが映しているチャンピオンに合わせます。ON の間、オーバーレイ左下の詳細カードは消え、ゲームの操作パネルにはフタをします。クリーン画面の間は休み、詳細カードに戻ります
+                      ゲームの左下にチャンピオンのステータスを自動で出します（上でチャンピオンを選んでいる間は休みます）。「順番に表示」は、カメラを動かさずに 6 秒ごとに切り替えます（Blue の TOP〜SUP、Red の TOP〜SUP の順）。「カメラの対象」は、オートカメラが映しているチャンピオンに合わせます。ON の間、オーバーレイ左下の詳細カードは消え、ゲームの操作パネルにはフタをします。クリーン画面の間は休み、詳細カードに戻ります
                     </Hint>
                     {statusMode === "camera" && spectator?.cycle_status && (
                       <Line className={`flex-1 min-w-0 text-xs ${spectator.target_source ? GOOD : WARN}`} title={target.title}>
