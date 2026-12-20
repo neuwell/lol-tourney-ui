@@ -90,12 +90,6 @@ fn set_status_mode(tracker: State<'_, Arc<Tracker>>, mode: usecase::spectator::S
     tracker.set_status_mode(mode);
 }
 
-/// What the champions are called when selecting them in the game.
-#[tauri::command]
-fn set_name_kind(tracker: State<'_, Arc<Tracker>>, kind: usecase::spectator::NameKind) {
-    tracker.set_name_kind(kind);
-}
-
 #[tauri::command]
 fn set_show_player_stats(tracker: State<'_, Arc<Tracker>>, show: bool) {
     tracker.set_show_player_stats(show);
@@ -479,7 +473,6 @@ pub fn run() {
             set_cycle_status,
             set_pick,
             set_status_mode,
-            set_name_kind,
             set_overlay_background,
             add_dragon,
             undo_dragon,

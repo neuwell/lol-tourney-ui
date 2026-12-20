@@ -28,7 +28,7 @@ use crate::usecase::dragons;
 use crate::usecase::gold::{GoldBook, ScoreboardReading};
 use crate::usecase::result::{self, GameResult};
 use crate::usecase::side::TeamSide;
-use crate::usecase::spectator::{self, NameKind, Pick, SpectatorStatus, StatusMode, TargetSource};
+use crate::usecase::spectator::{self, Pick, SpectatorStatus, StatusMode, TargetSource};
 use crate::usecase::timeline::{OwnEvent, Timeline};
 use crate::usecase::{baron, base, drake, roster, scoreboard};
 
@@ -401,30 +401,9 @@ impl Tracker {
             )
         };
         let available = current.is_ok();
-        let selection = current
-            .as_ref()
-            .ok()
-            .and_then(|r| r.get("selectionName")?.as_str().map(str::to_string));
-        let kind = selection
-            .as_deref()
-            .and_then(|name| spectator::name_kind(name, &self.players.lock().unwrap()));
         self.tx.send_if_modified(|s| {
-            let mut changed = s.spectator.available != available;
+            let changed = s.spectator.available != available;
             s.spectator.available = available;
-            if s.spectator.selection != selection {
-                // Not what the app sent: someone clicked it in the game, so
-                // this is how the game calls champions.
-                if let (true, Some(kind)) = (selection != s.spectator.selection_sent, kind) {
-                    if s.spectator.name_kind != kind {
-                        log::info!(
-                            "spectator: the game calls champions by {kind:?} ({selection:?})"
-                        );
-                    }
-                    s.spectator.name_kind = kind;
-                }
-                s.spectator.selection = selection.clone();
-                changed = true;
-            }
             if !available {
                 s.spectator.error = None;
             }
@@ -496,10 +475,9 @@ impl Tracker {
     }
 
     fn pick_name(&self, pick: &Pick) -> Option<String> {
-        let kind = self.tx.borrow().spectator.name_kind;
         let players = self.players.lock().unwrap();
         pick.player(&players)
-            .and_then(|p| kind.of(p))
+            .and_then(spectator::selection_name)
             .map(str::to_string)
     }
 
@@ -566,23 +544,24 @@ impl Tracker {
         });
     }
 
-    pub fn set_name_kind(&self, kind: NameKind) {
-        self.tx.send_modify(|s| s.spectator.name_kind = kind);
-    }
-
     /// The name that selects the `turn`th champion: blue's in lane order, then
     /// red's. `None` while they aren't to be shown in turn or there is no
     /// such name.
     fn status_name(&self, turn: usize) -> Option<String> {
-        let kind = {
+        {
             let s = self.tx.borrow();
             let in_turn = shows_status(&s) && s.spectator.status_mode == StatusMode::Turns;
-            in_turn.then_some(s.spectator.name_kind)?
-        };
+            if !in_turn {
+                return None;
+            }
+        }
         let players = self.players.lock().unwrap();
         let mut order = roster::lane_order(&players, "ORDER");
         order.extend(roster::lane_order(&players, "CHAOS"));
-        let names: Vec<_> = order.iter().filter_map(|p| kind.of(p)).collect();
+        let names: Vec<_> = order
+            .iter()
+            .filter_map(|p| spectator::selection_name(p))
+            .collect();
         (!names.is_empty()).then(|| names[turn % names.len()].to_string())
     }
 
@@ -663,8 +642,9 @@ impl Tracker {
 
     /// Shows this player's status from now on.
     async fn follow(&self, follow: &mut Follow, p: &Player, source: TargetSource) {
-        let kind = self.tx.borrow().spectator.name_kind;
-        let Some(name) = kind.of(p) else { return };
+        let Some(name) = spectator::selection_name(p) else {
+            return;
+        };
         follow.target = Some(p.clone());
         follow.reported = false;
         self.tx.send_modify(|s| {

@@ -18,45 +18,13 @@ use super::champions::RAW_PREFIX;
 use super::side::{side_of_team, TeamSide};
 use crate::repository::players::Player;
 
-/// What `selectionName` calls a champion. No documentation says, so it is a
-/// choice in the Control Panel, also set by what the game itself reports when
-/// a champion is clicked there ([`name_kind`]).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
-pub enum NameKind {
-    /// The player's name, without the tag.
-    #[default]
-    Player,
-    /// `Name#TAG`.
-    RiotId,
-    /// The champion's name in the client's language.
-    Champion,
-    /// The champion's internal name (`MonkeyKing`).
-    Internal,
-}
-
-impl NameKind {
-    const ALL: [Self; 4] = [Self::Player, Self::RiotId, Self::Champion, Self::Internal];
-
-    /// The player's name of this kind; `None` when the game doesn't give it.
-    pub fn of(self, p: &Player) -> Option<&str> {
-        let name = match self {
-            Self::Player if !p.riot_id_game_name.is_empty() => &p.riot_id_game_name,
-            Self::Player => &p.summoner_name,
-            Self::RiotId => &p.riot_id,
-            Self::Champion => &p.champion_name,
-            Self::Internal => p.raw_champion_name.strip_prefix(RAW_PREFIX)?,
-        };
-        (!name.is_empty()).then_some(name)
-    }
-}
-
-/// The kind of name `selection` is, if it is one of the players.
-pub fn name_kind(selection: &str, players: &[Player]) -> Option<NameKind> {
-    NameKind::ALL
+/// What `selectionName` calls a champion: the player's name without the tag
+/// (as confirmed on the real game). `None` when the game doesn't give it.
+pub fn selection_name(p: &Player) -> Option<&str> {
+    [&p.riot_id_game_name, &p.summoner_name]
         .into_iter()
-        .find(|kind| players.iter().any(|p| kind.of(p) == Some(selection)))
+        .find(|name| !name.is_empty())
+        .map(String::as_str)
 }
 
 /// Whose status shows.
@@ -82,13 +50,23 @@ pub enum TargetSource {
     Position,
 }
 
-/// The player the game means by `selection`, whatever kind of name it is.
-pub fn player_called<'a>(selection: &str, players: &'a [Player]) -> Option<&'a Player> {
-    let selection = selection.to_lowercase();
+/// The player the game means by `name`: the player's, or the champion's
+/// (displayed or internal, as `/replay/objects` has it).
+pub fn player_called<'a>(name: &str, players: &'a [Player]) -> Option<&'a Player> {
+    if name.is_empty() {
+        return None;
+    }
+    let name = name.to_lowercase();
     players.iter().find(|p| {
-        NameKind::ALL
-            .into_iter()
-            .any(|kind| kind.of(p).is_some_and(|n| n.to_lowercase() == selection))
+        [
+            selection_name(p),
+            Some(p.riot_id.as_str()),
+            Some(p.champion_name.as_str()),
+            p.raw_champion_name.strip_prefix(RAW_PREFIX),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|n| n.to_lowercase() == name)
     })
 }
 
@@ -203,12 +181,8 @@ pub struct SpectatorStatus {
     pub status_mode: StatusMode,
     /// How the champion the camera is on was found; `null` while it isn't known.
     pub target_source: Option<TargetSource>,
-    /// What the champions are called when selecting them.
-    pub name_kind: NameKind,
     /// The name last sent to select a champion.
     pub selection_sent: Option<String>,
-    /// What the game says is selected, as last read (empty: nothing).
-    pub selection: Option<String>,
     /// The last error from the Replay API, if a change failed.
     pub error: Option<String>,
 }
@@ -309,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_tells_what_names_the_game_uses() {
+    fn players_are_found_by_any_of_their_names() {
         let players = [Player {
             champion_name: "ウーコン".to_string(),
             raw_champion_name: "game_character_displayname_MonkeyKing".to_string(),
@@ -317,20 +291,15 @@ mod tests {
             riot_id_game_name: "Faker".to_string(),
             ..Player::default()
         }];
-        for (name, kind) in [
-            ("Faker", NameKind::Player),
-            ("Faker#KR1", NameKind::RiotId),
-            ("ウーコン", NameKind::Champion),
-            ("MonkeyKing", NameKind::Internal),
-        ] {
-            assert_eq!(name_kind(name, &players), Some(kind));
-            assert_eq!(kind.of(&players[0]), Some(name));
+        assert_eq!(selection_name(&players[0]), Some("Faker"));
+        for name in ["Faker", "Faker#KR1", "ウーコン", "monkeyking"] {
+            assert!(player_called(name, &players).is_some(), "{name}");
         }
         // Nothing, or a minion or turret.
-        assert_eq!(name_kind("", &players), None);
-        assert_eq!(name_kind("Turret_T1_C_01", &players), None);
+        assert!(player_called("", &players).is_none());
+        assert!(player_called("Turret_T1_C_01", &players).is_none());
         // Unnamed (a bot): no name to send.
-        assert_eq!(NameKind::RiotId.of(&Player::default()), None);
+        assert_eq!(selection_name(&Player::default()), None);
     }
 
     #[test]
