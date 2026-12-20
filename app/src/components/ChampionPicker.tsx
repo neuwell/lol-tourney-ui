@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Pick } from "../bindings/Pick";
 import type { PlayerView } from "../bindings/PlayerView";
@@ -9,10 +9,13 @@ import { BAD, card, GOOD, grey, Hint, Line, muted, sectionTitle, type Side, side
 /*
  * Picking a champion by hand: the game's camera goes to them and its status
  * shows at the bottom left, until another is picked or オートに戻す leaves the
- * camera to the game again. Blue above red, in lane order, as in the game.
+ * camera to the game again. Blue above red, in lane order, as in the game, and
+ * with the game's own keys (while this window has the focus).
  */
 
 const LANES = ["TOP", "JG", "MID", "BOT", "SUP"];
+
+const KEYS: Record<Side, string[]> = { blue: ["1", "2", "3", "4", "5"], red: ["Q", "W", "E", "R", "T"] };
 
 const ring: Record<Side, string> = { blue: "border-[#2f6fc4]", red: "border-[#c23a52]" };
 
@@ -29,6 +32,29 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null }>
     invoke("set_pick", { pick: next })
       .then(() => setError(undefined))
       .catch((e) => setError(String(e)));
+  const choose = (side: Side, i: number) => {
+    const p = roster?.[side][i];
+    if (p && playing) send({ side, champion: p.champion, camera });
+  };
+  // The listener stays; what it calls is the latest.
+  const chooseRef = useRef(choose);
+  useEffect(() => {
+    chooseRef.current = choose;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      if (e.target instanceof Element && e.target.closest("input, select, textarea")) return;
+      // By the key's place, so a Japanese input mode doesn't matter.
+      const key = e.code.replace(/^(Key|Digit|Numpad)/, "");
+      for (const side of ["blue", "red"] as const) {
+        const i = KEYS[side].indexOf(key);
+        if (i >= 0) chooseRef.current(side, i);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const follow = (on: boolean) => {
     setWanted(on);
     if (pick) send({ ...pick, camera: on });
@@ -47,11 +73,14 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null }>
             disabled={!p || !playing}
             aria-pressed={picked}
             title={p && `${p.champion}（${p.name}）`}
-            onClick={() => p && send({ side, champion: p.champion, camera })}
+            onClick={() => choose(side, i)}
             className={`relative min-w-0 rounded-lg border-2 p-1.5 transition-colors disabled:opacity-40 ${
               picked ? "border-[#d9bd82] bg-[#d9bd82]/20" : `${ring[side]} bg-[#121318] enabled:hover:bg-[#23262e]`
             }`}
           >
+            <kbd className="absolute top-1 left-1 w-5 h-5 rounded bg-[#2a2d36] font-sans text-xs font-bold leading-5 text-[#e6e8ee]">
+              {KEYS[side][i]}
+            </kbd>
             <span className="relative block mx-auto w-14 h-14 rounded overflow-hidden bg-[#2a2d36]">
               {p && image(p) && <img src={image(p)} alt="" className={`w-full h-full ${p.is_dead ? "grayscale opacity-50" : ""}`} />}
               {p?.is_dead && (
@@ -74,7 +103,7 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null }>
         <h2 className={`${sectionTitle} flex items-center gap-1.5 shrink-0`}>
           チャンピオンの選択
           <Hint>
-            押したチャンピオンにカメラを合わせ、ゲームの左下にステータスを出します。「オートに戻す」を押すまで保ちます（ゲーム側で別のチャンピオンを選んでも戻ります）。戻しても自動で動かないときは、ゲームで D キー（オートカメラ）を押してください。倒れている間は選べず、復活すると選び直します
+            押したチャンピオンにカメラを合わせ、ゲームの左下にステータスを出します。「オートに戻す」を押すまで保ちます（ゲーム側で別のチャンピオンを選んでも戻ります）。戻しても自動で動かないときは、ゲームで D キー（オートカメラ）を押してください。キーボードの 1〜5（Blue）と Q〜T（Red）でも選べます（この画面を操作しているときだけ。文字の入力中は効きません）。倒れている間は選べず、復活すると選び直します
           </Hint>
         </h2>
         <Line className={`text-xs min-w-0 ${error ? BAD : pick ? GOOD : muted}`} title={error}>
