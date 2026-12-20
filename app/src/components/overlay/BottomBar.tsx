@@ -6,6 +6,7 @@ import ChampionBanner from "./ChampionBanner";
 import ChampionDetail from "./ChampionDetail";
 import CrossFade from "./CrossFade";
 import MinimapFrame from "./MinimapFrame";
+import StatusFrame from "./StatusFrame";
 import StatsTable from "./StatsTable";
 import { PANEL } from "./theme";
 
@@ -23,10 +24,6 @@ const BANNER = `w-[140px] ${MIDDLE_H}`;
 // the stats stay in the centre.
 const STATUS_END = "w-[308px] h-[286px]";
 const STATUS_BANNER = `w-[118px] ${MIDDLE_H}`;
-// Covers the game's own spectator controls (auto camera, fog of war) in the
-// bottom left corner, about as high as they are (no higher: the status is
-// right above) and as wide as the status.
-const LID = "h-[116px]";
 
 /**
  * Full-width bottom bar (replaces the spectator HUD; hide the game's own HUD
@@ -39,7 +36,7 @@ const LID = "h-[116px]";
  * champion banners down out of the picture, leaving the detail card and the
  * minimap frame.
  * `gameStatus` (the Control Panel's ステータス表示) leaves the detail card out, for
- * the game's own champion status to show there, above a lid over the game's controls.
+ * the game's own champion status to show there, in a frame (StatusFrame.tsx).
  */
 /** How long the middle takes to slide away (clean screen) or back. */
 const STATS_FADE_MS = 600;
@@ -80,7 +77,7 @@ const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean; gameStatus?: 
     <div className="absolute inset-x-0 bottom-0 h-[286px] flex items-end">
       {gameStatus ? (
         <div className={`relative ${STATUS_END} shrink-0`}>
-          <div className={`${PANEL} overlay-bg-full absolute inset-x-0 bottom-0 ${LID} rounded-tr-lg`} />
+          <StatusFrame />
         </div>
       ) : (
         <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden rounded-t-lg bg-transparent`}>

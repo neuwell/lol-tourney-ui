@@ -343,7 +343,7 @@ const GameStatus: React.FC = () => {
                       </button>
                     ))}
                     <Hint>
-                      ゲームの左下にチャンピオンのステータスを出します。「順番に表示」は、カメラを動かさずに 6 秒ごとに切り替えます（Blue の TOP〜SUP、Red の TOP〜SUP の順）。「カメラの対象」は、オートカメラが映しているチャンピオンに合わせます。ON の間、オーバーレイ左下の詳細カードは消え、ゲームの操作パネルにはフタをします。クリーン画面の間は休み、詳細カードに戻ります
+                      ゲームの左下にチャンピオンのステータスを出します。「順番に表示」は、カメラを動かさずに 6 秒ごとに切り替えます（Blue の TOP〜SUP、Red の TOP〜SUP の順）。「カメラの対象」は、オートカメラが映しているチャンピオンに合わせます。ON の間、オーバーレイ左下の詳細カードは消え、ゲームの操作パネルにはフタをし、ステータスのまわりに枠を付けます。クリーン画面の間は休み、詳細カードに戻ります
                     </Hint>
                     {statusMode === "camera" && spectator?.cycle_status && (
                       <Line className={`flex-1 min-w-0 text-xs ${spectator.target_source ? GOOD : WARN}`} title={target.title}>
