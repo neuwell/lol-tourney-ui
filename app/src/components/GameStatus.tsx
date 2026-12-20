@@ -146,8 +146,8 @@ const GameStatus: React.FC = () => {
   // How the camera's champion was found: short, the row is narrow.
   const target = spectator?.target_source
     ? spectator.target_source === "selection"
-      ? { text: "選択から", title: "ゲームが選択している名前から特定しています" }
-      : { text: "位置から", title: "カメラに一番近いチャンピオンと推定しています" }
+      ? { text: "選択", title: "ゲームが選択している名前から特定しています" }
+      : { text: "位置", title: "カメラに一番近いチャンピオンと推定しています" }
     : { text: "不明", title: "カメラの対象を特定できません" };
   const dragons = game?.dragons;
   const barons = game?.barons;
