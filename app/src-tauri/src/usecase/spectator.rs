@@ -64,6 +64,16 @@ pub fn select(name: &str) -> Value {
     json!({ "selectionName": name, "cameraAttached": false })
 }
 
+/// The same as a sequence (`/replay/sequence`): the game itself keeps the
+/// champion selected, whatever its auto camera does, through a whole game.
+pub fn hold(name: &str) -> Value {
+    let key = |time: u32| json!({ "time": time, "blend": "snap", "value": name });
+    json!({ "selectionName": [key(0), key(LONGEST_GAME)] })
+}
+
+/// Longer than any game (seconds).
+const LONGEST_GAME: u32 = 7200;
+
 /// What the Control Panel shows about the spectator screen.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]

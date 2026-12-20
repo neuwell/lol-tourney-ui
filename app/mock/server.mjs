@@ -428,9 +428,28 @@ const render = {
   cameraPosition: { x: 0, y: 1911, z: 0 }, cameraRotation: { x: 0, y: 56, z: 0 },
 };
 
+/** Keyframes the game plays (/replay/sequence). */
+let sequence = {};
+
 createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
   const path = url.pathname.replace(/\/$/, "") || "/";
+  if (path === "/replay/sequence") {
+    // Only the last selectionName keyframe counts here.
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      if (req.method === "POST") {
+        sequence = JSON.parse(body || "{}");
+        const held = sequence.selectionName?.at(-1)?.value;
+        if (held !== undefined) render.selectionName = held;
+        console.log(`sequence: ${JSON.stringify(sequence)}`);
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(sequence));
+    });
+    return;
+  }
   if (path === "/replay/render") {
     const reply = () => {
       res.writeHead(200, { "content-type": "application/json" });

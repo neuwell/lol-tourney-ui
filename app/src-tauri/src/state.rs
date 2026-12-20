@@ -38,10 +38,6 @@ const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const SPECTATOR_INTERVAL: Duration = Duration::from_secs(5);
 /// How long each champion's status shows before the next one's.
 const STATUS_INTERVAL: Duration = Duration::from_secs(6);
-/// How often that champion is checked to still be the selected one: the
-/// game's auto camera takes the selection away, and the status is gone from
-/// the screen until it is made again.
-const STATUS_CHECK: Duration = Duration::from_millis(100);
 /// The clean screen changes the game's interface and the overlay's stats
 /// panel this far apart.
 const CLEAN_STAGGER: Duration = Duration::from_secs(1);
@@ -127,6 +123,15 @@ impl Default for Teams {
             red: "Red".to_string(),
         }
     }
+}
+
+/// Whether the champions' status is to show: the clean screen hides it.
+fn shows_status(s: &ViewState) -> bool {
+    s.tracking
+        && s.connected
+        && s.spectator.cycle_status
+        && !s.spectator.clean_wanted
+        && !s.spectator.clean
 }
 
 pub struct Tracker {
@@ -413,13 +418,8 @@ impl Tracker {
     }
 
     /// Shows the champions' status in turn, or stops and selects nothing.
-    pub async fn set_cycle_status(&self, on: bool) -> Result<(), String> {
+    pub fn set_cycle_status(&self, on: bool) {
         self.tx.send_modify(|s| s.spectator.cycle_status = on);
-        if on || self.tx.borrow().spectator.selection_sent.is_none() {
-            return Ok(());
-        }
-        self.tx.send_modify(|s| s.spectator.selection_sent = None);
-        self.send_render(spectator::select("")).await
     }
 
     pub fn set_name_kind(&self, kind: NameKind) {
@@ -432,12 +432,7 @@ impl Tracker {
     fn status_name(&self, turn: usize) -> Option<String> {
         let kind = {
             let s = self.tx.borrow();
-            let shows = s.tracking
-                && s.connected
-                && s.spectator.cycle_status
-                && !s.spectator.clean_wanted
-                && !s.spectator.clean;
-            shows.then_some(s.spectator.name_kind)?
+            shows_status(&s).then_some(s.spectator.name_kind)?
         };
         let players = self.players.lock().unwrap();
         let mut order = roster::lane_order(&players, "ORDER");
@@ -446,46 +441,48 @@ impl Tracker {
         (!names.is_empty()).then(|| names[turn % names.len()].to_string())
     }
 
-    async fn select_champion(&self, name: &str) {
-        let _ = self.send_render(spectator::select(name)).await;
-        // Switched off meanwhile: this may have come after letting go.
-        if !self.tx.borrow().spectator.cycle_status {
-            let _ = self.send_render(spectator::select("")).await;
+    /// Has the game show this champion's status until told otherwise.
+    async fn hold_champion(&self, name: &str) {
+        self.tx
+            .send_modify(|s| s.spectator.selection_sent = Some(name.to_string()));
+        if let Err(e) = self.client.set_sequence(&spectator::hold(name)).await {
+            // Selected only: the auto camera's next cut takes it away.
+            log::warn!("spectator: no sequence, selecting {name:?} instead: {e}");
+            let _ = self.send_render(spectator::select(name)).await;
         }
     }
 
-    /// Selects the next champion every [`STATUS_INTERVAL`] while that is on,
-    /// and again whenever the game selects another one in between (its auto
-    /// camera does). Runs for the app's lifetime.
+    /// Takes back [`Self::hold_champion`], if there was one: the game would go
+    /// on with it, even without the app. Errors don't matter (the game may be
+    /// gone).
+    pub async fn release_champion(&self) {
+        if self.tx.borrow().spectator.selection_sent.is_none() {
+            return;
+        }
+        self.tx.send_modify(|s| s.spectator.selection_sent = None);
+        let _ = self.client.set_sequence(&serde_json::json!({})).await;
+        let _ = self.client.set_render(&spectator::select("")).await;
+    }
+
+    /// Shows the next champion's status every [`STATUS_INTERVAL`] while that
+    /// is on. Runs for the app's lifetime.
     pub async fn run_status_cycle(&self) {
+        let mut rx = self.tx.subscribe();
         let mut turn = 0;
-        // Whether the game reports a selection by the name sent. Until it has,
-        // a different name doesn't mean that another champion is selected.
-        let mut reported = false;
         loop {
             let Some(name) = self.status_name(turn) else {
+                self.release_champion().await;
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 continue;
             };
-            turn += 1;
-            self.tx
-                .send_modify(|s| s.spectator.selection_sent = Some(name.clone()));
-            self.select_champion(&name).await;
-            let next = tokio::time::Instant::now() + STATUS_INTERVAL;
-            while tokio::time::Instant::now() < next {
-                tokio::time::sleep(STATUS_CHECK).await;
-                let render = self.client.render().await;
-                if self.status_name(turn).is_none() {
-                    break;
-                }
-                let Ok(render) = render else { continue };
-                let selected = render.get("selectionName").and_then(|n| n.as_str());
-                if selected == Some(&name) {
-                    reported = true;
-                } else if reported {
-                    self.select_champion(&name).await;
-                }
+            if self.tx.borrow().spectator.selection_sent.is_none() {
+                // A sequence can't say that the camera isn't to follow.
+                let _ = self.send_render(spectator::select(&name)).await;
             }
+            turn += 1;
+            self.hold_champion(&name).await;
+            let stopped = rx.wait_for(|s| !shows_status(s));
+            let _ = tokio::time::timeout(STATUS_INTERVAL, stopped).await;
         }
     }
 
@@ -1327,27 +1324,22 @@ mod tests {
         assert_eq!(t.status_name(0), None);
     }
 
-    #[test]
-    fn a_champion_stays_selected_without_the_camera_until_off() {
-        use axum::{routing::get, Json, Router};
+    /// Runs the status cycle against a game answering `/replay/sequence` with
+    /// `status`: what is sent when switched on and then off.
+    fn status_cycle_sends(status: u16, count_on: usize) -> Vec<(String, serde_json::Value)> {
+        use axum::{http::StatusCode, routing::post, Json, Router};
         tauri::async_runtime::block_on(async {
             let (sent, mut got) = tokio::sync::mpsc::unbounded_channel();
-            // The game: b1 is read once, then its auto camera selects r1.
-            let selected = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-            let read = selected.clone();
-            let router = Router::new().route(
-                "/replay/render",
-                get(move || async move {
-                    let name = std::mem::replace(&mut *read.lock().unwrap(), "r1".to_string());
-                    Json(serde_json::json!({ "selectionName": name }))
+            let record = |path: &'static str, status: u16| {
+                let sent = sent.clone();
+                post(move |Json(change): Json<serde_json::Value>| async move {
+                    sent.send((path.to_string(), change.clone())).unwrap();
+                    (StatusCode::from_u16(status).unwrap(), Json(change))
                 })
-                .post(move |Json(change): Json<serde_json::Value>| async move {
-                    *selected.lock().unwrap() =
-                        change["selectionName"].as_str().unwrap().to_string();
-                    sent.send(change.clone()).unwrap();
-                    Json(change)
-                }),
-            );
+            };
+            let router = Router::new()
+                .route("/replay/render", record("render", 200))
+                .route("/replay/sequence", record("sequence", status));
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let url = format!("http://{}/liveclientdata", listener.local_addr().unwrap());
             tauri::async_runtime::spawn(async move { axum::serve(listener, router).await });
@@ -1360,28 +1352,40 @@ mod tests {
             t.tx.send_modify(|s| {
                 s.tracking = true;
                 s.connected = true;
+                s.spectator.cycle_status = true;
             });
             let cycle = t.clone();
             tauri::async_runtime::spawn(async move { cycle.run_status_cycle().await });
-            t.set_cycle_status(true).await.unwrap();
-            let wait = Duration::from_secs(5);
-            // Selected, and again after the auto camera took it, well before
-            // the next champion's turn.
-            for _ in 0..2 {
-                let change = tokio::time::timeout(wait, got.recv()).await.unwrap();
-                assert_eq!(
-                    change.unwrap(),
-                    serde_json::json!({ "selectionName": "b1", "cameraAttached": false })
-                );
+            let mut changes = Vec::new();
+            for i in 0..count_on + 2 {
+                if i == count_on {
+                    t.set_cycle_status(false);
+                }
+                let change = tokio::time::timeout(Duration::from_secs(5), got.recv()).await;
+                changes.push(change.unwrap().unwrap());
             }
-            t.set_cycle_status(false).await.unwrap();
-            tokio::time::sleep(STATUS_CHECK * 3).await;
-            let mut last = None;
-            while let Ok(change) = got.try_recv() {
-                last = Some(change);
-            }
-            assert_eq!(last.unwrap()["selectionName"], "");
-        });
+            changes
+        })
+    }
+
+    #[test]
+    fn the_game_holds_a_champion_until_off() {
+        use serde_json::json;
+        let select = |name: &str| {
+            let change = json!({ "selectionName": name, "cameraAttached": false });
+            ("render".to_string(), change)
+        };
+        assert_eq!(
+            status_cycle_sends(200, 2),
+            [
+                select("b1"),
+                ("sequence".to_string(), spectator::hold("b1")),
+                ("sequence".to_string(), json!({})),
+                select(""),
+            ]
+        );
+        // A game that takes no sequence still gets the champion selected.
+        assert_eq!(status_cycle_sends(500, 3)[2], select("b1"));
     }
 
     /// A Japanese client whose player list lacks some internal names, as in

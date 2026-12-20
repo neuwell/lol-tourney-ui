@@ -103,6 +103,17 @@ impl LiveClient {
         }
         Ok(res.json().await?)
     }
+
+    /// Has the game play keyframes of what it shows (`/replay/sequence`),
+    /// instead of those before; an empty object stops that.
+    pub async fn set_sequence(&self, sequence: &serde_json::Value) -> Result<(), LiveClientError> {
+        let url = self.replay_url("sequence");
+        let res = self.http.post(url).json(sequence).send().await?;
+        if !res.status().is_success() {
+            return Err(LiveClientError::Status(res.status()));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
