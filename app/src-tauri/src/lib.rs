@@ -70,8 +70,8 @@ async fn set_zoom(tracker: State<'_, Arc<Tracker>>, zoom: String) -> Result<(), 
 
 /// Show the champions' status (the game's own) in turn.
 #[tauri::command]
-fn set_cycle_status(tracker: State<'_, Arc<Tracker>>, on: bool) {
-    tracker.set_cycle_status(on);
+async fn set_cycle_status(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<(), String> {
+    tracker.set_cycle_status(on).await
 }
 
 /// What the champions are called when selecting them in the game.
@@ -490,14 +490,6 @@ pub fn run() {
             // Don't leave ffmpeg recording after the app quits: the recorder
             // stops it within its next tick once recording is off.
             if let tauri::RunEvent::Exit = event {
-                // Nor the game holding on to a champion.
-                if let Some(tracker) = app.try_state::<Arc<Tracker>>() {
-                    tracker.set_cycle_status(false);
-                    tauri::async_runtime::block_on(async {
-                        let limit = std::time::Duration::from_secs(1);
-                        let _ = tokio::time::timeout(limit, tracker.release_champion()).await;
-                    });
-                }
                 if let Some(replays) = app.try_state::<Arc<Replays>>() {
                     if replays.snapshot().recorder.enabled {
                         replays.set_recording(false);
