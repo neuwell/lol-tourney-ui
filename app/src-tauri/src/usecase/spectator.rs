@@ -58,6 +58,93 @@ pub fn name_kind(selection: &str, players: &[Player]) -> Option<NameKind> {
         .find(|kind| players.iter().any(|p| kind.of(p) == Some(selection)))
 }
 
+/// Whose status shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum StatusMode {
+    /// All ten in turn.
+    #[default]
+    Turns,
+    /// Whoever the game's auto camera is on.
+    Camera,
+}
+
+/// How the champion the camera is on was found.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum TargetSource {
+    /// The game named it as selected.
+    Selection,
+    /// The closest to the middle of the picture.
+    Position,
+}
+
+/// The player the game means by `selection`, whatever kind of name it is.
+pub fn player_called<'a>(selection: &str, players: &'a [Player]) -> Option<&'a Player> {
+    let selection = selection.to_lowercase();
+    players.iter().find(|p| {
+        NameKind::ALL
+            .into_iter()
+            .any(|kind| kind.of(p).is_some_and(|n| n.to_lowercase() == selection))
+    })
+}
+
+/// Same player in two player lists.
+pub fn same_player(a: &Player, b: &Player) -> bool {
+    a.team == b.team && a.riot_id == b.riot_id && a.champion_name == b.champion_name
+}
+
+/// Further than this from the middle of the picture (about half a screen),
+/// the camera isn't on a champion.
+const ON_CAMERA: f64 = 1500.0;
+/// The one the camera is on stays so until another is closer by this much:
+/// champions pass each other in a fight.
+const CLOSER_BY: f64 = 300.0;
+
+/// Where the camera looks on the ground (x, z): `y` is the height, the
+/// rotation is yaw and pitch in degrees.
+fn looked_at(render: &Value) -> Option<(f64, f64)> {
+    let get = |field: &str, axis: &str| render.get(field)?.get(axis)?.as_f64();
+    let (yaw, pitch) = (get("cameraRotation", "x")?, get("cameraRotation", "y")?);
+    if !(10.0..=90.0).contains(&pitch) {
+        return None; // not looking down at the map
+    }
+    let ahead = get("cameraPosition", "y")? / pitch.to_radians().tan();
+    Some((
+        get("cameraPosition", "x")? + ahead * yaw.to_radians().sin(),
+        get("cameraPosition", "z")? + ahead * yaw.to_radians().cos(),
+    ))
+}
+
+/// The player closest to where the camera looks, from the game's
+/// `/replay/objects` (undocumented, so read leniently: a list, or one under
+/// `objects`, of `characterName` and `position`). `current` is the one so far.
+pub fn on_camera<'a>(
+    render: &Value,
+    objects: &Value,
+    players: &'a [Player],
+    current: Option<&Player>,
+) -> Option<&'a Player> {
+    let (x, z) = looked_at(render)?;
+    let list = objects.get("objects").unwrap_or(objects).as_array()?;
+    let distances: Vec<(f64, &Player)> = list
+        .iter()
+        .filter_map(|o| {
+            let player = player_called(o.get("characterName")?.as_str()?, players)?;
+            let at = |axis: &str| o.get("position")?.get(axis)?.as_f64();
+            Some(((at("x")? - x).hypot(at("z")? - z), player))
+        })
+        .filter(|(distance, _)| *distance <= ON_CAMERA)
+        .collect();
+    let closest = distances.iter().min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let kept = distances.iter().find(|(distance, p)| {
+        current.is_some_and(|c| same_player(c, p)) && *distance < closest.0 + CLOSER_BY
+    });
+    Some(kept.unwrap_or(closest).1)
+}
+
 /// Selects a champion, so the game shows its status at the bottom left,
 /// without the camera following it. An empty name selects nothing.
 pub fn select(name: &str) -> Value {
@@ -82,9 +169,13 @@ pub struct SpectatorStatus {
     /// The usual camera's field of view: "tele", "normal" or "wide"
     /// ([`zoom_fov`]), kept by the broadcast setting; or "free", left alone.
     pub zoom: String,
-    /// Show the champions' status (the game's own, bottom left) in turn. The
+    /// Show the champions' status (the game's own, bottom left). The
     /// overlay's detail card makes way for it.
     pub cycle_status: bool,
+    /// Whose status that is.
+    pub status_mode: StatusMode,
+    /// How the champion the camera is on was found; `null` while it isn't known.
+    pub target_source: Option<TargetSource>,
     /// What the champions are called when selecting them.
     pub name_kind: NameKind,
     /// The name last sent to select a champion.
@@ -213,6 +304,46 @@ mod tests {
         assert_eq!(name_kind("Turret_T1_C_01", &players), None);
         // Unnamed (a bot): no name to send.
         assert_eq!(NameKind::RiotId.of(&Player::default()), None);
+    }
+
+    #[test]
+    fn the_champion_on_camera_is_the_closest_to_the_middle() {
+        let player = |key: &str| Player {
+            team: "ORDER".to_string(),
+            riot_id: format!("{key}#1"),
+            champion_name: key.to_string(),
+            raw_champion_name: format!("{RAW_PREFIX}{key}"),
+            ..Player::default()
+        };
+        let players = [player("Ahri"), player("Zac")];
+        // As read from a real game: looks at about (12767, 2367).
+        let render = json!({
+            "cameraPosition": { "x": 12767.0, "y": 1911.8, "z": 1078.3 },
+            "cameraRotation": { "x": 0.0, "y": 56.0, "z": 0.0 },
+        });
+        let objects = |ahri: f64, zac: f64| {
+            json!({ "objects": [
+                { "characterName": "Ahri", "position": { "x": ahri, "y": 50.0, "z": 2367.0 } },
+                { "characterName": "zac", "position": { "x": zac, "y": 50.0, "z": 2367.0 } },
+                { "characterName": "SRU_Baron", "position": { "x": 12767.0, "y": 0.0, "z": 2367.0 } },
+            ]})
+        };
+        let on = |objects: &Value, current: Option<&Player>| {
+            on_camera(&render, objects, &players, current).map(|p| p.champion_name.clone())
+        };
+        let near = objects(12800.0, 13000.0);
+        assert_eq!(on(&near, None).as_deref(), Some("Ahri"));
+        // The one so far stays while about as close, and not once it's away.
+        assert_eq!(on(&near, Some(&players[1])).as_deref(), Some("Zac"));
+        let away = objects(12800.0, 13700.0);
+        assert_eq!(on(&away, Some(&players[1])).as_deref(), Some("Ahri"));
+        // Nobody in the picture, or an answer of another shape.
+        assert_eq!(on(&objects(1000.0, 2000.0), None), None);
+        assert_eq!(on(&json!({ "errorCode": "NOT_FOUND" }), None), None);
+        // A bare list is read too.
+        assert_eq!(on(&near["objects"], None).as_deref(), Some("Ahri"));
+        assert!(player_called("AHRI#1", &players).is_some());
+        assert!(player_called("", &players).is_none());
     }
 
     #[test]

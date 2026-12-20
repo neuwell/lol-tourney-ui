@@ -74,6 +74,12 @@ async fn set_cycle_status(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<
     tracker.set_cycle_status(on).await
 }
 
+/// Whose status shows: all in turn, or whoever the camera is on.
+#[tauri::command]
+fn set_status_mode(tracker: State<'_, Arc<Tracker>>, mode: usecase::spectator::StatusMode) {
+    tracker.set_status_mode(mode);
+}
+
 /// What the champions are called when selecting them in the game.
 #[tauri::command]
 fn set_name_kind(tracker: State<'_, Arc<Tracker>>, kind: usecase::spectator::NameKind) {
@@ -461,6 +467,7 @@ pub fn run() {
             set_clean_screen,
             set_zoom,
             set_cycle_status,
+            set_status_mode,
             set_name_kind,
             set_overlay_background,
             add_dragon,
