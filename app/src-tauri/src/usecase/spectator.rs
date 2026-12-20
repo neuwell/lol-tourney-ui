@@ -15,7 +15,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::champions::RAW_PREFIX;
-use super::side::{side_of_team, TeamSide};
 use crate::repository::players::Player;
 
 /// What `selectionName` calls a champion: the player's name without the tag
@@ -124,53 +123,6 @@ pub fn on_camera<'a>(
     Some(kept.unwrap_or(closest).1)
 }
 
-/// The champion picked by hand in the Control Panel.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
-pub struct Pick {
-    pub side: TeamSide,
-    /// As in the player list (`PlayerView::champion`).
-    pub champion: String,
-    /// The camera follows them too, not only the status.
-    pub camera: bool,
-}
-
-impl Pick {
-    pub fn player<'a>(&self, players: &'a [Player]) -> Option<&'a Player> {
-        players
-            .iter()
-            .find(|p| side_of_team(&p.team) == Some(self.side) && p.champion_name == self.champion)
-    }
-}
-
-/// Selects the picked champion by name, the camera following if wanted.
-///
-/// The usual overhead camera (`top`) takes `cameraAttached` but doesn't
-/// follow, at least in replays (tried on the real game). The `fps` camera
-/// does, hung above the champion at the overhead camera's height, as
-/// multi-kill-clipper and Spectatorsen do.
-pub fn select_pick(name: &str, pick: &Pick) -> Value {
-    if !pick.camera {
-        return json!({ "selectionName": name, "cameraAttached": false, "cameraMode": "top" });
-    }
-    json!({
-        "selectionName": name,
-        "cameraAttached": true,
-        "cameraMode": "fps",
-        "selectionOffset": { "x": 0.0, "y": 1911.85, "z": -1500.0 },
-    })
-}
-
-/// Lets the picked champion go: the usual camera again, following nobody.
-pub fn release_pick() -> Value {
-    json!({
-        "selectionName": "",
-        "cameraAttached": false,
-        "cameraMode": "top",
-        "selectionOffset": { "x": 0.0, "y": 0.0, "z": 0.0 },
-    })
-}
-
 /// Selects a champion, so the game shows its status at the bottom left,
 /// without the camera following it. An empty name selects nothing.
 pub fn select(name: &str) -> Value {
@@ -198,8 +150,6 @@ pub struct SpectatorStatus {
     /// Show the champions' status (the game's own, bottom left). The
     /// overlay's detail card makes way for it.
     pub cycle_status: bool,
-    /// Picked by hand: before the automatic ones, until let go.
-    pub pick: Option<Pick>,
     /// Whose status that is.
     pub status_mode: StatusMode,
     /// How the champion the camera is on was found; `null` while it isn't known.
@@ -317,25 +267,6 @@ mod tests {
         assert!(player_called("Turret_T1_C_01", &players).is_none());
         // Unnamed (a bot): no name to send.
         assert_eq!(selection_name(&Player::default()), None);
-    }
-
-    #[test]
-    fn a_pick_changes_the_camera_only_if_wanted() {
-        let pick = |camera: bool| Pick {
-            side: TeamSide::Blue,
-            champion: "Ahri".to_string(),
-            camera,
-        };
-        let follow = select_pick("Faker", &pick(true));
-        assert_eq!(follow["selectionName"], "Faker");
-        assert_eq!(follow["cameraAttached"], true);
-        assert_eq!(follow["cameraMode"], "fps");
-        // Above the champion, not at its feet.
-        assert!(follow["selectionOffset"]["y"].as_f64().unwrap() > 1000.0);
-        let status = select_pick("Faker", &pick(false));
-        assert_eq!(status["cameraAttached"], false);
-        assert_eq!(status["cameraMode"], "top");
-        assert_eq!(release_pick()["cameraMode"], "top");
     }
 
     #[test]
