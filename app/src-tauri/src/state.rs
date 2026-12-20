@@ -51,8 +51,8 @@ const PICK_RETRY: Duration = Duration::from_secs(1);
 /// The clean screen changes the game's interface and the overlay's stats
 /// panel this far apart.
 const CLEAN_STAGGER: Duration = Duration::from_secs(1);
-/// A zoom change sends the field of view this often (10 times a second).
-const ZOOM_STEP: Duration = Duration::from_millis(100);
+/// Between the steps of a zoom change.
+const ZOOM_STEP: Duration = Duration::from_secs(1);
 /// Champion select moves faster than the game state: a hover lasts a moment.
 const DRAFT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -334,8 +334,8 @@ impl Tracker {
         self.send_render(change).await
     }
 
-    /// The usual camera's zoom ("tele", "normal" or "wide"), changed
-    /// gradually over [`spectator::ZOOM_SECS`]. A newer zoom stops this one.
+    /// The usual camera's zoom ("tele", "normal" or "wide"), changed in
+    /// [`spectator::ZOOM_STEPS`] steps, the first at once. A newer zoom stops this one.
     /// "free" leaves the field of view to whoever spectates.
     pub async fn set_zoom(&self, zoom: &str) -> Result<(), String> {
         if zoom == "free" {
@@ -355,22 +355,19 @@ impl Tracker {
         .or_else(|| spectator::zoom_fov(&previous))
         .unwrap_or(spectator::NORMAL_FOV);
         let generation = self.zoom_generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let length = Duration::from_secs_f64(spectator::ZOOM_SECS);
+        let length = ZOOM_STEP * spectator::ZOOM_STEPS;
         *self.zoom_until.lock().unwrap() = Some(std::time::Instant::now() + length);
-        let start = std::time::Instant::now();
-        loop {
+        let mut tick = tokio::time::interval(ZOOM_STEP);
+        for step in 1..=spectator::ZOOM_STEPS {
+            tick.tick().await;
             if self.zoom_generation.load(Ordering::SeqCst) != generation {
                 return Ok(()); // a newer zoom took over
             }
-            let t = start.elapsed().as_secs_f64() / spectator::ZOOM_SECS;
-            let fov = spectator::eased_fov(from, to, t);
+            let fov = spectator::zoom_step(from, to, step);
             self.send_render(serde_json::json!({ "fieldOfView": fov }))
                 .await?;
-            if t >= 1.0 {
-                return Ok(());
-            }
-            tokio::time::sleep(ZOOM_STEP).await;
         }
+        Ok(())
     }
 
     /// Sends a change to `/replay/render`; the error is shown too.

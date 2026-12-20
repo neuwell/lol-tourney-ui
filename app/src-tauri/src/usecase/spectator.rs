@@ -8,7 +8,7 @@
 //! - The clean screen: also no scoreboard, champion frames, target or
 //!   callouts, only the minimap (the overlay's stats panel slides away too).
 //! - The field of view: telephoto, normal or wide ([`zoom_fov`]), changed
-//!   gradually by the caller ([`eased_fov`]); or free, left to whoever
+//!   a step a second by the caller ([`zoom_step`]); or free, left to whoever
 //!   spectates ([`changed_by_hand`] switches to it).
 
 use serde::{Deserialize, Serialize};
@@ -230,10 +230,8 @@ pub const GAME_FOV: f64 = 40.0;
 pub const TELE_FOV: f64 = 30.0;
 pub const NORMAL_FOV: f64 = 50.0;
 pub const WIDE_FOV: f64 = 60.0;
-/// How long a change of zoom takes.
-pub const ZOOM_SECS: f64 = 5.0;
-/// In how many equal stages: one a second.
-const ZOOM_STAGES: f64 = 5.0;
+/// A zoom changes in this many steps, one a second.
+pub const ZOOM_STEPS: u32 = 5;
 
 /// The field of view of a zoom ("tele", "normal" or "wide"); `None` for
 /// "free" (left alone) or anything else.
@@ -253,15 +251,11 @@ pub fn changed_by_hand(current: Option<f64>, wanted: f64) -> bool {
     current.is_some_and(|fov| (fov - wanted).abs() > 0.5 && (fov - GAME_FOV).abs() > 0.5)
 }
 
-/// The field of view `t` (0 to 1) of the way from `from` to `to`: a little
-/// each second ([`ZOOM_STAGES`]), each of those starting and ending gently,
-/// which is easier on the eyes than one long sweep.
-pub fn eased_fov(from: f64, to: f64, t: f64) -> f64 {
-    let at = t.clamp(0.0, 1.0) * ZOOM_STAGES;
-    let done = at.floor();
-    let t = at - done;
-    let eased = t * t * (3.0 - 2.0 * t);
-    from + (to - from) * (done + eased) / ZOOM_STAGES
+/// The field of view after `step` (1 to [`ZOOM_STEPS`]) of the way from `from`
+/// to `to`. Equal steps with nothing in between: many small changes are hard
+/// on the eyes.
+pub fn zoom_step(from: f64, to: f64, step: u32) -> f64 {
+    from + (to - from) * f64::from(step) / f64::from(ZOOM_STEPS)
 }
 
 #[cfg(test)]
@@ -351,27 +345,20 @@ mod tests {
     }
 
     #[test]
-    fn zooms_ease_in_and_out() {
+    fn zooms_change_in_equal_steps() {
         assert_eq!(zoom_fov("tele"), Some(30.0));
         assert_eq!(zoom_fov("normal"), Some(50.0));
         assert_eq!(zoom_fov("wide"), Some(60.0));
         assert_eq!(zoom_fov("x"), None);
         assert_eq!(zoom_fov("free"), None);
-        assert_eq!(eased_fov(50.0, 30.0, 0.0), 50.0);
-        assert_eq!(eased_fov(50.0, 30.0, 0.5), 40.0);
-        assert_eq!(eased_fov(50.0, 30.0, 1.0), 30.0);
+        let steps: Vec<f64> = (1..=ZOOM_STEPS)
+            .map(|step| zoom_step(50.0, 30.0, step))
+            .collect();
+        assert_eq!(steps, [46.0, 42.0, 38.0, 34.0, 30.0]);
         // Someone zoomed by hand: left alone; a new game's own 40 is not that.
         assert!(changed_by_hand(Some(45.0), 50.0));
         assert!(!changed_by_hand(Some(50.0), 50.0));
         assert!(!changed_by_hand(Some(40.0), 50.0));
         assert!(!changed_by_hand(None, 50.0));
-        // One stage a second: 4 degrees of the 20 after each.
-        for second in 0..=5 {
-            let fov = eased_fov(50.0, 30.0, f64::from(second) / ZOOM_SECS);
-            assert!((fov - (50.0 - 4.0 * f64::from(second))).abs() < 1e-9);
-        }
-        // Slow at the start and the end of a stage.
-        assert!(eased_fov(50.0, 30.0, 0.02) > 49.8);
-        assert!(eased_fov(50.0, 30.0, 0.18) < 46.2);
     }
 }
