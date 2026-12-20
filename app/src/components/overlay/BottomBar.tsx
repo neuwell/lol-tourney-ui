@@ -21,11 +21,12 @@ const MIDDLE_H = "h-[244px]";
 const BANNER = `w-[140px] ${MIDDLE_H}`;
 // With the game's status in the left end: as wide as that (306px on a
 // 1920x1080 screen at the standard HUD size) and taken from blue's banner, so
-// the stats stay in the centre. Red's banner is as narrow, and the stats'
-// background fills what that leaves (22px).
+// the stats stay in the centre. Red's banner is as narrow, and the
+// background fills what that leaves next to the minimap, so both banners are
+// as far from the centre.
 const STATUS_END = "w-[308px] h-[286px]";
 const STATUS_BANNER = `w-[118px] ${MIDDLE_H}`;
-const STATUS_FILL = "pr-[22px]";
+const STATUS_FILL = `w-[22px] ${MIDDLE_H}`;
 
 /**
  * Full-width bottom bar (replaces the spectator HUD; hide the game's own HUD
@@ -107,7 +108,7 @@ const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean; gameStatus?: 
       </div>
       {/* Opaque, in the overlay's background colour (Control Panel), like the detail card. */}
       <div className={`relative flex-1 min-w-0 ${MIDDLE_H} overflow-hidden`}>
-        <div className={`${PANEL} overlay-bg-full absolute inset-0 ${gameStatus ? STATUS_FILL : ""}`} style={slide(statsHidden)}>
+        <div className={`${PANEL} overlay-bg-full absolute inset-0`} style={slide(statsHidden)}>
           <StatsTable blue={blue} red={red} highlight={lane} version={version} runeIcons={runeIcons} itemCosts={itemCosts} />
         </div>
       </div>
@@ -118,6 +119,7 @@ const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean; gameStatus?: 
           </CrossFade>
         </div>
       </div>
+      {gameStatus && <div className={`${PANEL} overlay-bg-full ${STATUS_FILL} shrink-0 border-x-0`} />}
       <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden rounded-t-lg bg-transparent`}>
         <MinimapFrame />
       </div>
