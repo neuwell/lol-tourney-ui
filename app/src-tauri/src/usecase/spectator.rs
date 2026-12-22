@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::champions::RAW_PREFIX;
+use super::side::{side_of_team, TeamSide};
 use crate::repository::players::Player;
 
 /// What `selectionName` calls a champion: the player's name without the tag
@@ -123,6 +124,38 @@ pub fn on_camera<'a>(
     Some(kept.unwrap_or(closest).1)
 }
 
+/// The champion picked by hand in the Control Panel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Pick {
+    pub side: TeamSide,
+    /// As in the player list (`PlayerView::champion`).
+    pub champion: String,
+    /// The camera follows them too, not only the status.
+    pub camera: bool,
+}
+
+impl Pick {
+    pub fn player<'a>(&self, players: &'a [Player]) -> Option<&'a Player> {
+        players
+            .iter()
+            .find(|p| side_of_team(&p.team) == Some(self.side) && p.champion_name == self.champion)
+    }
+}
+
+/// Selects the picked champion by name, the camera following if wanted.
+/// The camera mode is left as it is: with the game's auto camera off, the
+/// usual overhead camera follows (tried on the real game); with it on, the
+/// auto camera may take the camera back.
+pub fn select_pick(name: &str, pick: &Pick) -> Value {
+    json!({ "selectionName": name, "cameraAttached": pick.camera })
+}
+
+/// Lets the picked champion go: following nobody, the camera where it is.
+pub fn release_pick() -> Value {
+    select("")
+}
+
 /// Selects a champion, so the game shows its status at the bottom left,
 /// without the camera following it. An empty name selects nothing.
 pub fn select(name: &str) -> Value {
@@ -150,6 +183,8 @@ pub struct SpectatorStatus {
     /// Show the champions' status (the game's own, bottom left). The
     /// overlay's detail card makes way for it.
     pub cycle_status: bool,
+    /// Picked by hand: before the automatic ones, until let go.
+    pub pick: Option<Pick>,
     /// Whose status that is.
     pub status_mode: StatusMode,
     /// How the champion the camera is on was found; `null` while it isn't known.
@@ -267,6 +302,23 @@ mod tests {
         assert!(player_called("Turret_T1_C_01", &players).is_none());
         // Unnamed (a bot): no name to send.
         assert_eq!(selection_name(&Player::default()), None);
+    }
+
+    #[test]
+    fn a_pick_changes_the_camera_only_if_wanted() {
+        let pick = |camera: bool| Pick {
+            side: TeamSide::Blue,
+            champion: "Ahri".to_string(),
+            camera,
+        };
+        let follow = select_pick("Faker", &pick(true));
+        assert_eq!(
+            follow,
+            serde_json::json!({ "selectionName": "Faker", "cameraAttached": true })
+        );
+        let status = select_pick("Faker", &pick(false));
+        assert_eq!(status, select("Faker"));
+        assert_eq!(release_pick(), select(""));
     }
 
     #[test]

@@ -92,7 +92,7 @@ const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => (
         game={state.game}
         statsHidden={state.spectator.stats_hidden}
         // The clean screen hides the game's status, so the card is back for it.
-        gameStatus={state.spectator.cycle_status && !state.spectator.clean && !state.spectator.clean_wanted}
+        gameStatus={(state.spectator.cycle_status || !!state.spectator.pick) && !state.spectator.clean && !state.spectator.clean_wanted}
       />
     )}
   </Stage>
