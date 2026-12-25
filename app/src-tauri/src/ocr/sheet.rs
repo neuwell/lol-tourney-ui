@@ -263,7 +263,7 @@ impl Sheet {
     pub fn field_at(&self, left: f64, top: f64, right: f64, bottom: f64) -> Option<(usize, usize)> {
         let middle_y = (top + bottom) / 2.0;
         let slot = (middle_y >= 0.0)
-            .then(|| (middle_y / self.slot_height as f64) as usize)
+            .then_some((middle_y / self.slot_height as f64) as usize)
             .filter(|&slot| slot < self.spans.len())?;
         let middle_x = (left + right) / 2.0;
         let distance = |&(start, end): &(usize, usize)| {
