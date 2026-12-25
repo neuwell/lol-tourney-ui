@@ -19,7 +19,12 @@ const KEYS: Record<Side, string[]> = { blue: ["1", "2", "3", "4", "5"], red: ["Q
 
 const ring: Record<Side, string> = { blue: "border-[#2f6fc4]", red: "border-[#c23a52]" };
 
-const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null }> = ({ state, viewerUrl }) => {
+/** `children`: the automatic status (GameStatus.tsx), which runs only while nobody is picked: dimmed while one is. */
+const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; children?: React.ReactNode }> = ({
+  state,
+  viewerUrl,
+  children,
+}) => {
   const version = useDataDragonVersion();
   const [wanted, setWanted] = useState(true);
   const [error, setError] = useState<string>();
@@ -107,7 +112,12 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null }>
           </Hint>
         </h2>
         <Line className={`text-xs min-w-0 ${error ? BAD : pick ? GOOD : muted}`} title={error}>
-          {error ?? (pick ? `${pick.champion} を表示中` : "オート")}
+          {error ??
+            (pick
+              ? `${pick.champion} を表示中（自動表示は休み）`
+              : state?.spectator.cycle_status
+                ? "オート（自動表示中）"
+                : "オート")}
         </Line>
       </div>
       <div className="space-y-2">
@@ -126,6 +136,9 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null }>
         <Toggle on={camera} onClick={() => follow(!camera)} className="w-16 shrink-0" />
         <Hint align="right">OFF にすると、カメラはそのままで、左下のステータスだけを切り替えます</Hint>
       </div>
+      {children && (
+        <div className={`mt-3 pt-3 border-t border-[#2a2d36] transition-opacity ${pick ? "opacity-50" : ""}`}>{children}</div>
+      )}
     </section>
   );
 };

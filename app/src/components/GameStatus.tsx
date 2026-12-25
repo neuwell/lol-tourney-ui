@@ -280,7 +280,41 @@ const GameStatus: React.FC = () => {
         {tab === "control" && (
           <div className={columns}>
             <div className={column}>
-              <ChampionPicker state={state} viewerUrl={viewer?.url} />
+              {/* Picking by hand and the automatic status: the automatic one only runs while nobody is picked. */}
+              <ChampionPicker state={state} viewerUrl={viewer?.url}>
+                <div className="grid grid-cols-[6rem_1fr] items-center gap-x-2">
+                  <span className={muted}>自動表示</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Toggle
+                      on={spectator?.cycle_status ?? false}
+                      onClick={() => call("set_cycle_status", { on: !(spectator?.cycle_status ?? false) })}
+                      className="w-20 shrink-0"
+                    />
+                    {(
+                      [
+                        ["turns", "順番に表示"],
+                        ["camera", "カメラの対象"],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        onClick={() => call("set_status_mode", { mode })}
+                        className={`${grey} w-28 ${statusMode === mode ? "ring-2 ring-[#d9bd82]" : ""}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    <Hint>
+                      「オート」の間（チャンピオンを選んでいないとき）、ゲームの左下にチャンピオンのステータスを自動で出します。上で選ぶと休み、「オートに戻す」で再開します。「順番に表示」は、カメラを動かさずに 6 秒ごとに切り替えます（Blue の TOP〜SUP、Red の TOP〜SUP の順）。「カメラの対象」は、オートカメラが映しているチャンピオンに合わせます。ON の間、オーバーレイ左下の詳細カードは消え、ゲームの操作パネルにはフタをし、ステータスのまわりに枠を付けます。クリーン画面の間は休み、詳細カードに戻ります
+                    </Hint>
+                    {statusMode === "camera" && spectator?.cycle_status && (
+                      <Line className={`flex-1 min-w-0 text-xs ${spectator.target_source ? GOOD : WARN}`} title={target.title}>
+                        {target.text}
+                      </Line>
+                    )}
+                  </div>
+                </div>
+              </ChampionPicker>
               {/* 観戦画面の操作 (the game's Replay API) */}
               <section className={card}>
                 <div className="flex items-baseline justify-between">
@@ -322,37 +356,6 @@ const GameStatus: React.FC = () => {
                     <Hint>
                       視野の角度を、1 秒に 1 回ずつ、5 回に分けて変えます（ゲームの元の視野は 40）。UI 自動設定が ON の間は、選んだ広さを保ちます。「自由」はアプリが視野に触れず、観戦者の操作に任せます。ゲーム側で視野が変えられたときも、自動で「自由」になります
                     </Hint>
-                  </div>
-
-                  <span className={muted}>自動表示</span>
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Toggle
-                      on={spectator?.cycle_status ?? false}
-                      onClick={() => call("set_cycle_status", { on: !(spectator?.cycle_status ?? false) })}
-                      className="w-20 shrink-0"
-                    />
-                    {(
-                      [
-                        ["turns", "順番に表示"],
-                        ["camera", "カメラの対象"],
-                      ] as const
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        onClick={() => call("set_status_mode", { mode })}
-                        className={`${grey} w-28 ${statusMode === mode ? "ring-2 ring-[#d9bd82]" : ""}`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                    <Hint>
-                      ゲームの左下にチャンピオンのステータスを出します（上でチャンピオンを選んでいる間は休みます）。「順番に表示」は、カメラを動かさずに 6 秒ごとに切り替えます（Blue の TOP〜SUP、Red の TOP〜SUP の順）。「カメラの対象」は、オートカメラが映しているチャンピオンに合わせます。ON の間、オーバーレイ左下の詳細カードは消え、ゲームの操作パネルにはフタをし、ステータスのまわりに枠を付けます。クリーン画面の間は休み、詳細カードに戻ります
-                    </Hint>
-                    {statusMode === "camera" && spectator?.cycle_status && (
-                      <Line className={`flex-1 min-w-0 text-xs ${spectator.target_source ? GOOD : WARN}`} title={target.title}>
-                        {target.text}
-                      </Line>
-                    )}
                   </div>
                 </div>
               </section>
