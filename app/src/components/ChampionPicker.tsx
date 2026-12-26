@@ -4,7 +4,7 @@ import type { Pick } from "../bindings/Pick";
 import type { PlayerView } from "../bindings/PlayerView";
 import type { ViewState } from "../bindings/ViewState";
 import { championImage, useDataDragonVersion } from "../hooks/useDataDragonVersion";
-import { BAD, card, GOOD, grey, Hint, Line, muted, sectionTitle, type Side, sideText, Toggle } from "./panel";
+import { BAD, card, GOOD, grey, Hint, Line, muted, sectionTitle, type Side, sideText, Toggle, WARN } from "./panel";
 
 /*
  * Picking a champion by hand: the game's camera goes to them and its status
@@ -29,6 +29,8 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; c
   const [wanted, setWanted] = useState(true);
   const [error, setError] = useState<string>();
   const pick = state?.spectator.pick ?? null;
+  const cameraKeys = state?.spectator.camera_keys ?? true;
+  const keyError = cameraKeys ? (state?.spectator.key_error ?? null) : null;
   const camera = pick?.camera ?? wanted;
   const playing = !!state?.tracking && !!state.connected;
   const roster = state?.game?.roster;
@@ -111,8 +113,12 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; c
             押したチャンピオンにカメラを合わせ、ゲームの左下にステータスを出します。「オートに戻す」を押すまで保ちます（ゲーム側で別のチャンピオンを選んでも戻ります）。カメラはその人の後ろ上から追いかけます。ゲームのオートカメラが裏で動いていると取り戻されますが、そのたびに選び直し、上の「設定のヒント」で知らせます。ゲームの左下の操作パネルでオートカメラを外してください。戻しても自動で動かないときは、ゲームで D キー（オートカメラ）を押してください。キーボードの 1〜5（Blue）と Q〜T（Red）でも選べます（この画面を操作しているときだけ。文字の入力中は効きません）。倒れている間は選べず、復活すると選び直します
           </Hint>
         </h2>
-        <Line className={`text-xs min-w-0 ${error ? BAD : pick ? GOOD : muted}`} title={error}>
+        <Line
+          className={`text-xs min-w-0 ${error ? BAD : keyError ? WARN : pick ? GOOD : muted}`}
+          title={error ?? keyError ?? undefined}
+        >
           {error ??
+            (keyError ? `ゲームにキーを送れません: ${keyError}` : null) ??
             (pick
               ? `${pick.champion} を表示中（自動表示は休み）`
               : state?.spectator.cycle_status
@@ -135,6 +141,17 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; c
         <span className={`${muted} shrink-0`}>カメラも動かす</span>
         <Toggle on={camera} onClick={() => follow(!camera)} className="w-16 shrink-0" />
         <Hint align="right">OFF にすると、カメラはそのままで、左下のステータスだけを切り替えます</Hint>
+      </div>
+      <div className="mt-2 flex items-center justify-end gap-2">
+        <span className={`${muted} shrink-0`}>ゲームのカメラキー（S／D）</span>
+        <Toggle
+          on={cameraKeys}
+          onClick={() => invoke("set_camera_keys", { on: !cameraKeys }).catch((e) => setError(String(e)))}
+          className="w-16 shrink-0"
+        />
+        <Hint align="right">
+          ON の間、カメラを動かして選んだときにゲームへ S キー（マニュアルカメラ）を送り、オートカメラに取り戻されないようにします。それでも取り戻されたら 3 秒に 1 回まで送り直し、「オートに戻す」で D キー（オートカメラ）を送ります。キーを送る瞬間だけゲームのウィンドウを前面に出し、すぐこの画面に戻します（その間に打った文字はゲームに入ることがあります）。ゲームでキー設定を変えているときは OFF にしてください
+        </Hint>
       </div>
       {children && (
         <div className={`mt-3 pt-3 border-t border-[#2a2d36] transition-opacity ${pick ? "opacity-50" : ""}`}>{children}</div>

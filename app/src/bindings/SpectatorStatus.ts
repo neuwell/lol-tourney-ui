@@ -48,6 +48,16 @@ pick: Pick | null,
  */
 taken_back: number, 
 /**
+ * Press the game's camera keys around a pick: S (manual camera) when a
+ * champion is picked with the camera and when the auto camera took it
+ * back, D (auto camera) when letting go.
+ */
+camera_keys: boolean, 
+/**
+ * Why the last key press failed; `null` after one that didn't.
+ */
+key_error: string | null, 
+/**
  * Whose status that is.
  */
 status_mode: StatusMode, 

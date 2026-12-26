@@ -1,4 +1,5 @@
 mod images;
+mod keys;
 mod ocr;
 mod replay;
 mod repository;
@@ -62,7 +63,7 @@ async fn set_clean_screen(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<
     tracker.set_clean_screen(on).await
 }
 
-/// The usual camera's zoom: "tele", "normal" or "wide" (a step a second, 5 in all).
+/// The usual camera's zoom: "tele", "normal" or "wide", or "free".
 #[tauri::command]
 async fn set_zoom(tracker: State<'_, Arc<Tracker>>, zoom: String) -> Result<(), String> {
     tracker.set_zoom(&zoom).await
@@ -82,6 +83,12 @@ async fn set_pick(
     pick: Option<usecase::spectator::Pick>,
 ) -> Result<(), String> {
     tracker.set_pick(pick).await
+}
+
+/// Press the game's camera keys around a pick (S manual, D auto).
+#[tauri::command]
+fn set_camera_keys(tracker: State<'_, Arc<Tracker>>, on: bool) {
+    tracker.set_camera_keys(on);
 }
 
 /// Whose status shows: all in turn, or whoever the camera is on.
@@ -472,6 +479,7 @@ pub fn run() {
             set_zoom,
             set_cycle_status,
             set_pick,
+            set_camera_keys,
             set_status_mode,
             set_overlay_background,
             add_dragon,

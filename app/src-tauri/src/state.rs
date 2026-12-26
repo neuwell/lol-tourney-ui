@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
+use crate::keys::GameKey;
 use crate::ocr::{Announcement, Language, Objective, OcrStatus};
 use crate::repository::lcu::LcuClient;
 use crate::repository::{game_events::GameEvent, players::Player, LiveClient};
@@ -47,6 +48,9 @@ const TARGET_CHECK: Duration = Duration::from_millis(500);
 /// How long until a picked champion is selected again when the game hasn't
 /// taken it (dead champions can't be selected).
 const PICK_RETRY: Duration = Duration::from_secs(1);
+/// The manual camera key is pressed again at most this often while the auto
+/// camera keeps taking a pick back.
+const CAMERA_KEY_AGAIN: Duration = Duration::from_secs(3);
 /// The clean screen changes the game's interface and the overlay's stats
 /// panel this far apart.
 const CLEAN_STAGGER: Duration = Duration::from_secs(1);
@@ -207,6 +211,9 @@ pub struct Tracker {
     /// The zoom being changed (each change counts up; an older one stops),
     /// and until when: the broadcast setting leaves the field of view alone meanwhile.
     zoom_until: std::sync::Mutex<Option<std::time::Instant>>,
+    /// When the manual camera key was last pressed after the auto camera
+    /// took a pick back.
+    camera_key_at: std::sync::Mutex<Option<tokio::time::Instant>>,
     /// Fetching the match history after the game: when last tried, and how
     /// many times.
     match_tries: std::sync::Mutex<(Option<std::time::Instant>, u32)>,
@@ -249,6 +256,7 @@ impl Tracker {
             players: Default::default(),
             result_file: Default::default(),
             zoom_until: Default::default(),
+            camera_key_at: Default::default(),
             match_tries: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
@@ -259,6 +267,7 @@ impl Tracker {
                 },
                 spectator: SpectatorStatus {
                     zoom: "normal".to_string(),
+                    camera_keys: true,
                     ..SpectatorStatus::default()
                 },
                 ..ViewState::default()
@@ -434,12 +443,23 @@ impl Tracker {
     /// camera to the game again.
     pub async fn set_pick(&self, pick: Option<Pick>) -> Result<(), String> {
         let Some(pick) = pick else {
+            let had_camera = self
+                .tx
+                .borrow()
+                .spectator
+                .pick
+                .as_ref()
+                .is_some_and(|p| p.camera);
             self.tx.send_modify(|s| {
                 s.spectator.pick = None;
                 s.spectator.selection_sent = None;
                 s.spectator.taken_back = 0;
             });
-            return self.send_render(spectator::release_pick()).await;
+            let sent = self.send_render(spectator::release_pick()).await;
+            if had_camera {
+                self.press_camera_key(GameKey::DirectedCamera).await;
+            }
+            return sent;
         };
         let name = self
             .pick_name(&pick)
@@ -453,6 +473,10 @@ impl Tracker {
         let fov = self
             .pick_fov(current.as_ref())
             .unwrap_or(spectator::NORMAL_FOV);
+        if pick.camera {
+            // The manual camera first, so the auto camera doesn't take it back.
+            self.press_camera_key(GameKey::ManualCamera).await;
+        }
         self.tx.send_modify(|s| {
             s.spectator.pick = Some(pick.clone());
             s.spectator.selection_sent = Some(name.clone());
@@ -460,6 +484,34 @@ impl Tracker {
         });
         self.send_render(spectator::select_pick(&name, &pick, fov))
             .await
+    }
+
+    pub fn set_camera_keys(&self, on: bool) {
+        self.tx.send_modify(|s| {
+            s.spectator.camera_keys = on;
+            s.spectator.key_error = None;
+        });
+    }
+
+    /// Presses one of the game's camera keys in its window, if that is on
+    /// ([`crate::keys`]); a failure shows in the Control Panel.
+    async fn press_camera_key(&self, key: GameKey) {
+        if !self.tx.borrow().spectator.camera_keys {
+            return;
+        }
+        let pressed = tokio::task::spawn_blocking(move || crate::keys::press(key))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+        match &pressed {
+            Ok(()) => log::info!("spectator: pressed {} in the game", key.label()),
+            Err(e) => log::warn!("spectator: couldn't press {} in the game: {e}", key.label()),
+        }
+        self.tx.send_if_modified(|s| {
+            let error = pressed.err();
+            let changed = s.spectator.key_error != error;
+            s.spectator.key_error = error;
+            changed
+        });
     }
 
     /// The field of view a pick's camera gets: the zoom chosen in the Control
@@ -541,6 +593,19 @@ impl Tracker {
                     render["cameraMode"],
                     render["cameraAttached"],
                 );
+            }
+            // The manual camera key again, now and then: the window flashes
+            // to the front each time.
+            let due = {
+                let mut at = self.camera_key_at.lock().unwrap();
+                let due = pick.camera && at.is_none_or(|at| now >= at + CAMERA_KEY_AGAIN);
+                if due {
+                    *at = Some(now);
+                }
+                due
+            };
+            if due {
+                self.press_camera_key(GameKey::ManualCamera).await;
             }
         }
         hold.reported = false;
