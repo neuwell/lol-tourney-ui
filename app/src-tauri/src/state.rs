@@ -48,9 +48,6 @@ const TARGET_CHECK: Duration = Duration::from_millis(500);
 /// How long until a picked champion is selected again when the game hasn't
 /// taken it (dead champions can't be selected).
 const PICK_RETRY: Duration = Duration::from_secs(1);
-/// The manual camera key is pressed again at most this often while the auto
-/// camera keeps taking a pick back.
-const CAMERA_KEY_AGAIN: Duration = Duration::from_secs(3);
 /// The clean screen changes the game's interface and the overlay's stats
 /// panel this far apart.
 const CLEAN_STAGGER: Duration = Duration::from_secs(1);
@@ -211,9 +208,6 @@ pub struct Tracker {
     /// The zoom being changed (each change counts up; an older one stops),
     /// and until when: the broadcast setting leaves the field of view alone meanwhile.
     zoom_until: std::sync::Mutex<Option<std::time::Instant>>,
-    /// When the manual camera key was last pressed after the auto camera
-    /// took a pick back.
-    camera_key_at: std::sync::Mutex<Option<tokio::time::Instant>>,
     /// Fetching the match history after the game: when last tried, and how
     /// many times.
     match_tries: std::sync::Mutex<(Option<std::time::Instant>, u32)>,
@@ -256,7 +250,6 @@ impl Tracker {
             players: Default::default(),
             result_file: Default::default(),
             zoom_until: Default::default(),
-            camera_key_at: Default::default(),
             match_tries: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
@@ -593,19 +586,6 @@ impl Tracker {
                     render["cameraMode"],
                     render["cameraAttached"],
                 );
-            }
-            // The manual camera key again, now and then: the window flashes
-            // to the front each time.
-            let due = {
-                let mut at = self.camera_key_at.lock().unwrap();
-                let due = pick.camera && at.is_none_or(|at| now >= at + CAMERA_KEY_AGAIN);
-                if due {
-                    *at = Some(now);
-                }
-                due
-            };
-            if due {
-                self.press_camera_key(GameKey::ManualCamera).await;
             }
         }
         hold.reported = false;

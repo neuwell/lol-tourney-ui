@@ -49,8 +49,8 @@ pick: Pick | null,
 taken_back: number, 
 /**
  * Press the game's camera keys around a pick: S (manual camera) when a
- * champion is picked with the camera and when the auto camera took it
- * back, D (auto camera) when letting go.
+ * champion is picked with the camera, D (auto camera) when letting go.
+ * Only then: the game's window comes to the front for each press.
  */
 camera_keys: boolean, 
 /**
