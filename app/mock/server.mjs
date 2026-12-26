@@ -424,7 +424,7 @@ const render = {
   interfaceAll: true, interfaceAnnounce: true, interfaceChat: true, interfaceFrames: true,
   interfaceKillCallouts: true, interfaceMinimap: true, interfaceNeutralTimers: true, interfaceReplay: true,
   interfaceScore: true, interfaceScoreboard: true, interfaceTarget: true, interfaceTimeline: true,
-  fogOfWar: true, cameraMode: "top", cameraAttached: false, fieldOfView: 40.0, depthOfFieldEnabled: false,
+  fogOfWar: true, cameraMode: "top", cameraAttached: false, selectionName: "", fieldOfView: 40.0, depthOfFieldEnabled: false,
   cameraPosition: { x: 0, y: 1911, z: 0 }, cameraRotation: { x: 0, y: 56, z: 0 },
 };
 

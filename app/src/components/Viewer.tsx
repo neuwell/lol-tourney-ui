@@ -87,7 +87,14 @@ const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => (
   <Stage state={state}>
     <Scoreboard state={state} />
     <ObjectiveTimers state={state} />
-    {state?.show_player_stats && state.game && <BottomBar game={state.game} statsHidden={state.spectator.stats_hidden} />}
+    {state?.show_player_stats && state.game && (
+      <BottomBar
+        game={state.game}
+        statsHidden={state.spectator.stats_hidden}
+        // The clean screen hides the game's status, so the card is back for it.
+        gameStatus={(state.spectator.cycle_status || !!state.spectator.pick) && !state.spectator.clean && !state.spectator.clean_wanted}
+      />
+    )}
   </Stage>
 );
 

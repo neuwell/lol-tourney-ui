@@ -10,6 +10,7 @@ import type { Objective } from "../bindings/Objective";
 import type { DragonTake } from "../bindings/DragonTake";
 import { BAD, card, type Side, code, faint, field, GOOD, grey, Hint, Line, muted, sectionTitle, sideButton, sideText, Toggle, WARN } from "./panel";
 import SetupHints from "./SetupHints";
+import ChampionPicker from "./ChampionPicker";
 import ReplayPanel, { RECORDER_STATE, RecordSettingsCard } from "./ReplayPanel";
 import { useReplayState } from "../hooks/useReplayState";
 import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
@@ -23,7 +24,8 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
  * - 設定: set up before a game: team names, the overlay, the screen reading,
  *   the URLs for OBS, the recording's quality.
  * - 操作 (shown first): what is done during a game: the spectator screen
- *   (clean screen and zoom, through the game's Replay API) and
+ *   (picking a champion, ChampionPicker.tsx; clean screen and zoom, through
+ *   the game's Replay API) and
  *   replays (saving the last seconds and what the replay scene plays,
  *   ReplayPanel.tsx).
  * - 手動調整: fixing what the app got wrong: objective counts (when OCR
@@ -142,6 +144,13 @@ const GameStatus: React.FC = () => {
     : spectator?.available
       ? { text: spectator.auto_ui ? "配信用の UI に保っています" : "観戦画面を操作できます", className: GOOD }
       : { text: "観戦画面に接続していません（観戦中のみ）", className: muted };
+  const statusMode = spectator?.status_mode ?? "turns";
+  // How the camera's champion was found: short, the row is narrow.
+  const target = spectator?.target_source
+    ? spectator.target_source === "selection"
+      ? { text: "選択", title: "ゲームが選択している名前から特定しています" }
+      : { text: "位置", title: "カメラに一番近いチャンピオンと推定しています" }
+    : { text: "不明", title: "カメラの対象を特定できません" };
   const dragons = game?.dragons;
   const barons = game?.barons;
   const grubs = { blue: game?.scoreboard.blue.grubs ?? 0, red: game?.scoreboard.red.grubs ?? 0 };
@@ -271,6 +280,41 @@ const GameStatus: React.FC = () => {
         {tab === "control" && (
           <div className={columns}>
             <div className={column}>
+              {/* Picking by hand and the automatic status: the automatic one only runs while nobody is picked. */}
+              <ChampionPicker state={state} viewerUrl={viewer?.url}>
+                <div className="grid grid-cols-[6rem_1fr] items-center gap-x-2">
+                  <span className={muted}>自動表示</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Toggle
+                      on={spectator?.cycle_status ?? false}
+                      onClick={() => call("set_cycle_status", { on: !(spectator?.cycle_status ?? false) })}
+                      className="w-20 shrink-0"
+                    />
+                    {(
+                      [
+                        ["turns", "順番に表示"],
+                        ["camera", "カメラの対象"],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        onClick={() => call("set_status_mode", { mode })}
+                        className={`${grey} w-28 ${statusMode === mode ? "ring-2 ring-[#d9bd82]" : ""}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    <Hint>
+                      「オート」の間（チャンピオンを選んでいないとき）、ゲームの左下にチャンピオンのステータスを自動で出します。上で選ぶと休み、「オートに戻す」で再開します。「順番に表示」は、カメラを動かさずに 6 秒ごとに切り替えます（Blue の TOP〜SUP、Red の TOP〜SUP の順）。「カメラの対象」は、オートカメラが映しているチャンピオンに合わせます。ON の間、オーバーレイ左下の詳細カードは消え、ゲームの操作パネルにはフタをし、ステータスのまわりに枠を付けます。クリーン画面の間は休み、詳細カードに戻ります
+                    </Hint>
+                    {statusMode === "camera" && spectator?.cycle_status && (
+                      <Line className={`flex-1 min-w-0 text-xs ${spectator.target_source ? GOOD : WARN}`} title={target.title}>
+                        {target.text}
+                      </Line>
+                    )}
+                  </div>
+                </div>
+              </ChampionPicker>
               {/* 観戦画面の操作 (the game's Replay API) */}
               <section className={card}>
                 <div className="flex items-baseline justify-between">
@@ -310,10 +354,9 @@ const GameStatus: React.FC = () => {
                       </button>
                     ))}
                     <Hint>
-                      視野の角度を 2 秒かけて変えます（ゲームの元の視野は 40）。UI 自動設定が ON の間は、選んだ広さを保ちます。「自由」はアプリが視野に触れず、観戦者の操作に任せます。ゲーム側で視野が変えられたときも、自動で「自由」になります
+                      視野の角度を、押したときに一度で変えます（ゲームの元の視野は 40）。UI 自動設定が ON の間は、選んだ広さを保ちます。「自由」はアプリが視野に触れず、観戦者の操作に任せます。ゲーム側で視野が変えられたときも、自動で「自由」になります
                     </Hint>
                   </div>
-
                 </div>
               </section>
 

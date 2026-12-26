@@ -6,6 +6,7 @@ import ChampionBanner from "./ChampionBanner";
 import ChampionDetail from "./ChampionDetail";
 import CrossFade from "./CrossFade";
 import MinimapFrame from "./MinimapFrame";
+import StatusFrame from "./StatusFrame";
 import StatsTable from "./StatsTable";
 import { PANEL } from "./theme";
 
@@ -18,6 +19,14 @@ const ROTATE_MS = 8000;
 const END = "w-[286px] h-[286px]";
 const MIDDLE_H = "h-[244px]";
 const BANNER = `w-[140px] ${MIDDLE_H}`;
+// With the game's status in the left end: as wide as that (306px on a
+// 1920x1080 screen at the standard HUD size) and taken from blue's banner, so
+// the stats stay in the centre. Red's banner is as narrow, and the
+// background fills what that leaves next to the minimap, so both banners are
+// as far from the centre.
+const STATUS_END = "w-[308px] h-[286px]";
+const STATUS_BANNER = `w-[118px] ${MIDDLE_H}`;
+const STATUS_FILL = `w-[22px] ${MIDDLE_H}`;
 
 /**
  * Full-width bottom bar (replaces the spectator HUD; hide the game's own HUD
@@ -29,6 +38,8 @@ const BANNER = `w-[140px] ${MIDDLE_H}`;
  * `statsHidden` (the Control Panel's clean screen) slides the stats and both
  * champion banners down out of the picture, leaving the detail card and the
  * minimap frame.
+ * `gameStatus` (the Control Panel's ステータス表示) leaves the detail card out, for
+ * the game's own champion status to show there, in a frame (StatusFrame.tsx).
  */
 /** How long the middle takes to slide away (clean screen) or back. */
 const STATS_FADE_MS = 600;
@@ -40,7 +51,11 @@ const slide = (hidden: boolean): React.CSSProperties => ({
   transition: `transform ${STATS_FADE_MS}ms ease-in-out, opacity ${STATS_FADE_MS}ms ease-in-out`,
 });
 
-const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean }> = ({ game, statsHidden = false }) => {
+const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean; gameStatus?: boolean }> = ({
+  game,
+  statsHidden = false,
+  gameStatus = false,
+}) => {
   const version = useDataDragonVersion();
   const runeIcons = useRuneIcons(version);
   const itemCosts = useItemCosts(version);
@@ -63,22 +78,28 @@ const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean }> = ({ game, 
 
   return (
     <div className="absolute inset-x-0 bottom-0 h-[286px] flex items-end">
-      <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden rounded-t-lg bg-transparent`}>
-        <CrossFade id={id(detailSide, detailPlayer)} className="h-full">
-          <ChampionDetail
-            player={detailPlayer}
-            side={detailSide}
-            teamKills={game.scoreboard[detailSide].kills}
-            gameTime={game.game_time}
-            version={version}
-            runeIcons={runeIcons}
-            itemCosts={itemCosts}
-          />
-        </CrossFade>
-      </div>
+      {gameStatus ? (
+        <div className={`relative ${STATUS_END} shrink-0`}>
+          <StatusFrame />
+        </div>
+      ) : (
+        <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden rounded-t-lg bg-transparent`}>
+          <CrossFade id={id(detailSide, detailPlayer)} className="h-full">
+            <ChampionDetail
+              player={detailPlayer}
+              side={detailSide}
+              teamKills={game.scoreboard[detailSide].kills}
+              gameTime={game.game_time}
+              version={version}
+              runeIcons={runeIcons}
+              itemCosts={itemCosts}
+            />
+          </CrossFade>
+        </div>
+      )}
       {/* The banners and the stats: the clean screen slides them down out of
           the picture (the detail card and the minimap frame stay). */}
-      <div className={`${BANNER} shrink-0 overflow-hidden`}>
+      <div className={`${gameStatus ? STATUS_BANNER : BANNER} shrink-0 overflow-hidden`}>
         <div className="h-full overlay-bg-soft" style={slide(statsHidden)}>
           <CrossFade id={id("blue", blue[lane])} className="h-full">
             <ChampionBanner player={blue[lane]} side="blue" />
@@ -91,13 +112,14 @@ const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean }> = ({ game, 
           <StatsTable blue={blue} red={red} highlight={lane} version={version} runeIcons={runeIcons} itemCosts={itemCosts} />
         </div>
       </div>
-      <div className={`${BANNER} shrink-0 overflow-hidden`}>
+      <div className={`${gameStatus ? STATUS_BANNER : BANNER} shrink-0 overflow-hidden`}>
         <div className="h-full overlay-bg-soft" style={slide(statsHidden)}>
           <CrossFade id={id("red", red[lane])} className="h-full">
             <ChampionBanner player={red[lane]} side="red" />
           </CrossFade>
         </div>
       </div>
+      {gameStatus && <div className={`${PANEL} overlay-bg-full ${STATUS_FILL} shrink-0 border-x-0`} />}
       <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden rounded-t-lg bg-transparent`}>
         <MinimapFrame />
       </div>

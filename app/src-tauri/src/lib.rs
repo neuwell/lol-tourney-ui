@@ -62,10 +62,32 @@ async fn set_clean_screen(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<
     tracker.set_clean_screen(on).await
 }
 
-/// The usual camera's zoom: "tele", "normal" or "wide" (over 2 s).
+/// The usual camera's zoom: "tele", "normal" or "wide" (a step a second, 5 in all).
 #[tauri::command]
 async fn set_zoom(tracker: State<'_, Arc<Tracker>>, zoom: String) -> Result<(), String> {
     tracker.set_zoom(&zoom).await
+}
+
+/// Show the champions' status (the game's own) in turn.
+#[tauri::command]
+async fn set_cycle_status(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<(), String> {
+    tracker.set_cycle_status(on).await
+}
+
+/// Show a champion picked by hand (status, and the camera if wanted); `null`
+/// leaves the camera to the game again.
+#[tauri::command]
+async fn set_pick(
+    tracker: State<'_, Arc<Tracker>>,
+    pick: Option<usecase::spectator::Pick>,
+) -> Result<(), String> {
+    tracker.set_pick(pick).await
+}
+
+/// Whose status shows: all in turn, or whoever the camera is on.
+#[tauri::command]
+fn set_status_mode(tracker: State<'_, Arc<Tracker>>, mode: usecase::spectator::StatusMode) {
+    tracker.set_status_mode(mode);
 }
 
 #[tauri::command]
@@ -395,6 +417,8 @@ pub fn run() {
             tauri::async_runtime::spawn(async move { draft_poller.run_draft().await });
             let spectator = tracker.clone();
             tauri::async_runtime::spawn(async move { spectator.run_spectator().await });
+            let status = tracker.clone();
+            tauri::async_runtime::spawn(async move { status.run_status_cycle().await });
             tauri::async_runtime::spawn(emit_state_changes(handle.clone(), tracker.clone()));
             run_ocr(tracker.clone());
             run_scoreboard_ocr(tracker.clone());
@@ -446,6 +470,9 @@ pub fn run() {
             set_auto_ui,
             set_clean_screen,
             set_zoom,
+            set_cycle_status,
+            set_pick,
+            set_status_mode,
             set_overlay_background,
             add_dragon,
             undo_dragon,

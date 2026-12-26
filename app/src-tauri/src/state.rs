@@ -6,7 +6,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 #[cfg(test)]
@@ -28,18 +27,32 @@ use crate::usecase::dragons;
 use crate::usecase::gold::{GoldBook, ScoreboardReading};
 use crate::usecase::result::{self, GameResult};
 use crate::usecase::side::TeamSide;
-use crate::usecase::spectator::{self, SpectatorStatus};
+use crate::usecase::spectator::{self, Pick, SpectatorStatus, StatusMode, TargetSource};
 use crate::usecase::timeline::{OwnEvent, Timeline};
 use crate::usecase::{baron, base, drake, roster, scoreboard};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// How often the spectator screen is read (and kept set for broadcasting).
-const SPECTATOR_INTERVAL: Duration = Duration::from_secs(2);
+/// Once set it rarely changes, so seldom.
+const SPECTATOR_INTERVAL: Duration = Duration::from_secs(5);
+/// How long each champion's status shows before the next one's.
+const STATUS_INTERVAL: Duration = Duration::from_secs(6);
+/// How often that champion is checked to still be the selected one: the
+/// game's auto camera takes the selection away, and the status is gone from
+/// the screen until it is made again. (A `/replay/sequence` holds it without
+/// a gap, but then neither the auto camera nor the mouse moves the camera.)
+const STATUS_CHECK: Duration = Duration::from_millis(50);
+/// How often the champion the camera is on is looked for by position.
+const TARGET_CHECK: Duration = Duration::from_millis(500);
+/// How long until a picked champion is selected again when the game hasn't
+/// taken it (dead champions can't be selected).
+const PICK_RETRY: Duration = Duration::from_secs(1);
 /// The clean screen changes the game's interface and the overlay's stats
 /// panel this far apart.
 const CLEAN_STAGGER: Duration = Duration::from_secs(1);
-/// A zoom change sends the field of view this often (10 times a second).
-const ZOOM_STEP: Duration = Duration::from_millis(100);
+/// After a zoom change, the game may still read as before for a moment: not
+/// a change by hand.
+const ZOOM_SETTLE: Duration = Duration::from_secs(1);
 /// Champion select moves faster than the game state: a hover lasts a moment.
 const DRAFT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -122,6 +135,51 @@ impl Default for Teams {
     }
 }
 
+impl Follow {
+    fn log(&mut self, what: String, detail: &str) {
+        if self.logged != what {
+            log::info!("spectator: {what}{detail}");
+            self.logged = what;
+        }
+    }
+}
+
+/// Whether the champions' status is to show by itself: not while one is picked
+/// by hand, and the clean screen hides it.
+fn shows_status(s: &ViewState) -> bool {
+    s.tracking
+        && s.connected
+        && s.spectator.cycle_status
+        && s.spectator.pick.is_none()
+        && !s.spectator.clean_wanted
+        && !s.spectator.clean
+}
+
+/// Keeping the champion picked by hand selected.
+struct Hold {
+    pick: Pick,
+    /// The game has reported it as selected since it was last sent.
+    reported: bool,
+    /// When it is sent again if the game hasn't.
+    retry: tokio::time::Instant,
+    /// When the camera is logged next: twice, to tell whether it follows
+    /// (`cameraAttached` read back doesn't prove it).
+    log: Vec<tokio::time::Instant>,
+}
+
+/// Following the champion the game's auto camera is on.
+#[derive(Default)]
+struct Follow {
+    /// The one whose status shows.
+    target: Option<Player>,
+    /// The game has reported it as selected since it was.
+    reported: bool,
+    /// When the positions are looked at next.
+    look: Option<tokio::time::Instant>,
+    /// The last thing logged about finding it, to say it once.
+    logged: String,
+}
+
 pub struct Tracker {
     client: LiveClient,
     lcu: LcuClient,
@@ -148,7 +206,6 @@ pub struct Tracker {
     result_file: std::sync::Mutex<Option<PathBuf>>,
     /// The zoom being changed (each change counts up; an older one stops),
     /// and until when: the broadcast setting leaves the field of view alone meanwhile.
-    zoom_generation: std::sync::atomic::AtomicU64,
     zoom_until: std::sync::Mutex<Option<std::time::Instant>>,
     /// Fetching the match history after the game: when last tried, and how
     /// many times.
@@ -191,7 +248,6 @@ impl Tracker {
             gold: Default::default(),
             players: Default::default(),
             result_file: Default::default(),
-            zoom_generation: Default::default(),
             zoom_until: Default::default(),
             match_tries: Default::default(),
             tx: watch::Sender::new(ViewState {
@@ -279,43 +335,19 @@ impl Tracker {
         self.send_render(change).await
     }
 
-    /// The usual camera's zoom ("tele", "normal" or "wide"), changed
-    /// gradually over [`spectator::ZOOM_SECS`]. A newer zoom stops this one.
-    /// "free" leaves the field of view to whoever spectates.
+    /// The usual camera's zoom ("tele", "normal" or "wide"), changed at once:
+    /// steps in between looked shaky on the real game. "free" leaves the field
+    /// of view to whoever spectates.
     pub async fn set_zoom(&self, zoom: &str) -> Result<(), String> {
         if zoom == "free" {
-            // Stops a change on its way, and nothing more is sent.
-            self.zoom_generation.fetch_add(1, Ordering::SeqCst);
             self.tx.send_modify(|s| s.spectator.zoom = zoom.to_string());
             return Ok(());
         }
-        let to = spectator::zoom_fov(zoom).ok_or_else(|| format!("unknown zoom {zoom}"))?;
-        let previous = self.tx.borrow().spectator.zoom.clone();
+        let fov = spectator::zoom_fov(zoom).ok_or_else(|| format!("unknown zoom {zoom}"))?;
         self.tx.send_modify(|s| s.spectator.zoom = zoom.to_string());
-        // From where it is now (it may be mid-change).
-        let from = match self.client.render().await {
-            Ok(r) => r.get("fieldOfView").and_then(serde_json::Value::as_f64),
-            Err(_) => None,
-        }
-        .or_else(|| spectator::zoom_fov(&previous))
-        .unwrap_or(spectator::NORMAL_FOV);
-        let generation = self.zoom_generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let length = Duration::from_secs_f64(spectator::ZOOM_SECS);
-        *self.zoom_until.lock().unwrap() = Some(std::time::Instant::now() + length);
-        let start = std::time::Instant::now();
-        loop {
-            if self.zoom_generation.load(Ordering::SeqCst) != generation {
-                return Ok(()); // a newer zoom took over
-            }
-            let t = start.elapsed().as_secs_f64() / spectator::ZOOM_SECS;
-            let fov = spectator::eased_fov(from, to, t);
-            self.send_render(serde_json::json!({ "fieldOfView": fov }))
-                .await?;
-            if t >= 1.0 {
-                return Ok(());
-            }
-            tokio::time::sleep(ZOOM_STEP).await;
-        }
+        *self.zoom_until.lock().unwrap() = Some(std::time::Instant::now() + ZOOM_SETTLE);
+        self.send_render(serde_json::json!({ "fieldOfView": fov }))
+            .await
     }
 
     /// Sends a change to `/replay/render`; the error is shown too.
@@ -358,7 +390,7 @@ impl Tracker {
             return;
         };
         let mut want = spectator::broadcast_ui(clean);
-        // The zoom too, unless it is changing.
+        // The zoom too, unless it has only just been changed.
         let zooming = self
             .zoom_until
             .lock()
@@ -381,6 +413,346 @@ impl Tracker {
         if !diff.is_empty() {
             log::info!("spectator: setting the interface for broadcasting: {diff:?}");
             let _ = self.send_render(serde_json::Value::Object(diff)).await;
+        }
+    }
+
+    /// Shows the champions' status in turn, or stops and selects nothing.
+    pub async fn set_cycle_status(&self, on: bool) -> Result<(), String> {
+        self.tx.send_modify(|s| s.spectator.cycle_status = on);
+        {
+            let s = self.tx.borrow();
+            if on || s.spectator.pick.is_some() || s.spectator.selection_sent.is_none() {
+                return Ok(());
+            }
+        }
+        self.tx.send_modify(|s| s.spectator.selection_sent = None);
+        self.send_render(spectator::select("")).await
+    }
+
+    /// Picks a champion by hand: the game selects them (status, and the camera
+    /// if wanted) until another is picked or `None` lets go, which leaves the
+    /// camera to the game again.
+    pub async fn set_pick(&self, pick: Option<Pick>) -> Result<(), String> {
+        let Some(pick) = pick else {
+            self.tx.send_modify(|s| {
+                s.spectator.pick = None;
+                s.spectator.selection_sent = None;
+                s.spectator.taken_back = 0;
+            });
+            return self.send_render(spectator::release_pick()).await;
+        };
+        let name = self
+            .pick_name(&pick)
+            .ok_or_else(|| format!("{} が見つかりません", pick.champion))?;
+        // "Free" leaves the field of view as the game has it.
+        let current = if pick.camera && self.pick_fov(None).is_none() {
+            self.client.render().await.ok()
+        } else {
+            None
+        };
+        let fov = self
+            .pick_fov(current.as_ref())
+            .unwrap_or(spectator::NORMAL_FOV);
+        self.tx.send_modify(|s| {
+            s.spectator.pick = Some(pick.clone());
+            s.spectator.selection_sent = Some(name.clone());
+            s.spectator.target_source = None;
+        });
+        self.send_render(spectator::select_pick(&name, &pick, fov))
+            .await
+    }
+
+    /// The field of view a pick's camera gets: the zoom chosen in the Control
+    /// Panel (30, 50 or 60), or with "free" the one in the game's `render`.
+    fn pick_fov(&self, render: Option<&serde_json::Value>) -> Option<f64> {
+        let zoom = self.tx.borrow().spectator.zoom.clone();
+        spectator::zoom_fov(&zoom).or_else(|| render?.get("fieldOfView")?.as_f64())
+    }
+
+    fn pick_name(&self, pick: &Pick) -> Option<String> {
+        let players = self.players.lock().unwrap();
+        pick.player(&players)
+            .and_then(spectator::selection_name)
+            .map(str::to_string)
+    }
+
+    /// One look at whether the picked champion is still selected, selecting
+    /// them again if the game's auto camera took that away.
+    async fn hold_pick(&self, hold: &mut Option<Hold>, pick: Pick) {
+        let now = tokio::time::Instant::now();
+        if !hold.as_ref().is_some_and(|h| h.pick == pick) {
+            // Just sent by `set_pick`.
+            *hold = Some(Hold {
+                pick: pick.clone(),
+                reported: false,
+                retry: now + PICK_RETRY,
+                log: vec![now + PICK_RETRY * 5, now + PICK_RETRY],
+            });
+        }
+        let Some(hold) = hold else { return };
+        let Ok(render) = self.client.render().await else {
+            return;
+        };
+        if hold.log.last().is_some_and(|&at| at <= now) {
+            hold.log.pop();
+            log::info!(
+                "spectator: picked {:?}; the game: {}, {}, attached {}, camera at {}; all: {}",
+                pick.champion,
+                render["selectionName"],
+                render["cameraMode"],
+                render["cameraAttached"],
+                render["cameraPosition"],
+                render,
+            );
+        }
+        // The camera no longer following them counts as taken away too.
+        let let_go = pick.camera
+            && (render["cameraAttached"] == false
+                || render["cameraMode"]
+                    .as_str()
+                    .is_some_and(|mode| mode != spectator::PICK_CAMERA));
+        let selected = !let_go && {
+            let players = self.players.lock().unwrap();
+            let name = render.get("selectionName").and_then(|n| n.as_str());
+            match (
+                name.and_then(|n| spectator::player_called(n, &players)),
+                pick.player(&players),
+            ) {
+                (Some(selected), Some(picked)) => spectator::same_player(selected, picked),
+                _ => false,
+            }
+        };
+        if selected {
+            hold.reported = true;
+            return;
+        }
+        if !hold.reported && now < hold.retry {
+            return;
+        }
+        if hold.reported {
+            // Held, then taken away: the game's auto camera is on behind it.
+            self.tx.send_modify(|s| s.spectator.taken_back += 1);
+            let taken = self.tx.borrow().spectator.taken_back;
+            if taken == 1 || taken.is_multiple_of(20) {
+                log::info!(
+                    "spectator: the game took {:?} away ({taken} times); the game: {}, {}, attached {}",
+                    pick.champion,
+                    render["selectionName"],
+                    render["cameraMode"],
+                    render["cameraAttached"],
+                );
+            }
+        }
+        hold.reported = false;
+        hold.retry = now + PICK_RETRY;
+        let Some(name) = self.pick_name(&pick) else {
+            return;
+        };
+        // Let go, or another picked, while the game was answering.
+        if self.tx.borrow().spectator.pick.as_ref() != Some(&pick) {
+            return;
+        }
+        self.tx.send_if_modified(|s| {
+            let changed = s.spectator.selection_sent.as_ref() != Some(&name);
+            s.spectator.selection_sent = Some(name.clone());
+            changed
+        });
+        let fov = self
+            .pick_fov(Some(&render))
+            .unwrap_or(spectator::NORMAL_FOV);
+        let _ = self
+            .send_render(spectator::select_pick(&name, &pick, fov))
+            .await;
+        // The same while this was on its way: it may have come last.
+        let now_picked = self.tx.borrow().spectator.pick.clone();
+        if now_picked.as_ref() != Some(&pick) {
+            let _ = self.set_pick(now_picked).await;
+        }
+    }
+
+    pub fn set_status_mode(&self, mode: StatusMode) {
+        self.tx.send_modify(|s| {
+            s.spectator.status_mode = mode;
+            s.spectator.target_source = None;
+        });
+    }
+
+    /// The name that selects the `turn`th champion: blue's in lane order, then
+    /// red's. `None` while they aren't to be shown in turn or there is no
+    /// such name.
+    fn status_name(&self, turn: usize) -> Option<String> {
+        {
+            let s = self.tx.borrow();
+            let in_turn = shows_status(&s) && s.spectator.status_mode == StatusMode::Turns;
+            if !in_turn {
+                return None;
+            }
+        }
+        let players = self.players.lock().unwrap();
+        let mut order = roster::lane_order(&players, "ORDER");
+        order.extend(roster::lane_order(&players, "CHAOS"));
+        let names: Vec<_> = order
+            .iter()
+            .filter_map(|p| spectator::selection_name(p))
+            .collect();
+        (!names.is_empty()).then(|| names[turn % names.len()].to_string())
+    }
+
+    async fn select_champion(&self, name: &str) {
+        let _ = self.send_render(spectator::select(name)).await;
+        // Switched off meanwhile: this may have come after letting go. (A
+        // champion picked by hand meanwhile is sent again by `hold_pick`.)
+        let off = {
+            let s = self.tx.borrow();
+            !s.spectator.cycle_status && s.spectator.pick.is_none()
+        };
+        if off {
+            let _ = self.send_render(spectator::select("")).await;
+        }
+    }
+
+    /// One look at whom the game's camera is on, selecting them if that isn't
+    /// whose status shows. The auto camera's cut takes the selection away;
+    /// the game may name the new one itself, else it is the closest to the
+    /// middle of the picture.
+    async fn follow_camera(&self, follow: &mut Follow) {
+        let Ok(render) = self.client.render().await else {
+            return;
+        };
+        let players = self.players.lock().unwrap().clone();
+        let selection = render
+            .get("selectionName")
+            .and_then(|n| n.as_str())
+            .unwrap_or_default();
+        let selected = spectator::player_called(selection, &players);
+        let current = follow.target.clone();
+        let is_current = |p: &Player| {
+            current
+                .as_ref()
+                .is_some_and(|c| spectator::same_player(c, p))
+        };
+        if selected.is_some_and(is_current) {
+            follow.reported = true;
+        } else if let Some(p) = selected {
+            self.follow(follow, p, TargetSource::Selection).await;
+            return;
+        }
+        let lost = follow.reported && selected.is_none();
+        let now = tokio::time::Instant::now();
+        if !lost && follow.look.is_some_and(|look| now < look) {
+            return;
+        }
+        follow.look = Some(now + TARGET_CHECK);
+        let found = match self.client.heroes().await {
+            Ok(heroes) => {
+                let found = spectator::on_camera(&render, &heroes, &players, current.as_ref());
+                if found.is_none() {
+                    let start: String = heroes.to_string().chars().take(600).collect();
+                    follow.log("nobody on camera; objects: ".to_string(), &start);
+                }
+                found
+            }
+            Err(e) => {
+                follow.log("no positions: ".to_string(), &e.to_string());
+                None
+            }
+        };
+        match found {
+            Some(p) if is_current(p) && selected.is_some() => {}
+            Some(p) => self.follow(follow, p, TargetSource::Position).await,
+            // Selected still, only not in the picture (or not known to be).
+            None if selected.is_some() => {}
+            None => {
+                follow.target = None;
+                follow.reported = false;
+                self.tx.send_if_modified(|s| {
+                    s.spectator.selection_sent = None;
+                    s.spectator.target_source.take().is_some()
+                });
+            }
+        }
+    }
+
+    /// Shows this player's status from now on.
+    async fn follow(&self, follow: &mut Follow, p: &Player, source: TargetSource) {
+        let Some(name) = spectator::selection_name(p) else {
+            return;
+        };
+        follow.target = Some(p.clone());
+        follow.reported = false;
+        self.tx.send_modify(|s| {
+            s.spectator.selection_sent = Some(name.to_string());
+            s.spectator.target_source = Some(source);
+        });
+        if source == TargetSource::Selection {
+            // Selected by the game, which doesn't show the status: let go
+            // first, so that selecting it isn't nothing new.
+            let _ = self.send_render(spectator::select("")).await;
+        }
+        self.select_champion(name).await;
+    }
+
+    /// Selects the next champion every [`STATUS_INTERVAL`] while that is on,
+    /// and again whenever the game selects another one in between (its auto
+    /// camera does); or follows the camera ([`Self::follow_camera`]). One picked
+    /// by hand comes before both ([`Self::hold_pick`]). Runs for the app's
+    /// lifetime.
+    pub async fn run_status_cycle(&self) {
+        let mut turn = 0;
+        // Whether the game reports a selection by the name sent. Until it has,
+        // a different name doesn't mean that another champion is selected.
+        let mut reported = false;
+        let mut follow = Follow::default();
+        let mut hold = None;
+        let mut changes = self.tx.subscribe();
+        loop {
+            let pick = {
+                let s = self.tx.borrow();
+                let playing = s.tracking && s.connected;
+                playing.then(|| s.spectator.pick.clone()).flatten()
+            };
+            if let Some(pick) = pick {
+                self.hold_pick(&mut hold, pick).await;
+                tokio::time::sleep(STATUS_CHECK).await;
+                continue;
+            }
+            hold = None;
+            let on_camera = {
+                let s = self.tx.borrow();
+                shows_status(&s) && s.spectator.status_mode == StatusMode::Camera
+            };
+            if on_camera {
+                self.follow_camera(&mut follow).await;
+                tokio::time::sleep(STATUS_CHECK).await;
+                continue;
+            }
+            follow = Follow::default();
+            let Some(name) = self.status_name(turn) else {
+                // Nothing to do until something changes: a pick is held from
+                // the start, as the auto camera may take it at once.
+                changes.mark_unchanged();
+                let _ = tokio::time::timeout(Duration::from_millis(500), changes.changed()).await;
+                continue;
+            };
+            turn += 1;
+            self.tx
+                .send_modify(|s| s.spectator.selection_sent = Some(name.clone()));
+            self.select_champion(&name).await;
+            let next = tokio::time::Instant::now() + STATUS_INTERVAL;
+            while tokio::time::Instant::now() < next {
+                tokio::time::sleep(STATUS_CHECK).await;
+                let render = self.client.render().await;
+                if self.status_name(turn).is_none() {
+                    break;
+                }
+                let Ok(render) = render else { continue };
+                let selected = render.get("selectionName").and_then(|n| n.as_str());
+                if selected == Some(&name) {
+                    reported = true;
+                } else if reported {
+                    self.select_champion(&name).await;
+                }
+            }
         }
     }
 
@@ -1052,6 +1424,10 @@ impl Tracker {
             }
             *self.last_recorded.lock().unwrap() = None;
             self.gold.lock().unwrap().clear();
+            self.tx.send_modify(|s| {
+                s.spectator.pick = None;
+                s.spectator.taken_back = 0;
+            });
         }
         if let Some(previous) = previous_time.filter(|&t| stats.game_time + 3.0 < t) {
             log::info!(
@@ -1194,6 +1570,268 @@ mod tests {
                 .clone();
             assert!(state.game.is_some_and(|g| !g.events.is_empty()));
         });
+    }
+
+    #[test]
+    fn the_champions_status_shows_blue_first_and_not_on_the_clean_screen() {
+        let t = tracker("http://localhost");
+        let player = |team: &str, position: &str, name: &str| Player {
+            team: team.to_string(),
+            position: position.to_string(),
+            riot_id_game_name: name.to_string(),
+            ..Player::default()
+        };
+        *t.players.lock().unwrap() = vec![
+            player("CHAOS", "TOP", "r1"),
+            player("ORDER", "JUNGLE", "b2"),
+            player("ORDER", "TOP", "b1"),
+        ];
+        assert_eq!(t.status_name(0), None);
+        t.tx.send_modify(|s| {
+            s.tracking = true;
+            s.connected = true;
+            s.spectator.cycle_status = true;
+        });
+        let names: Vec<_> = (0..4).filter_map(|i| t.status_name(i)).collect();
+        assert_eq!(names, ["b1", "b2", "r1", "b1"]);
+        t.tx.send_modify(|s| s.spectator.clean_wanted = true);
+        assert_eq!(t.status_name(0), None);
+    }
+
+    #[test]
+    fn a_champion_stays_selected_without_the_camera_until_off() {
+        use axum::{routing::get, Json, Router};
+        tauri::async_runtime::block_on(async {
+            let (sent, mut got) = tokio::sync::mpsc::unbounded_channel();
+            // The game: b1 is read once, then its auto camera selects r1.
+            let selected = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+            let read = selected.clone();
+            let router = Router::new().route(
+                "/replay/render",
+                get(move || async move {
+                    let name = std::mem::replace(&mut *read.lock().unwrap(), "r1".to_string());
+                    Json(serde_json::json!({ "selectionName": name }))
+                })
+                .post(move |Json(change): Json<serde_json::Value>| async move {
+                    *selected.lock().unwrap() =
+                        change["selectionName"].as_str().unwrap().to_string();
+                    sent.send(change.clone()).unwrap();
+                    Json(change)
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/liveclientdata", listener.local_addr().unwrap());
+            tauri::async_runtime::spawn(async move { axum::serve(listener, router).await });
+            let t = std::sync::Arc::new(tracker(&url));
+            *t.players.lock().unwrap() = vec![Player {
+                team: "ORDER".to_string(),
+                riot_id_game_name: "b1".to_string(),
+                ..Player::default()
+            }];
+            t.tx.send_modify(|s| {
+                s.tracking = true;
+                s.connected = true;
+            });
+            let cycle = t.clone();
+            tauri::async_runtime::spawn(async move { cycle.run_status_cycle().await });
+            t.set_cycle_status(true).await.unwrap();
+            let wait = Duration::from_secs(5);
+            // Selected, and again after the auto camera took it, well before
+            // the next champion's turn.
+            for _ in 0..2 {
+                let change = tokio::time::timeout(wait, got.recv()).await.unwrap();
+                assert_eq!(
+                    change.unwrap(),
+                    serde_json::json!({ "selectionName": "b1", "cameraAttached": false })
+                );
+            }
+            t.set_cycle_status(false).await.unwrap();
+            tokio::time::sleep(STATUS_CHECK * 3).await;
+            let mut last = None;
+            while let Ok(change) = got.try_recv() {
+                last = Some(change);
+            }
+            assert_eq!(last.unwrap()["selectionName"], "");
+        });
+    }
+
+    #[test]
+    fn a_picked_champion_stays_selected_until_let_go() {
+        use axum::{routing::get, Json, Router};
+        use serde_json::json;
+        tauri::async_runtime::block_on(async {
+            let (sent, mut got) = tokio::sync::mpsc::unbounded_channel();
+            // The game: a selection is read once, then its auto camera takes it.
+            let selected = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+            let read = selected.clone();
+            let router = Router::new().route(
+                "/replay/render",
+                get(move || async move {
+                    let name = std::mem::take(&mut *read.lock().unwrap());
+                    Json(json!({ "selectionName": name }))
+                })
+                .post(move |Json(change): Json<serde_json::Value>| async move {
+                    *selected.lock().unwrap() =
+                        change["selectionName"].as_str().unwrap().to_string();
+                    sent.send(change.clone()).unwrap();
+                    Json(change)
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/liveclientdata", listener.local_addr().unwrap());
+            tauri::async_runtime::spawn(async move { axum::serve(listener, router).await });
+            let t = std::sync::Arc::new(tracker(&url));
+            // The same champion on both teams.
+            let player = |team: &str, name: &str| Player {
+                team: team.to_string(),
+                champion_name: "Ahri".to_string(),
+                riot_id_game_name: name.to_string(),
+                riot_id: format!("{name}#1"),
+                ..Player::default()
+            };
+            *t.players.lock().unwrap() = vec![player("ORDER", "b1"), player("CHAOS", "r1")];
+            t.tx.send_modify(|s| {
+                s.tracking = true;
+                s.connected = true;
+            });
+            let cycle = t.clone();
+            tauri::async_runtime::spawn(async move { cycle.run_status_cycle().await });
+            let pick = |champion: &str, camera: bool| {
+                Some(Pick {
+                    side: TeamSide::Red,
+                    champion: champion.to_string(),
+                    camera,
+                })
+            };
+            assert!(t.set_pick(pick("Zac", true)).await.is_err());
+            let wait = Duration::from_secs(5);
+            for camera in [true, false] {
+                t.set_pick(pick("Ahri", camera)).await.unwrap();
+                let want = spectator::select_pick(
+                    "r1",
+                    &pick("Ahri", camera).unwrap(),
+                    spectator::NORMAL_FOV,
+                );
+                // Sent, and again after the auto camera took it.
+                let mut times = 0;
+                while times < 2 {
+                    let change = tokio::time::timeout(wait, got.recv()).await.unwrap();
+                    times += usize::from(change.unwrap() == want);
+                }
+            }
+            assert!(t.snapshot().spectator.taken_back > 0);
+            t.set_pick(None).await.unwrap();
+            assert_eq!(t.snapshot().spectator.taken_back, 0);
+            tokio::time::sleep(STATUS_CHECK * 4).await;
+            let mut last = None;
+            while let Ok(change) = got.try_recv() {
+                last = Some(change);
+            }
+            assert_eq!(last.unwrap(), spectator::release_pick());
+            assert_eq!(t.snapshot().spectator.pick, None);
+        });
+    }
+
+    /// The game of the camera tests: what it shows, its champions' places,
+    /// and the names it was told to select.
+    #[derive(Default)]
+    struct CameraGame {
+        selection: String,
+        camera_x: f64,
+        positions: bool,
+        sent: Vec<String>,
+    }
+
+    /// Follows the camera from Ahri (x 1000) to Zac (x 9000), where the cut
+    /// leaves `after_cut` selected: the names selected, and how each was found.
+    fn followed(after_cut: &str, positions: bool) -> (Vec<String>, Option<TargetSource>) {
+        use axum::{http::StatusCode, routing::get, Json, Router};
+        use serde_json::json;
+        type Game = std::sync::Arc<std::sync::Mutex<CameraGame>>;
+        tauri::async_runtime::block_on(async {
+            let game = Game::default();
+            *game.lock().unwrap() = CameraGame {
+                camera_x: 1000.0,
+                positions,
+                ..CameraGame::default()
+            };
+            let (read, write, heroes) = (game.clone(), game.clone(), game.clone());
+            let router = Router::new()
+                .route(
+                    "/replay/render",
+                    get(move || async move {
+                        let g = read.lock().unwrap();
+                        Json(json!({
+                            "selectionName": g.selection,
+                            "cameraPosition": { "x": g.camera_x, "y": 1900.0, "z": 0.0 },
+                            "cameraRotation": { "x": 0.0, "y": 56.0, "z": 0.0 },
+                        }))
+                    })
+                    .post(move |Json(change): Json<serde_json::Value>| async move {
+                        let name = change["selectionName"].as_str().unwrap().to_string();
+                        let mut g = write.lock().unwrap();
+                        g.selection = name.clone();
+                        g.sent.push(name);
+                        Json(change)
+                    }),
+                )
+                .route(
+                    "/replay/objects",
+                    get(move || async move {
+                        let hero = |name: &str, x: f64| json!({ "characterName": name, "position": { "x": x, "y": 0.0, "z": 1280.0 } });
+                        let found = heroes.lock().unwrap().positions;
+                        let status = if found { StatusCode::OK } else { StatusCode::NOT_FOUND };
+                        (status, Json(json!({ "objects": [hero("Ahri", 1000.0), hero("Zac", 9000.0)] })))
+                    }),
+                );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/liveclientdata", listener.local_addr().unwrap());
+            tauri::async_runtime::spawn(async move { axum::serve(listener, router).await });
+            let t = tracker(&url);
+            let player = |champion: &str, name: &str| Player {
+                team: "ORDER".to_string(),
+                champion_name: champion.to_string(),
+                raw_champion_name: format!("game_character_displayname_{champion}"),
+                riot_id_game_name: name.to_string(),
+                ..Player::default()
+            };
+            *t.players.lock().unwrap() = vec![player("Ahri", "p1"), player("Zac", "p2")];
+            t.tx.send_modify(|s| {
+                s.tracking = true;
+                s.connected = true;
+                s.spectator.cycle_status = true;
+            });
+            t.set_status_mode(StatusMode::Camera);
+            let mut follow = Follow::default();
+            for _ in 0..3 {
+                t.follow_camera(&mut follow).await;
+            }
+            {
+                let mut g = game.lock().unwrap();
+                g.selection = after_cut.to_string();
+                g.camera_x = 9000.0;
+            }
+            for _ in 0..3 {
+                t.follow_camera(&mut follow).await;
+            }
+            let sent = game.lock().unwrap().sent.clone();
+            let source = t.snapshot().spectator.target_source;
+            (sent, source)
+        })
+    }
+
+    #[test]
+    fn the_status_follows_the_camera() {
+        // By position: each is selected once, not again and again.
+        let (sent, source) = followed("", true);
+        assert_eq!(sent, ["p1", "p2"]);
+        assert_eq!(source, Some(TargetSource::Position));
+        // By the name the game gives after the cut, positions or not.
+        let (sent, source) = followed("Zac", false);
+        assert_eq!(sent, ["", "p2"]);
+        assert_eq!(source, Some(TargetSource::Selection));
+        // Neither: nobody is guessed.
+        assert_eq!(followed("", false), (vec![], None));
     }
 
     /// A Japanese client whose player list lacks some internal names, as in
