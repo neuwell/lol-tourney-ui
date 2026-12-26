@@ -6,7 +6,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 #[cfg(test)]
@@ -51,8 +50,9 @@ const PICK_RETRY: Duration = Duration::from_secs(1);
 /// The clean screen changes the game's interface and the overlay's stats
 /// panel this far apart.
 const CLEAN_STAGGER: Duration = Duration::from_secs(1);
-/// Between the steps of a zoom change.
-const ZOOM_STEP: Duration = Duration::from_secs(1);
+/// After a zoom change, the game may still read as before for a moment: not
+/// a change by hand.
+const ZOOM_SETTLE: Duration = Duration::from_secs(1);
 /// Champion select moves faster than the game state: a hover lasts a moment.
 const DRAFT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -206,7 +206,6 @@ pub struct Tracker {
     result_file: std::sync::Mutex<Option<PathBuf>>,
     /// The zoom being changed (each change counts up; an older one stops),
     /// and until when: the broadcast setting leaves the field of view alone meanwhile.
-    zoom_generation: std::sync::atomic::AtomicU64,
     zoom_until: std::sync::Mutex<Option<std::time::Instant>>,
     /// Fetching the match history after the game: when last tried, and how
     /// many times.
@@ -249,7 +248,6 @@ impl Tracker {
             gold: Default::default(),
             players: Default::default(),
             result_file: Default::default(),
-            zoom_generation: Default::default(),
             zoom_until: Default::default(),
             match_tries: Default::default(),
             tx: watch::Sender::new(ViewState {
@@ -337,40 +335,19 @@ impl Tracker {
         self.send_render(change).await
     }
 
-    /// The usual camera's zoom ("tele", "normal" or "wide"), changed in
-    /// [`spectator::ZOOM_STEPS`] steps, the first at once. A newer zoom stops this one.
-    /// "free" leaves the field of view to whoever spectates.
+    /// The usual camera's zoom ("tele", "normal" or "wide"), changed at once:
+    /// steps in between looked shaky on the real game. "free" leaves the field
+    /// of view to whoever spectates.
     pub async fn set_zoom(&self, zoom: &str) -> Result<(), String> {
         if zoom == "free" {
-            // Stops a change on its way, and nothing more is sent.
-            self.zoom_generation.fetch_add(1, Ordering::SeqCst);
             self.tx.send_modify(|s| s.spectator.zoom = zoom.to_string());
             return Ok(());
         }
-        let to = spectator::zoom_fov(zoom).ok_or_else(|| format!("unknown zoom {zoom}"))?;
-        let previous = self.tx.borrow().spectator.zoom.clone();
+        let fov = spectator::zoom_fov(zoom).ok_or_else(|| format!("unknown zoom {zoom}"))?;
         self.tx.send_modify(|s| s.spectator.zoom = zoom.to_string());
-        // From where it is now (it may be mid-change).
-        let from = match self.client.render().await {
-            Ok(r) => r.get("fieldOfView").and_then(serde_json::Value::as_f64),
-            Err(_) => None,
-        }
-        .or_else(|| spectator::zoom_fov(&previous))
-        .unwrap_or(spectator::NORMAL_FOV);
-        let generation = self.zoom_generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let length = ZOOM_STEP * spectator::ZOOM_STEPS;
-        *self.zoom_until.lock().unwrap() = Some(std::time::Instant::now() + length);
-        let mut tick = tokio::time::interval(ZOOM_STEP);
-        for step in 1..=spectator::ZOOM_STEPS {
-            tick.tick().await;
-            if self.zoom_generation.load(Ordering::SeqCst) != generation {
-                return Ok(()); // a newer zoom took over
-            }
-            let fov = spectator::zoom_step(from, to, step);
-            self.send_render(serde_json::json!({ "fieldOfView": fov }))
-                .await?;
-        }
-        Ok(())
+        *self.zoom_until.lock().unwrap() = Some(std::time::Instant::now() + ZOOM_SETTLE);
+        self.send_render(serde_json::json!({ "fieldOfView": fov }))
+            .await
     }
 
     /// Sends a change to `/replay/render`; the error is shown too.
@@ -413,7 +390,7 @@ impl Tracker {
             return;
         };
         let mut want = spectator::broadcast_ui(clean);
-        // The zoom too, unless it is changing.
+        // The zoom too, unless it has only just been changed.
         let zooming = self
             .zoom_until
             .lock()

@@ -7,9 +7,9 @@
 //!   announcements stay, since the screen reading (OCR) reads them.
 //! - The clean screen: also no scoreboard, champion frames, target or
 //!   callouts, only the minimap (the overlay's stats panel slides away too).
-//! - The field of view: telephoto, normal or wide ([`zoom_fov`]), changed
-//!   a step a second by the caller ([`zoom_step`]); or free, left to whoever
-//!   spectates ([`changed_by_hand`] switches to it).
+//! - The field of view: telephoto, normal or wide ([`zoom_fov`]), changed at
+//!   once; or free, left to whoever spectates ([`changed_by_hand`] switches
+//!   to it).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -264,8 +264,6 @@ pub const GAME_FOV: f64 = 40.0;
 pub const TELE_FOV: f64 = 30.0;
 pub const NORMAL_FOV: f64 = 50.0;
 pub const WIDE_FOV: f64 = 60.0;
-/// A zoom changes in this many steps, one a second.
-pub const ZOOM_STEPS: u32 = 5;
 
 /// The field of view of a zoom ("tele", "normal" or "wide"); `None` for
 /// "free" (left alone) or anything else.
@@ -283,13 +281,6 @@ pub fn zoom_fov(zoom: &str) -> Option<f64> {
 /// sets it again).
 pub fn changed_by_hand(current: Option<f64>, wanted: f64) -> bool {
     current.is_some_and(|fov| (fov - wanted).abs() > 0.5 && (fov - GAME_FOV).abs() > 0.5)
-}
-
-/// The field of view after `step` (1 to [`ZOOM_STEPS`]) of the way from `from`
-/// to `to`. Equal steps with nothing in between: many small changes are hard
-/// on the eyes.
-pub fn zoom_step(from: f64, to: f64, step: u32) -> f64 {
-    from + (to - from) * f64::from(step) / f64::from(ZOOM_STEPS)
 }
 
 #[cfg(test)]
@@ -407,16 +398,12 @@ mod tests {
     }
 
     #[test]
-    fn zooms_change_in_equal_steps() {
+    fn zooms_and_zooming_by_hand() {
         assert_eq!(zoom_fov("tele"), Some(30.0));
         assert_eq!(zoom_fov("normal"), Some(50.0));
         assert_eq!(zoom_fov("wide"), Some(60.0));
         assert_eq!(zoom_fov("x"), None);
         assert_eq!(zoom_fov("free"), None);
-        let steps: Vec<f64> = (1..=ZOOM_STEPS)
-            .map(|step| zoom_step(50.0, 30.0, step))
-            .collect();
-        assert_eq!(steps, [46.0, 42.0, 38.0, 34.0, 30.0]);
         // Someone zoomed by hand: left alone; a new game's own 40 is not that.
         assert!(changed_by_hand(Some(45.0), 50.0));
         assert!(!changed_by_hand(Some(50.0), 50.0));
