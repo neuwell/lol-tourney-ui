@@ -460,6 +460,7 @@ impl Tracker {
             self.tx.send_modify(|s| {
                 s.spectator.pick = None;
                 s.spectator.selection_sent = None;
+                s.spectator.taken_back = 0;
             });
             return self.send_render(spectator::release_pick()).await;
         };
@@ -510,7 +511,12 @@ impl Tracker {
                 render,
             );
         }
-        let let_go = pick.camera && render["cameraAttached"] == false;
+        // The camera no longer following them counts as taken away too.
+        let let_go = pick.camera
+            && (render["cameraAttached"] == false
+                || render["cameraMode"]
+                    .as_str()
+                    .is_some_and(|mode| mode != spectator::PICK_CAMERA));
         let selected = !let_go && {
             let players = self.players.lock().unwrap();
             let name = render.get("selectionName").and_then(|n| n.as_str());
@@ -528,6 +534,20 @@ impl Tracker {
         }
         if !hold.reported && now < hold.retry {
             return;
+        }
+        if hold.reported {
+            // Held, then taken away: the game's auto camera is on behind it.
+            self.tx.send_modify(|s| s.spectator.taken_back += 1);
+            let taken = self.tx.borrow().spectator.taken_back;
+            if taken == 1 || taken.is_multiple_of(20) {
+                log::info!(
+                    "spectator: the game took {:?} away ({taken} times); the game: {}, {}, attached {}",
+                    pick.champion,
+                    render["selectionName"],
+                    render["cameraMode"],
+                    render["cameraAttached"],
+                );
+            }
         }
         hold.reported = false;
         hold.retry = now + PICK_RETRY;
@@ -685,6 +705,7 @@ impl Tracker {
         let mut reported = false;
         let mut follow = Follow::default();
         let mut hold = None;
+        let mut changes = self.tx.subscribe();
         loop {
             let pick = {
                 let s = self.tx.borrow();
@@ -708,7 +729,10 @@ impl Tracker {
             }
             follow = Follow::default();
             let Some(name) = self.status_name(turn) else {
-                tokio::time::sleep(Duration::from_millis(500)).await;
+                // Nothing to do until something changes: a pick is held from
+                // the start, as the auto camera may take it at once.
+                changes.mark_unchanged();
+                let _ = tokio::time::timeout(Duration::from_millis(500), changes.changed()).await;
                 continue;
             };
             turn += 1;
@@ -1401,7 +1425,10 @@ impl Tracker {
             }
             *self.last_recorded.lock().unwrap() = None;
             self.gold.lock().unwrap().clear();
-            self.tx.send_modify(|s| s.spectator.pick = None);
+            self.tx.send_modify(|s| {
+                s.spectator.pick = None;
+                s.spectator.taken_back = 0;
+            });
         }
         if let Some(previous) = previous_time.filter(|&t| stats.game_time + 3.0 < t) {
             log::info!(
@@ -1689,7 +1716,9 @@ mod tests {
                     times += usize::from(change.unwrap() == want);
                 }
             }
+            assert!(t.snapshot().spectator.taken_back > 0);
             t.set_pick(None).await.unwrap();
+            assert_eq!(t.snapshot().spectator.taken_back, 0);
             tokio::time::sleep(STATUS_CHECK * 4).await;
             let mut last = None;
             while let Ok(change) = got.try_recv() {

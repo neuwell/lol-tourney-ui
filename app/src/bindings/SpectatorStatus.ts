@@ -43,6 +43,11 @@ cycle_status: boolean,
  */
 pick: Pick | null, 
 /**
+ * How many times the game took a pick away (its auto camera, still on
+ * behind it), counted until letting go; each time it is made again.
+ */
+taken_back: number, 
+/**
  * Whose status that is.
  */
 status_mode: StatusMode, 

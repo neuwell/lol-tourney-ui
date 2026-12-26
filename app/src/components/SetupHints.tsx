@@ -107,7 +107,16 @@ const currentHints = (state: ViewState, recorder: RecorderStatus | undefined): S
     ];
   }
   const hints = [gameHint(state)];
-  if (state.connected && !state.spectator.available) {
+  if (state.spectator.pick && state.spectator.taken_back > 0) {
+    hints.push({
+      id: "auto-camera",
+      title: `オートカメラが動いています（${state.spectator.taken_back} 回、選び直しました）`,
+      action: "ゲーム画面の左下の「オートカメラ」を、手動のカメラに切り替えてください",
+      detail:
+        "チャンピオンを選んでいても、ゲームのオートカメラが裏で動いていると、カメラと選択を取り戻されます。そのたびにアプリが選び直すので表示は保ちますが、左下のステータスが一瞬消え、カメラが揺れます。毎回オートカメラなしで始めるには、game.cfg の [Replay] に EnableDirectedCamera=0 を書き、ゲームを開き直してください（ほかのアプリで使われている設定で、このアプリでは実機未確認です）。",
+      now: true,
+    });
+  } else if (state.connected && !state.spectator.available) {
     hints.push({
       id: "replay-api",
       title: "観戦画面を操作できません",

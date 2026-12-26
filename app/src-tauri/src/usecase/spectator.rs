@@ -143,17 +143,38 @@ impl Pick {
     }
 }
 
-/// Selects the picked champion by name, the camera following if wanted.
-/// The camera mode is left as it is: with the game's auto camera off, the
-/// usual overhead camera follows (tried on the real game); with it on, the
-/// auto camera may take the camera back.
+/// The camera mode a pick follows the champion with.
+pub const PICK_CAMERA: &str = "fps";
+
+/// Selects the picked champion by name, the camera following if wanted: the
+/// `fps` camera hung above and behind them, looking down as the usual camera
+/// does (the values tried on the real game). Without the camera, the usual
+/// overhead camera again, following nobody.
 pub fn select_pick(name: &str, pick: &Pick) -> Value {
-    json!({ "selectionName": name, "cameraAttached": pick.camera })
+    if !pick.camera {
+        return overhead(name);
+    }
+    json!({
+        "selectionName": name,
+        "cameraMode": PICK_CAMERA,
+        "cameraAttached": true,
+        "selectionOffset": { "x": 0.0, "y": 1800.0, "z": -1200.0 },
+        "cameraRotation": { "x": 0.0, "y": 56.0, "z": 0.0 },
+    })
 }
 
-/// Lets the picked champion go: following nobody, the camera where it is.
+/// Lets the picked champion go: the usual overhead camera, following nobody.
 pub fn release_pick() -> Value {
-    select("")
+    overhead("")
+}
+
+fn overhead(name: &str) -> Value {
+    json!({
+        "selectionName": name,
+        "cameraMode": "top",
+        "cameraAttached": false,
+        "selectionOffset": { "x": 0.0, "y": 0.0, "z": 0.0 },
+    })
 }
 
 /// Selects a champion, so the game shows its status at the bottom left,
@@ -185,6 +206,9 @@ pub struct SpectatorStatus {
     pub cycle_status: bool,
     /// Picked by hand: before the automatic ones, until let go.
     pub pick: Option<Pick>,
+    /// How many times the game took a pick away (its auto camera, still on
+    /// behind it), counted until letting go; each time it is made again.
+    pub taken_back: u32,
     /// Whose status that is.
     pub status_mode: StatusMode,
     /// How the champion the camera is on was found; `null` while it isn't known.
@@ -312,13 +336,21 @@ mod tests {
             camera,
         };
         let follow = select_pick("Faker", &pick(true));
-        assert_eq!(
-            follow,
-            serde_json::json!({ "selectionName": "Faker", "cameraAttached": true })
-        );
+        assert_eq!(follow["selectionName"], "Faker");
+        assert_eq!(follow["cameraMode"], "fps");
+        assert_eq!(follow["cameraAttached"], true);
+        // Above and behind, looking down.
+        assert_eq!(follow["selectionOffset"]["y"], 1800.0);
+        assert_eq!(follow["selectionOffset"]["z"], -1200.0);
+        assert_eq!(follow["cameraRotation"]["y"], 56.0);
+        // Without the camera, and letting go: the usual camera again.
         let status = select_pick("Faker", &pick(false));
-        assert_eq!(status, select("Faker"));
-        assert_eq!(release_pick(), select(""));
+        assert_eq!(status["selectionName"], "Faker");
+        assert_eq!(status["cameraMode"], "top");
+        assert_eq!(status["cameraAttached"], false);
+        assert_eq!(status["selectionOffset"]["y"], 0.0);
+        assert_eq!(release_pick()["selectionName"], "");
+        assert_eq!(release_pick()["cameraMode"], "top");
     }
 
     #[test]
