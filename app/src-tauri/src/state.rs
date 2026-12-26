@@ -467,12 +467,29 @@ impl Tracker {
         let name = self
             .pick_name(&pick)
             .ok_or_else(|| format!("{} が見つかりません", pick.champion))?;
+        // "Free" leaves the field of view as the game has it.
+        let current = if pick.camera && self.pick_fov(None).is_none() {
+            self.client.render().await.ok()
+        } else {
+            None
+        };
+        let fov = self
+            .pick_fov(current.as_ref())
+            .unwrap_or(spectator::NORMAL_FOV);
         self.tx.send_modify(|s| {
             s.spectator.pick = Some(pick.clone());
             s.spectator.selection_sent = Some(name.clone());
             s.spectator.target_source = None;
         });
-        self.send_render(spectator::select_pick(&name, &pick)).await
+        self.send_render(spectator::select_pick(&name, &pick, fov))
+            .await
+    }
+
+    /// The field of view a pick's camera gets: the zoom chosen in the Control
+    /// Panel (30, 50 or 60), or with "free" the one in the game's `render`.
+    fn pick_fov(&self, render: Option<&serde_json::Value>) -> Option<f64> {
+        let zoom = self.tx.borrow().spectator.zoom.clone();
+        spectator::zoom_fov(&zoom).or_else(|| render?.get("fieldOfView")?.as_f64())
     }
 
     fn pick_name(&self, pick: &Pick) -> Option<String> {
@@ -563,7 +580,12 @@ impl Tracker {
             s.spectator.selection_sent = Some(name.clone());
             changed
         });
-        let _ = self.send_render(spectator::select_pick(&name, &pick)).await;
+        let fov = self
+            .pick_fov(Some(&render))
+            .unwrap_or(spectator::NORMAL_FOV);
+        let _ = self
+            .send_render(spectator::select_pick(&name, &pick, fov))
+            .await;
         // The same while this was on its way: it may have come last.
         let now_picked = self.tx.borrow().spectator.pick.clone();
         if now_picked.as_ref() != Some(&pick) {
@@ -1708,7 +1730,11 @@ mod tests {
             let wait = Duration::from_secs(5);
             for camera in [true, false] {
                 t.set_pick(pick("Ahri", camera)).await.unwrap();
-                let want = spectator::select_pick("r1", &pick("Ahri", camera).unwrap());
+                let want = spectator::select_pick(
+                    "r1",
+                    &pick("Ahri", camera).unwrap(),
+                    spectator::NORMAL_FOV,
+                );
                 // Sent, and again after the auto camera took it.
                 let mut times = 0;
                 while times < 2 {

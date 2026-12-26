@@ -148,9 +148,10 @@ pub const PICK_CAMERA: &str = "fps";
 
 /// Selects the picked champion by name, the camera following if wanted: the
 /// `fps` camera hung above and behind them, looking down as the usual camera
-/// does (the values tried on the real game). Without the camera, the usual
+/// does (the values tried on the real game), with the field of view `fov`,
+/// which the game wants along with them. Without the camera, the usual
 /// overhead camera again, following nobody.
-pub fn select_pick(name: &str, pick: &Pick) -> Value {
+pub fn select_pick(name: &str, pick: &Pick, fov: f64) -> Value {
     if !pick.camera {
         return overhead(name);
     }
@@ -160,6 +161,7 @@ pub fn select_pick(name: &str, pick: &Pick) -> Value {
         "cameraAttached": true,
         "selectionOffset": { "x": 0.0, "y": 1800.0, "z": -1200.0 },
         "cameraRotation": { "x": 0.0, "y": 56.0, "z": 0.0 },
+        "fieldOfView": fov,
     })
 }
 
@@ -335,7 +337,8 @@ mod tests {
             champion: "Ahri".to_string(),
             camera,
         };
-        let follow = select_pick("Faker", &pick(true));
+        let follow = select_pick("Faker", &pick(true), TELE_FOV);
+        assert_eq!(follow["fieldOfView"], TELE_FOV);
         assert_eq!(follow["selectionName"], "Faker");
         assert_eq!(follow["cameraMode"], "fps");
         assert_eq!(follow["cameraAttached"], true);
@@ -344,7 +347,9 @@ mod tests {
         assert_eq!(follow["selectionOffset"]["z"], -1200.0);
         assert_eq!(follow["cameraRotation"]["y"], 56.0);
         // Without the camera, and letting go: the usual camera again.
-        let status = select_pick("Faker", &pick(false));
+        let status = select_pick("Faker", &pick(false), TELE_FOV);
+        // The usual camera's zoom is kept by its own setting.
+        assert!(status.get("fieldOfView").is_none());
         assert_eq!(status["selectionName"], "Faker");
         assert_eq!(status["cameraMode"], "top");
         assert_eq!(status["cameraAttached"], false);
