@@ -211,6 +211,12 @@ pub struct SpectatorStatus {
     /// How many times the game took a pick away (its auto camera, still on
     /// behind it), counted until letting go; each time it is made again.
     pub taken_back: u32,
+    /// Press the game's camera keys around a pick: S (manual camera) when a
+    /// champion is picked with the camera, D (auto camera) when letting go.
+    /// Only then: the game's window comes to the front for each press.
+    pub camera_keys: bool,
+    /// Why the last key press failed; `null` after one that didn't.
+    pub key_error: Option<String>,
     /// Whose status that is.
     pub status_mode: StatusMode,
     /// How the champion the camera is on was found; `null` while it isn't known.
