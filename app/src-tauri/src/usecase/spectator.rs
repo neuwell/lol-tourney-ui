@@ -356,20 +356,21 @@ pub struct Orbit {
     pub secs: f64,
 }
 
-/// Round the dragon pit once in 14 s, from the bottom of the map (where the
+/// Round the dragon pit once in 22 s, from the bottom of the map (where the
 /// usual camera looks from). The pit's middle is where the dragons spawn in
-/// Riot's match data; the height and the distance are a first guess.
+/// Riot's match data. Far enough for the river beside the pit to be in the
+/// picture (1700 and 1300, in 14 s, was too close and too fast on the real game).
 pub const DRAGON_PIT: Orbit = Orbit {
     center: (9866.0, -70.0, 4414.0),
-    radius: 1700.0,
-    height: 1300.0,
+    radius: 2100.0,
+    height: 1600.0,
     from_facing: 0.0,
     sweep: 360.0,
-    secs: 14.0,
+    secs: 22.0,
 };
 
 /// A keyframe this often: the game goes straight from one to the next, so
-/// many make the round a circle (15° each at full speed, about 15 units off
+/// many make the round a circle (9° each at full speed, about 6 units off
 /// the circle in between) and the start and the end gentle.
 pub const ORBIT_KEY_SECS: f64 = 0.5;
 /// Speeding up at the start and slowing down at the end take this long.
@@ -611,38 +612,39 @@ mod tests {
         let o = camera_orbit("dragon_pit").unwrap();
         assert!(camera_orbit("blue_spawn").is_none());
         // It starts and ends still, and goes evenly in the middle.
-        assert_eq!(orbit_progress(0.0, 14.0), 0.0);
-        assert!((orbit_progress(14.0, 14.0) - 1.0).abs() < 1e-9);
-        assert!((orbit_progress(7.0, 14.0) - 0.5).abs() < 1e-9);
-        let step = |t: f64| orbit_progress(t + 0.01, 14.0) - orbit_progress(t, 14.0);
+        let secs = o.secs;
+        assert_eq!(orbit_progress(0.0, secs), 0.0);
+        assert!((orbit_progress(secs, secs) - 1.0).abs() < 1e-9);
+        assert!((orbit_progress(secs / 2.0, secs) - 0.5).abs() < 1e-9);
+        let step = |t: f64| orbit_progress(t + 0.01, secs) - orbit_progress(t, secs);
         assert!(step(0.0) < step(1.0) && step(1.0) < step(3.0));
         assert!((step(4.0) - step(9.0)).abs() < 1e-9);
         // From below the pit facing up the map, then from its left facing right.
         let (p, r) = orbit_at(&o, 0.0);
-        assert_eq!(p, json!({ "x": 9866.0, "y": 1230.0, "z": 4414.0 - 1700.0 }));
+        assert_eq!(p, json!({ "x": 9866.0, "y": 1530.0, "z": 4414.0 - 2100.0 }));
         assert_eq!(r["x"], 0.0);
         let down = r["y"].as_f64().unwrap();
-        assert!((down - 37.4).abs() < 0.1, "{down}");
-        let quarter = (0..=1400)
+        assert!((down - 37.3).abs() < 0.1, "{down}");
+        let quarter = (0..=2200)
             .map(|i| i as f64 / 100.0)
-            .find(|&t| orbit_progress(t, 14.0) >= 0.25)
+            .find(|&t| orbit_progress(t, secs) >= 0.25)
             .unwrap();
         let (p, r) = orbit_at(&o, quarter);
         assert!(
-            (p["x"].as_f64().unwrap() - (9866.0 - 1700.0)).abs() < 5.0,
+            (p["x"].as_f64().unwrap() - (9866.0 - 2100.0)).abs() < 5.0,
             "{p}"
         );
         assert!((r["x"].as_f64().unwrap() - 90.0).abs() < 1.0, "{r}");
         // The facing goes on past 360 rather than back to 0.
-        let (_, r) = orbit_at(&o, 14.0);
+        let (_, r) = orbit_at(&o, secs);
         assert!((r["x"].as_f64().unwrap() - 360.0).abs() < 1e-6);
 
         let seq = orbit_sequence(&o, 1200.0);
         let keys = seq["cameraPosition"].as_array().unwrap();
-        assert_eq!(keys.len(), 29);
-        assert_eq!(seq["cameraRotation"].as_array().unwrap().len(), 29);
+        assert_eq!(keys.len(), 45);
+        assert_eq!(seq["cameraRotation"].as_array().unwrap().len(), 45);
         assert_eq!(keys[0]["time"], 1200.0);
-        assert_eq!(keys[28]["time"], 1214.0);
+        assert_eq!(keys[44]["time"], 1222.0);
         assert_eq!(keys[1]["blend"], "linear");
         assert_eq!(keys[0]["value"], orbit_at(&o, 0.0).0);
         let start = orbit_start(&o);
