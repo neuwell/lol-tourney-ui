@@ -8,8 +8,4 @@ export type Pick = { side: TeamSide,
 /**
  * As in the player list (`PlayerView::champion`).
  */
-champion: string, 
-/**
- * The camera follows them too, not only the status.
- */
-camera: boolean, };
+champion: string, };

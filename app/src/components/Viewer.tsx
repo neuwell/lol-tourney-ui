@@ -91,8 +91,9 @@ const Viewer: React.FC<{ state?: ViewState }> = ({ state }) => (
       <BottomBar
         game={state.game}
         statsHidden={state.spectator.stats_hidden}
-        // The clean screen hides the game's status, so the card is back for it.
-        gameStatus={(state.spectator.cycle_status || !!state.spectator.pick) && !state.spectator.clean && !state.spectator.clean_wanted}
+        // The clean screen hides the game's status, so the card is back for it;
+        // so it is when the Replay API doesn't answer and there is no such status.
+        gameStatus={state.spectator.available && (state.spectator.cycle_status || !!state.spectator.pick) && !state.spectator.clean && !state.spectator.clean_wanted}
       />
     )}
   </Stage>

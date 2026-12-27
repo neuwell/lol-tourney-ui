@@ -78,7 +78,7 @@ async fn set_cycle_status(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<
     tracker.set_cycle_status(on).await
 }
 
-/// Show a champion picked by hand (status, and the camera if wanted); `null`
+/// Show a champion picked by hand (the camera and the status); `null`
 /// leaves the camera to the game again.
 #[tauri::command]
 async fn set_pick(
@@ -88,16 +88,10 @@ async fn set_pick(
     tracker.set_pick(pick).await
 }
 
-/// Press the game's camera keys around a pick (S manual, D auto).
+/// Press the game's camera keys around the picks (S manual, D auto).
 #[tauri::command]
 fn set_camera_keys(tracker: State<'_, Arc<Tracker>>, on: bool) {
     tracker.set_camera_keys(on);
-}
-
-/// Whose status shows: all in turn, or whoever the camera is on.
-#[tauri::command]
-fn set_status_mode(tracker: State<'_, Arc<Tracker>>, mode: usecase::spectator::StatusMode) {
-    tracker.set_status_mode(mode);
 }
 
 #[tauri::command]
@@ -652,7 +646,6 @@ pub fn run() {
             set_cycle_status,
             set_pick,
             set_camera_keys,
-            set_status_mode,
             set_overlay_background,
             add_dragon,
             undo_dragon,

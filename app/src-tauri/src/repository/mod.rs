@@ -132,17 +132,6 @@ impl LiveClient {
         let playback: serde_json::Value = res.json().await?;
         Ok(playback["time"].as_f64())
     }
-
-    /// The champions on the map with their positions (`/replay/objects`,
-    /// undocumented).
-    pub async fn heroes(&self) -> Result<serde_json::Value, LiveClientError> {
-        let url = self.replay_url("objects?types=hero");
-        let res = self.http.get(url).send().await?;
-        if !res.status().is_success() {
-            return Err(LiveClientError::Status(res.status()));
-        }
-        Ok(res.json().await?)
-    }
 }
 
 #[cfg(test)]

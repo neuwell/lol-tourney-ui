@@ -26,12 +26,10 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; c
   children,
 }) => {
   const version = useDataDragonVersion();
-  const [wanted, setWanted] = useState(true);
   const [error, setError] = useState<string>();
   const pick = state?.spectator.pick ?? null;
   const cameraKeys = state?.spectator.camera_keys ?? true;
   const keyError = cameraKeys ? (state?.spectator.key_error ?? null) : null;
-  const camera = pick?.camera ?? wanted;
   const playing = !!state?.tracking && !!state.connected;
   const roster = state?.game?.roster;
 
@@ -41,7 +39,7 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; c
       .catch((e) => setError(String(e)));
   const choose = (side: Side, i: number) => {
     const p = roster?.[side][i];
-    if (p && playing) send({ side, champion: p.champion, camera });
+    if (p && playing) send({ side, champion: p.champion });
   };
   // The listener stays; what it calls is the latest.
   const chooseRef = useRef(choose);
@@ -62,10 +60,6 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; c
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const follow = (on: boolean) => {
-    setWanted(on);
-    if (pick) send({ ...pick, camera: on });
-  };
   // The images come from the app's server, which isn't where this window is loaded from.
   const image = (p: PlayerView) => (viewerUrl ? new URL(championImage(version, p.champion_key), viewerUrl).href : undefined);
 
@@ -131,7 +125,7 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; c
         {row("blue")}
         {row("red")}
       </div>
-      {/* One row; the switches go under the button in a narrow window. */}
+      {/* One row; the switch goes under the button in a narrow window. */}
       <div className="mt-2 flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
         <button
           onClick={() => send(null)}
@@ -141,11 +135,6 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; c
           オートに戻す
         </button>
         <div className="flex shrink-0 items-center gap-2">
-          <span className={`${muted} shrink-0 text-xs`}>カメラも動かす</span>
-          <Toggle on={camera} onClick={() => follow(!camera)} className="w-12 shrink-0" />
-          <Hint align="right">OFF にすると、カメラはそのままで、左下のステータスだけを切り替えます</Hint>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
           <span className={`${muted} shrink-0 text-xs`}>ゲームのカメラキー（S／D）</span>
           <Toggle
             on={cameraKeys}
@@ -153,7 +142,7 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; c
             className="w-12 shrink-0"
           />
           <Hint align="right">
-            ON の間、カメラを動かして選んだときにゲームへ S キー（マニュアルカメラ）を送り、オートカメラに取り戻されないようにします。「オートに戻す」では D キー（オートカメラ）を送ります。キーを送る瞬間だけゲームのウィンドウを前面に出し、すぐこの画面に戻します（その間に打った文字はゲームに入ることがあります）。ゲームでキー設定を変えているときは OFF にしてください
+            ON の間、オートの状態から最初に選んだときだけゲームへ S キー（マニュアルカメラ）を送り、オートカメラに取り戻されないようにします（続けて別の人を選んでも送りません）。「オートに戻す」では D キー（オートカメラ）を送ります。キーを送る瞬間だけゲームのウィンドウを前面に出し、すぐこの画面に戻します（その間に打った文字はゲームに入ることがあります）。ゲームでキー設定を変えているときは OFF にしてください
           </Hint>
         </div>
       </div>
