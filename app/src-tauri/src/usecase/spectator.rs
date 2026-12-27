@@ -27,29 +27,6 @@ pub fn selection_name(p: &Player) -> Option<&str> {
         .map(String::as_str)
 }
 
-/// Whose status shows.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
-pub enum StatusMode {
-    /// All ten in turn.
-    #[default]
-    Turns,
-    /// Whoever the game's auto camera is on.
-    Camera,
-}
-
-/// How the champion the camera is on was found.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
-pub enum TargetSource {
-    /// The game named it as selected.
-    Selection,
-    /// The closest to the middle of the picture.
-    Position,
-}
-
 /// The player the game means by `name`: the player's, or the champion's
 /// (displayed or internal, as `/replay/objects` has it).
 pub fn player_called<'a>(name: &str, players: &'a [Player]) -> Option<&'a Player> {
@@ -75,55 +52,6 @@ pub fn same_player(a: &Player, b: &Player) -> bool {
     a.team == b.team && a.riot_id == b.riot_id && a.champion_name == b.champion_name
 }
 
-/// Further than this from the middle of the picture (about half a screen),
-/// the camera isn't on a champion.
-const ON_CAMERA: f64 = 1500.0;
-/// The one the camera is on stays so until another is closer by this much:
-/// champions pass each other in a fight.
-const CLOSER_BY: f64 = 300.0;
-
-/// Where the camera looks on the ground (x, z): `y` is the height, the
-/// rotation is yaw and pitch in degrees.
-fn looked_at(render: &Value) -> Option<(f64, f64)> {
-    let get = |field: &str, axis: &str| render.get(field)?.get(axis)?.as_f64();
-    let (yaw, pitch) = (get("cameraRotation", "x")?, get("cameraRotation", "y")?);
-    if !(10.0..=90.0).contains(&pitch) {
-        return None; // not looking down at the map
-    }
-    let ahead = get("cameraPosition", "y")? / pitch.to_radians().tan();
-    Some((
-        get("cameraPosition", "x")? + ahead * yaw.to_radians().sin(),
-        get("cameraPosition", "z")? + ahead * yaw.to_radians().cos(),
-    ))
-}
-
-/// The player closest to where the camera looks, from the game's
-/// `/replay/objects` (undocumented, so read leniently: a list, or one under
-/// `objects`, of `characterName` and `position`). `current` is the one so far.
-pub fn on_camera<'a>(
-    render: &Value,
-    objects: &Value,
-    players: &'a [Player],
-    current: Option<&Player>,
-) -> Option<&'a Player> {
-    let (x, z) = looked_at(render)?;
-    let list = objects.get("objects").unwrap_or(objects).as_array()?;
-    let distances: Vec<(f64, &Player)> = list
-        .iter()
-        .filter_map(|o| {
-            let player = player_called(o.get("characterName")?.as_str()?, players)?;
-            let at = |axis: &str| o.get("position")?.get(axis)?.as_f64();
-            Some(((at("x")? - x).hypot(at("z")? - z), player))
-        })
-        .filter(|(distance, _)| *distance <= ON_CAMERA)
-        .collect();
-    let closest = distances.iter().min_by(|a, b| a.0.total_cmp(&b.0))?;
-    let kept = distances.iter().find(|(distance, p)| {
-        current.is_some_and(|c| same_player(c, p)) && *distance < closest.0 + CLOSER_BY
-    });
-    Some(kept.unwrap_or(closest).1)
-}
-
 /// The champion picked by hand in the Control Panel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -131,8 +59,6 @@ pub struct Pick {
     pub side: TeamSide,
     /// As in the player list (`PlayerView::champion`).
     pub champion: String,
-    /// The camera follows them too, not only the status.
-    pub camera: bool,
 }
 
 impl Pick {
@@ -146,15 +72,11 @@ impl Pick {
 /// The camera mode a pick follows the champion with.
 pub const PICK_CAMERA: &str = "fps";
 
-/// Selects the picked champion by name, the camera following if wanted: the
-/// `fps` camera hung above and behind them, looking down as the usual camera
-/// does (the values tried on the real game), with the field of view `fov`,
-/// which the game wants along with them. Without the camera, the usual
-/// overhead camera again, following nobody.
-pub fn select_pick(name: &str, pick: &Pick, fov: f64) -> Value {
-    if !pick.camera {
-        return overhead(name);
-    }
+/// Selects the picked champion by name, the camera following: the `fps`
+/// camera hung above and behind them, looking down as the usual camera does
+/// (the values tried on the real game), with the field of view `fov`, which
+/// the game wants along with them.
+pub fn select_pick(name: &str, fov: f64) -> Value {
     json!({
         "selectionName": name,
         "cameraMode": PICK_CAMERA,
@@ -165,17 +87,15 @@ pub fn select_pick(name: &str, pick: &Pick, fov: f64) -> Value {
     })
 }
 
-/// Lets the picked champion go: the usual overhead camera, following nobody.
-pub fn release_pick() -> Value {
-    overhead("")
-}
-
-fn overhead(name: &str) -> Value {
+/// Lets the picked champion go: the usual overhead camera, following nobody,
+/// with the field of view `fov` (changing the camera's mode can lose it).
+pub fn release_pick(fov: f64) -> Value {
     json!({
-        "selectionName": name,
+        "selectionName": "",
         "cameraMode": "top",
         "cameraAttached": false,
         "selectionOffset": { "x": 0.0, "y": 0.0, "z": 0.0 },
+        "fieldOfView": fov,
     })
 }
 
@@ -211,16 +131,12 @@ pub struct SpectatorStatus {
     /// How many times the game took a pick away (its auto camera, still on
     /// behind it), counted until letting go; each time it is made again.
     pub taken_back: u32,
-    /// Press the game's camera keys around a pick: S (manual camera) when a
-    /// champion is picked with the camera, D (auto camera) when letting go.
-    /// Only then: the game's window comes to the front for each press.
+    /// Press the game's camera keys around the picks: S (manual camera) for
+    /// the first one, D (auto camera) when letting go. Not from one pick to
+    /// the next: the game's window comes to the front for each press.
     pub camera_keys: bool,
     /// Why the last key press failed; `null` after one that didn't.
     pub key_error: Option<String>,
-    /// Whose status that is.
-    pub status_mode: StatusMode,
-    /// How the champion the camera is on was found; `null` while it isn't known.
-    pub target_source: Option<TargetSource>,
     /// The name last sent to select a champion.
     pub selection_sent: Option<String>,
     /// The last error from the Replay API, if a change failed.
@@ -328,13 +244,8 @@ mod tests {
     }
 
     #[test]
-    fn a_pick_changes_the_camera_only_if_wanted() {
-        let pick = |camera: bool| Pick {
-            side: TeamSide::Blue,
-            champion: "Ahri".to_string(),
-            camera,
-        };
-        let follow = select_pick("Faker", &pick(true), TELE_FOV);
+    fn a_pick_moves_the_camera_and_letting_go_keeps_the_field_of_view() {
+        let follow = select_pick("Faker", TELE_FOV);
         assert_eq!(follow["fieldOfView"], TELE_FOV);
         assert_eq!(follow["selectionName"], "Faker");
         assert_eq!(follow["cameraMode"], "fps");
@@ -343,56 +254,13 @@ mod tests {
         assert_eq!(follow["selectionOffset"]["y"], 1800.0);
         assert_eq!(follow["selectionOffset"]["z"], -1200.0);
         assert_eq!(follow["cameraRotation"]["y"], 56.0);
-        // Without the camera, and letting go: the usual camera again.
-        let status = select_pick("Faker", &pick(false), TELE_FOV);
-        // The usual camera's zoom is kept by its own setting.
-        assert!(status.get("fieldOfView").is_none());
-        assert_eq!(status["selectionName"], "Faker");
-        assert_eq!(status["cameraMode"], "top");
-        assert_eq!(status["cameraAttached"], false);
-        assert_eq!(status["selectionOffset"]["y"], 0.0);
-        assert_eq!(release_pick()["selectionName"], "");
-        assert_eq!(release_pick()["cameraMode"], "top");
-    }
-
-    #[test]
-    fn the_champion_on_camera_is_the_closest_to_the_middle() {
-        let player = |key: &str| Player {
-            team: "ORDER".to_string(),
-            riot_id: format!("{key}#1"),
-            champion_name: key.to_string(),
-            raw_champion_name: format!("{RAW_PREFIX}{key}"),
-            ..Player::default()
-        };
-        let players = [player("Ahri"), player("Zac")];
-        // As read from a real game: looks at about (12767, 2367).
-        let render = json!({
-            "cameraPosition": { "x": 12767.0, "y": 1911.8, "z": 1078.3 },
-            "cameraRotation": { "x": 0.0, "y": 56.0, "z": 0.0 },
-        });
-        let objects = |ahri: f64, zac: f64| {
-            json!({ "objects": [
-                { "characterName": "Ahri", "position": { "x": ahri, "y": 50.0, "z": 2367.0 } },
-                { "characterName": "zac", "position": { "x": zac, "y": 50.0, "z": 2367.0 } },
-                { "characterName": "SRU_Baron", "position": { "x": 12767.0, "y": 0.0, "z": 2367.0 } },
-            ]})
-        };
-        let on = |objects: &Value, current: Option<&Player>| {
-            on_camera(&render, objects, &players, current).map(|p| p.champion_name.clone())
-        };
-        let near = objects(12800.0, 13000.0);
-        assert_eq!(on(&near, None).as_deref(), Some("Ahri"));
-        // The one so far stays while about as close, and not once it's away.
-        assert_eq!(on(&near, Some(&players[1])).as_deref(), Some("Zac"));
-        let away = objects(12800.0, 13700.0);
-        assert_eq!(on(&away, Some(&players[1])).as_deref(), Some("Ahri"));
-        // Nobody in the picture, or an answer of another shape.
-        assert_eq!(on(&objects(1000.0, 2000.0), None), None);
-        assert_eq!(on(&json!({ "errorCode": "NOT_FOUND" }), None), None);
-        // A bare list is read too.
-        assert_eq!(on(&near["objects"], None).as_deref(), Some("Ahri"));
-        assert!(player_called("AHRI#1", &players).is_some());
-        assert!(player_called("", &players).is_none());
+        // Letting go: the usual camera again.
+        let release = release_pick(TELE_FOV);
+        assert_eq!(release["selectionName"], "");
+        assert_eq!(release["cameraMode"], "top");
+        assert_eq!(release["cameraAttached"], false);
+        assert_eq!(release["selectionOffset"]["y"], 0.0);
+        assert_eq!(release["fieldOfView"], TELE_FOV);
     }
 
     #[test]
