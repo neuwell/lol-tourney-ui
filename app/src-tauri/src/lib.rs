@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use images::ImageCache;
 use replay::Replays;
 use repository::{lcu::LcuClient, LiveClient};
-use state::{Teams, Tracker, ViewState};
+use state::{Series, Teams, Tracker, ViewState};
 
 /// Where OBS should load the viewer from, or why the server couldn't start.
 #[derive(Debug, Clone, Serialize)]
@@ -142,6 +142,17 @@ fn set_grubs(tracker: State<'_, Arc<Tracker>>, side: usecase::side::TeamSide, co
 #[tauri::command]
 fn set_teams(tracker: State<'_, Arc<Tracker>>, teams: Teams) {
     tracker.set_teams(teams);
+}
+
+/// The series' length and the games won so far.
+#[tauri::command]
+fn set_series(tracker: State<'_, Arc<Tracker>>, series: Series) -> Result<(), String> {
+    tracker.set_series(series)
+}
+
+#[tauri::command]
+fn swap_sides(tracker: State<'_, Arc<Tracker>>) {
+    tracker.swap_sides();
 }
 
 #[tauri::command]
@@ -389,6 +400,7 @@ pub fn run() {
                         Ok(()) => {
                             tracker.load_timeline(dir.join("timeline.json"));
                             tracker.load_result(dir.join("result.json"));
+                            tracker.load_match(dir.join("match.json"));
                         }
                         Err(e) => log::warn!("{}: {e}", dir.display()),
                     }
@@ -492,6 +504,8 @@ pub fn run() {
             set_ocr_debug,
             set_grubs,
             set_teams,
+            set_series,
+            swap_sides,
             viewer_info,
             get_replay_state,
             set_replay_recording,
