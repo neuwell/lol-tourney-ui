@@ -2,21 +2,25 @@ import React, { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Clip } from "../bindings/Clip";
 import type { RecordSettings } from "../bindings/RecordSettings";
+import { useObsState } from "../hooks/useObsState";
 import { useReplayState } from "../hooks/useReplayState";
 import { BAD, button, card, faint, GOOD, grey, Hint, Line, muted, sectionTitle, WARN } from "./panel";
 
 /*
- * Replays on the Control Panel's 操作 tab, in one column: the recorder (what
- * it is doing; turned on above the tabs) and the buttons that save the last
- * 15/20/30 seconds, what the replay scene is playing with the seconds left,
- * the queue (played in order the next time the replay scene loads, instead
- * of the newest clip) and the saved clips, newest first (each can be
- * deleted, with a second click to confirm). The recording's quality is set
- * on the 設定 tab (RecordSettingsCard), the scene's URL for OBS too.
+ * Replays on the Control Panel's 操作 tab, in one column: for the last 15, 20
+ * and 30 seconds, a button that saves them and puts them on air at once (with
+ * OBS connected) and one that only saves; what the replay scene is playing
+ * with the seconds left; the queue (played in order the next time the replay
+ * scene loads, instead of the newest clip); and the saved clips, newest first
+ * (each can be deleted, with a second click to confirm). The recorder is
+ * turned on, and shows what it is doing, above the tabs (GameStatus.tsx); its
+ * quality is set on the 設定 tab (RecordSettingsCard), the scene's URL for OBS
+ * too.
  */
 
 const LENGTHS = [15, 20, 30] as const;
 
+/** The recorder's state, shown on its switch above the tabs (GameStatus.tsx). */
 export const RECORDER_STATE: Record<string, { label: string; className: string }> = {
   off: { label: "停止中", className: muted },
   starting: { label: "起動中", className: WARN },
@@ -62,6 +66,7 @@ const savedAt = (clip: Clip) => {
 
 const ReplayPanel: React.FC = () => {
   const state = useReplayState();
+  const obs = useObsState();
   const [error, setError] = useState<string>();
   // The clip whose 削除 was clicked once: a second click deletes it.
   const [confirmDelete, setConfirmDelete] = useState<string>();
@@ -72,15 +77,6 @@ const ReplayPanel: React.FC = () => {
 
   const recorder = state?.recorder;
   const recording = recorder?.state === "recording";
-  const recorderState = RECORDER_STATE[recorder?.state ?? "off"] ?? { label: recorder?.state ?? "", className: muted };
-  const recorderLine = {
-    text: `${recorderState.label}${recorder?.error ? `: ${recorder.error}` : ""}`,
-    className: recorderState.className,
-  };
-  const detail = recording
-    ? `${recorder?.encoder ?? ""}・${recorder?.capture ?? ""}・${recorder?.audio ? "ゲームの音あり" : "音声なし"}・${recorder?.buffered ?? 0} 秒たまっています`
-    : "—";
-
   const clips = state?.clips ?? [];
   const byFile = new Map(clips.map((c) => [c.file, c]));
   const newestFirst = [...clips].reverse();
@@ -94,35 +90,44 @@ const ReplayPanel: React.FC = () => {
     return c ? `${savedAt(c)}（${c.seconds} 秒）` : file;
   };
 
+  // The replay page only loads what to play when its scene comes on.
+  const replayScene = obs?.roles.replay;
+  const cantAir = !obs?.enabled
+    ? "上の「OBS 連携」を ON にすると使えます"
+    : !obs.connected
+      ? "OBS につながっていません"
+      : !replayScene || !obs.scenes.includes(replayScene)
+        ? "OBS にリプレイのシーンがありません（「設定」タブの「OBS 連携」で選びます）"
+        : obs.current === replayScene
+          ? "いまリプレイのシーンが放送中です"
+          : undefined;
+
   const lastError = error ?? state?.save_error ?? null;
 
   return (
     <div className="space-y-3 min-w-0">
-        {/* 録画 */}
+        {/* リプレイ録画 */}
         <section className={card}>
-          <h2 className={`${sectionTitle} flex items-center gap-1.5`}>録画<Hint>ON の間はゲーム画面（下のスコアボード・左右の選手欄・ミニマップにかからない一番大きい 16:9、1080p なら 1496×842・60fps）とゲームの音（ボイスチャットや BGM は入りません）を録り続け、ボタンを押した時点から直前の秒数を保存します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください</Hint></h2>
-          {/* Turned on and off with the switch above the tabs. */}
-          {recorder?.error ? (
-            // Shown whole (not cut off): it names what failed.
-            <p className={`${recorderLine.className} text-xs break-all select-text`}>{recorderLine.text}</p>
-          ) : (
-            <Line className={recorderLine.className} title={recorderLine.text}>
-              {recorderLine.text}
-            </Line>
-          )}
-          <Line className={`text-xs ${faint}`} title={detail}>
-            {detail}
-          </Line>
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            {LENGTHS.map((s) => (
-              <button
-                key={s}
-                onClick={() => call("save_replay", { seconds: s })}
-                disabled={!recording || state?.saving}
-                className={`${button} h-14 text-base font-bold bg-[#c23a52] text-white hover:bg-[#d4475f] disabled:hover:bg-[#c23a52]`}
-              >
-                直前 {s} 秒を保存
-              </button>
+          <h2 className={`${sectionTitle} flex items-center gap-1.5`}>リプレイ録画<Hint>ON の間はゲーム画面（下のスコアボード・左右の選手欄・ミニマップにかからない一番大きい 16:9、1080p なら 1496×842・60fps）とゲームの音（ボイスチャットや BGM は入りません）を録り続け、ボタンを押した時点から直前の秒数を保存します。Windows 専用。ゲームはボーダーレスかウィンドウモードで表示してください</Hint></h2>
+          {/* Per length: saving and putting it on air, the one mostly used, large; saving alone beside it. */}
+          <div className="grid grid-cols-3 gap-3">
+            {LENGTHS.map((seconds) => (
+              <div key={seconds} role="group" aria-label={`直前 ${seconds} 秒`} className="min-w-0">
+                <div className="mb-1 text-sm font-bold leading-5">直前 {seconds} 秒</div>
+                <div className="flex gap-1">
+                  <button
+                    onClick={() => call("air_replay", { seconds })}
+                    disabled={!recording || state?.saving || !!cantAir}
+                    title={cantAir}
+                    className={`${button} !h-12 flex-1 min-w-0 font-bold bg-[#c23a52] text-white enabled:hover:bg-[#d4475f] disabled:bg-[#2a2d36]`}
+                  >
+                    保存して流す
+                  </button>
+                  <button onClick={() => call("save_replay", { seconds })} disabled={!recording || state?.saving} className={`${grey} !h-12 w-12`}>
+                    保存
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
           <Line className={`mt-2 text-xs ${lastError ? BAD : state?.saving ? WARN : muted}`} title={lastError ?? undefined}>
@@ -253,7 +258,7 @@ export const RecordSettingsCard: React.FC = () => {
       .catch((e) => setError(String(e)));
   return (
     <section className={card}>
-      <h2 className={`${sectionTitle} flex items-center gap-1.5`}>録画の設定<Hint>画質は 高画質＝最大 24Mbps・標準＝12Mbps・軽量＝6Mbps。ゲームや OBS が重くなるときは、30fps・速度優先・軽量の順に試してください。変えると録画をやり直すため、それまでにたまった分は消えます</Hint></h2>
+      <h2 className={`${sectionTitle} flex items-center gap-1.5`}>リプレイ録画の設定<Hint>画質は 高画質＝最大 24Mbps・標準＝12Mbps・軽量＝6Mbps。ゲームや OBS が重くなるときは、30fps・速度優先・軽量の順に試してください。変えると録画をやり直すため、それまでにたまった分は消えます</Hint></h2>
       <div className="grid grid-cols-[7rem_1fr] items-center gap-x-2 gap-y-2">
         <span className={muted}>フレームレート</span>
         <Choice

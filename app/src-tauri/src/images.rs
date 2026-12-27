@@ -201,9 +201,15 @@ impl ImageCache {
             .data
             .keys()
             .flat_map(|key| {
+                // Data Dragon spells this one's centred art differently, and only that.
+                let centered = match key.as_str() {
+                    "Fiddlesticks" => "FiddleSticks",
+                    key => key,
+                };
                 [
                     format!("{version}/img/champion/{key}.png"),
                     format!("img/champion/loading/{key}_0.jpg"),
+                    format!("img/champion/centered/{centered}_0.jpg"),
                 ]
             })
             .collect();
@@ -397,12 +403,14 @@ mod tests {
                     .dir
                     .join(format!("16.23.1/img/champion/{key}.png"))
                     .exists());
-                assert!(s
-                    .dir
-                    .join(format!("img/champion/loading/{key}_0.jpg"))
-                    .exists());
+                for art in ["loading", "centered"] {
+                    assert!(s
+                        .dir
+                        .join(format!("img/champion/{art}/{key}_0.jpg"))
+                        .exists());
+                }
             }
-            assert_eq!(s.requests.load(Ordering::SeqCst), 4);
+            assert_eq!(s.requests.load(Ordering::SeqCst), 6);
         });
     }
 

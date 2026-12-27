@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./fonts.css";
 @import "./overlay.css";
 
 /* Transparent background so the overlay composites over the game in OBS. */
@@ -7,7 +8,7 @@ body {
   background: transparent;
 }
 
-/* Google Fonts, loaded in viewer.html. */
+/* Bundled (fonts.css). */
 body {
-  font-family: "Noto Sans JP", sans-serif;
+  font-family: "Noto Sans JP Variable", sans-serif;
 }

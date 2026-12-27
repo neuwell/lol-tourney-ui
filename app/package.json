@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "mock": "node mock/server.mjs",
+    "mock:obs": "node mock/obs.mjs",
     "mock:record": "node mock/record.mjs",
     "mock:time": "node mock/ctl.mjs time",
     "mock:reset": "node mock/ctl.mjs reset",
@@ -19,6 +20,9 @@
     "test": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
+    "@fontsource-variable/cinzel": "^6.0.0",
+    "@fontsource-variable/noto-sans-jp": "^6.0.0",
+    "@fontsource-variable/roboto-mono": "^6.0.1",
     "@tauri-apps/api": "~2.11.0",
     "@tauri-apps/plugin-opener": "~2.5.5",
     "react": "^19.3.1",

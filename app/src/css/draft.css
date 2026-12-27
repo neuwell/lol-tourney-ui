@@ -55,13 +55,14 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: rgb(var(--overlay-bg-rgb) / 0.92);
+    /* Opaque: the rows pass over each other at the reveal. */
+    background: rgb(var(--overlay-bg-rgb));
     border: 1px solid var(--arcane-gold-faint);
     transition: border-color 300ms, box-shadow 300ms;
   }
   .draft-card-locked { border-color: var(--arcane-gold-line); }
-  .draft-card-blue.draft-card-locked { border-bottom: 4px solid var(--arcane-sapphire); }
-  .draft-card-red.draft-card-locked { border-bottom: 4px solid var(--arcane-ruby); }
+  .draft-card-blue.draft-card-locked { border-left: 6px solid var(--arcane-sapphire); }
+  .draft-card-red.draft-card-locked { border-right: 6px solid var(--arcane-ruby); }
   .draft-card-active.draft-card-blue { --side: 79 151 240; }
   .draft-card-active.draft-card-red { --side: 236 80 104; }
   .draft-card-active {
@@ -72,10 +73,34 @@
     0%, 100% { box-shadow: 0 0 0 0 rgb(var(--side) / 0.7), inset 0 0 24px rgb(var(--side) / 0.35); }
     50% { box-shadow: 0 0 22px 2px rgb(var(--side) / 0.55), inset 0 0 48px rgb(var(--side) / 0.55); }
   }
-  .draft-card-shade {
-    background: linear-gradient(to bottom, transparent 40%, rgb(0 0 0 / 0.9) 100%);
+  /* The art: the inner part of the row (toward the middle of the screen),
+     fading out toward the text on the outer side. */
+  .draft-card-art {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 600px;
+    overflow: hidden;
   }
-  .draft-picking { text-shadow: 0 2px 8px rgb(0 0 0 / 0.9); animation: draft-nudge 1.4s ease-in-out infinite; }
+  .draft-card-blue .draft-card-art { right: 0; mask-image: linear-gradient(90deg, transparent, black 45%); }
+  .draft-card-red .draft-card-art { left: 0; mask-image: linear-gradient(270deg, transparent, black 45%); }
+  .draft-card-text {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 430px;
+    padding: 0 28px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    text-shadow: 0 2px 8px rgb(0 0 0 / 0.9);
+  }
+  /* Revealed: the role icon at the outer edge, the names beside it. */
+  .draft-card-player { width: 490px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 22px; }
+  .draft-card-red .draft-card-player { flex-direction: row-reverse; }
+  .draft-card-blue .draft-card-text { left: 0; }
+  .draft-card-red .draft-card-text { right: 0; }
+  .draft-picking { animation: draft-nudge 1.4s ease-in-out infinite; }
 
   /* A champion hovered but not yet locked: dim and desaturated. */
   .draft-hover-art {
@@ -122,20 +147,26 @@
     100% { filter: none; transform: scale(1); }
   }
 
-  /* The reveal: after the last lock-in has flashed, each card lifts, glides to
+  /* The reveal: after the last lock-in has flashed, each row slides
+     outward, glides to
      its player's role and settles, one after another; then the roles appear. */
   .draft-card-slot {
     transition: transform 900ms cubic-bezier(0.65, 0, 0.35, 1);
     transition-delay: calc(1100ms + var(--turn) * 90ms);
   }
+  .draft-card-blue { --lift: -16px; }
+  .draft-card-red { --lift: 16px; }
   .draft-card-shuffle { animation: draft-lift 1300ms cubic-bezier(0.65, 0, 0.35, 1) both; animation-delay: calc(900ms + var(--turn) * 90ms); }
   @keyframes draft-lift {
     0%, 100% { transform: none; box-shadow: none; }
-    30%, 70% { transform: translateY(-28px) scale(1.04); box-shadow: 0 24px 40px rgb(0 0 0 / 0.6); }
+    30%, 70% { transform: translateX(var(--lift)) scale(1.015); box-shadow: 0 24px 40px rgb(0 0 0 / 0.6); }
   }
   .draft-reveal-in { animation: draft-fade-in 500ms ease-out both; animation-delay: 2700ms; }
+  /* The champion's name alone, making way for the player. */
+  .draft-reveal-out { opacity: 0; animation: draft-fade-out 400ms ease-in both; animation-delay: 2300ms; }
+  @keyframes draft-fade-out { from { opacity: 1; } to { opacity: 0; } }
   .draft-no-anim .draft-card-slot { transition: none; }
-  .draft-no-anim .draft-card-shuffle, .draft-no-anim .draft-reveal-in { animation: none; }
+  .draft-no-anim .draft-card-shuffle, .draft-no-anim .draft-reveal-in, .draft-no-anim .draft-reveal-out { animation: none; }
 
   /* Bans. */
   .draft-ban {

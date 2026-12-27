@@ -119,7 +119,7 @@ const BottomBar: React.FC<{ game: GameView; statsHidden?: boolean; gameStatus?: 
           </CrossFade>
         </div>
       </div>
-      {gameStatus && <div className={`${PANEL} overlay-bg-full ${STATUS_FILL} shrink-0 border-x-0`} />}
+      {gameStatus && <div className={`${PANEL} overlay-bg-full ${STATUS_FILL} shrink-0`} />}
       <div className={`${PANEL} relative ${END} shrink-0 overflow-hidden rounded-t-lg bg-transparent`}>
         <MinimapFrame />
       </div>

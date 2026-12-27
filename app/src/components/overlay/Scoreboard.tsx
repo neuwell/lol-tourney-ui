@@ -147,7 +147,7 @@ const TeamHalf: React.FC<{
         {/* Gold is the most important, so larger and next to the kills. */}
         <div className={`flex items-center gap-5 ${side === "blue" ? "" : "flex-row-reverse"}`}>
           <Stat icon={<TowerIcon title="Towers" />} value={score?.towers ?? 0} />
-          <Stat icon={<GoldIcon title="Gold" className="w-6 h-6" />} value={`${gold.toFixed(1)}k`} large />
+          <Stat icon={<GoldIcon title="Gold" className="w-6 h-6" />} value={<>{gold.toFixed(1)}<span className="text-[0.75em]">k</span></>} large />
         </div>
       </div>
       <div className={`${row} h-7`}>

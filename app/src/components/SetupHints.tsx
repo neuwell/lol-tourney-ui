@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
+import type { ObsState } from "../bindings/ObsState";
 import type { RecorderStatus } from "../bindings/RecorderStatus";
 import type { ViewState } from "../bindings/ViewState";
+import { ROLES } from "./ObsPanel";
 import { faint, Hint, Line, WARN } from "./panel";
 
 /*
@@ -9,8 +11,8 @@ import { faint, Hint, Line, WARN } from "./panel";
  * the scoreboard's gold...). Only the first thing to fix in each chain is
  * shown: without the game there is nothing to say about its gold.
  *
- * At most three hints hold at once (game or screen reading, Replay API or
- * League client, recorder), so the area is always three lines high and
+ * At most four hints hold at once (game or screen reading, Replay API or
+ * League client, recorder, OBS), so the area is always four lines high and
  * nothing below moves when they come and go.
  */
 
@@ -26,7 +28,7 @@ type SetupHint = {
   now?: boolean;
 };
 
-const ROWS = 3;
+const ROWS = 4;
 /** A problem shows once it has lasted this long: one misread or a loading screen isn't one. */
 const LASTING_MS = 5000;
 
@@ -94,6 +96,40 @@ const gameHint = (state: ViewState): SetupHint | null => {
   return null;
 };
 
+/** OBS, once its switch is on: the connection, then the scenes. */
+const obsHint = (obs: ObsState | undefined): SetupHint | null => {
+  if (!obs?.enabled) return null;
+  if (!obs.connected) {
+    if (!obs.error) return null; // still connecting
+    if (obs.error.includes("パスワード")) {
+      return {
+        id: "obs-password",
+        title: obs.has_password ? "OBS のパスワードが違います" : "OBS のパスワードが未入力です",
+        action: "「設定」タブの「OBS 連携」にパスワードを入れてください",
+        detail: "パスワードは、OBS の「ツール」→「WebSocket サーバー設定」→「接続情報を表示」で確かめられます。",
+        now: true,
+      };
+    }
+    return {
+      id: "obs",
+      title: "OBS につながりません",
+      action: "OBS の「ツール」→「WebSocket サーバー設定」でサーバーを有効にしてください",
+      detail: `OBS（28 以降）がこの PC で起動しているか、ポート（今は ${obs.port}）が OBS と同じかも確かめてください。つながるまで自動で試し続けます。エラーの内容: ${obs.error}`,
+      now: true,
+    };
+  }
+  const missing = ROLES.filter(({ role }) => !obs.scenes.includes(obs.roles[role])).map(({ label }) => label);
+  if (missing.length) {
+    return {
+      id: "obs-scenes",
+      title: `OBS にシーンがありません（${missing.join("・")}）`,
+      action: "「設定」タブの「OBS を設定する」で用意するか、下の欄で選び直してください",
+      detail: "各画面に当たる OBS のシーンを選んでください。「OBS を設定する」のファイルを読み込んだときは、OBS のシーンコレクションを「LOL TOURNEY UI」に切り替えてください。使わない画面のシーンは、なくてもかまいません。",
+    };
+  }
+  return null;
+};
+
 const currentHints = (state: ViewState, recorder: RecorderStatus | undefined): SetupHint[] => {
   if (!state.tracking) {
     return [
@@ -136,7 +172,7 @@ const currentHints = (state: ViewState, recorder: RecorderStatus | undefined): S
   if (recorder?.enabled && recorder.state === "minimized") {
     hints.push({
       id: "minimized",
-      title: "録画が止まっています",
+      title: "リプレイ録画が止まっています",
       action: "最小化したゲームのウィンドウを元に戻してください",
       detail: "ゲームのウィンドウを録画しているので、最小化している間は録画できません。",
     });
@@ -167,12 +203,16 @@ const useLasting = (hints: SetupHint[]): SetupHint[] => {
   return hints.filter((h) => h.now || lasting.includes(h.id));
 };
 
-const SetupHints: React.FC<{ state: ViewState | undefined; recorder: RecorderStatus | undefined }> = ({ state, recorder }) => {
-  const hints = useLasting(state ? currentHints(state, recorder) : []).slice(0, ROWS);
+const SetupHints: React.FC<{ state: ViewState | undefined; recorder: RecorderStatus | undefined; obs: ObsState | undefined }> = ({
+  state,
+  recorder,
+  obs,
+}) => {
+  const hints = useLasting(state ? [...currentHints(state, recorder), obsHint(obs)].filter((h) => h !== null) : []).slice(0, ROWS);
   return (
     <div className="mt-2 pt-2 border-t border-[#2a2d36] flex gap-2">
       <span className={`shrink-0 text-xs leading-5 ${hints.length ? WARN : faint}`}>設定のヒント:</span>
-      <ul className="flex-1 min-w-0 h-[3.75rem]" aria-live="polite">
+      <ul className="flex-1 min-w-0 h-20" aria-live="polite">
         {hints.map((h) => (
           <li key={h.id} className="flex items-center gap-2 h-5">
             <Line className="min-w-0" title={`${h.title}: ${h.action}`}>

@@ -11,19 +11,24 @@ import type { DragonTake } from "../bindings/DragonTake";
 import { BAD, card, type Side, code, faint, field, GOOD, grey, Hint, Line, muted, sectionTitle, sideButton, sideText, Toggle, WARN } from "./panel";
 import SetupHints from "./SetupHints";
 import ChampionPicker from "./ChampionPicker";
+import { obsConnection, ObsSceneCard, ObsSettingsCard } from "./ObsPanel";
 import ReplayPanel, { RECORDER_STATE, RecordSettingsCard } from "./ReplayPanel";
+import { useObsState } from "../hooks/useObsState";
 import { useReplayState } from "../hooks/useReplayState";
 import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
 
 /*
  * The Control Panel, dark and wide (two columns side by side). Above the
- * tabs (under the app's name), always on screen: the three switches turned on before a game
- * (getting the game data, reading the screen, recording for replays), and
+ * tabs (under the app's name), always on screen: the switches turned on before a game
+ * (getting the game data, reading the screen, recording for replays, the
+ * spectator UI, OBS), and
  * what to do when some data isn't coming in (SetupHints.tsx).
  * Then three tabs:
  * - 設定: set up before a game: team names, the overlay, the screen reading,
- *   the URLs for OBS, the recording's quality.
- * - 操作 (shown first): what is done during a game: the spectator screen
+ *   the URLs for OBS, the connection to OBS (ObsPanel.tsx), the recording's
+ *   quality.
+ * - 操作 (shown first): what is done during a game: switching OBS's scenes
+ *   (ObsPanel.tsx), the spectator screen
  *   (picking a champion, ChampionPicker.tsx; clean screen, zoom and camera
  *   shots, through the game's Replay API) and
  *   replays (saving the last seconds and what the replay scene plays,
@@ -84,26 +89,27 @@ const StartSwitch: React.FC<{
   onClick: () => void;
   title: string;
   hint: string;
-  status: { text: string; className: string };
+  status: { text: string; className: string; title?: string };
 }> = ({ on, onClick, title, hint, status }) => (
   <button
     onClick={onClick}
     aria-pressed={on}
-    className={`text-left rounded-lg border px-4 py-3 transition-colors ${
+    className={`min-w-0 text-left rounded-lg border px-2.5 min-[1250px]:px-3 py-3 transition-colors ${
       on ? "border-emerald-500/70 bg-emerald-500/10 hover:bg-emerald-500/15" : "border-[#343845] bg-[#121318] hover:bg-[#191b21]"
     }`}
   >
-    <div className="flex items-center gap-2.5">
-      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${on ? "bg-emerald-400 shadow-[0_0_8px_#34d399]" : "bg-[#4a4f5c]"}`} />
-      <span className="text-base font-bold text-[#e6e8ee]">{title}</span>
+    <div className="flex items-center gap-2">
+      {/* No room for the dot in the narrowest windows; the ON/OFF says the same. */}
+      <span className={`hidden min-[1250px]:block w-2.5 h-2.5 rounded-full shrink-0 ${on ? "bg-emerald-400 shadow-[0_0_8px_#34d399]" : "bg-[#4a4f5c]"}`} />
+      <span className="min-w-0 truncate text-[13px] min-[1250px]:text-[15px] font-bold text-[#e6e8ee]">{title}</span>
       <Hint align="right">{hint}</Hint>
       <span
-        className={`ml-auto w-12 text-center rounded text-xs font-bold py-0.5 ${on ? "bg-emerald-600 text-white" : "bg-[#2a2d36] text-[#8b90a0]"}`}
+        className={`ml-auto w-10 shrink-0 text-center rounded text-xs font-bold py-0.5 ${on ? "bg-emerald-600 text-white" : "bg-[#2a2d36] text-[#8b90a0]"}`}
       >
         {on ? "ON" : "OFF"}
       </span>
     </div>
-    <Line className={`mt-1.5 ${status.className}`} title={status.text}>
+    <Line className={`mt-1.5 ${status.className}`} title={status.title ?? status.text}>
       {status.text}
     </Line>
   </button>
@@ -112,6 +118,7 @@ const StartSwitch: React.FC<{
 const GameStatus: React.FC = () => {
   const state = useViewState();
   const replay = useReplayState();
+  const obs = useObsState();
   const [tab, setTab] = useState<Tab>("control");
   const [viewer, setViewer] = useState<ViewerInfo>();
   const [blue, setBlue] = useState("");
@@ -179,7 +186,15 @@ const GameStatus: React.FC = () => {
   const recorder = replay?.recorder;
   const recordingOn = recorder?.enabled ?? false;
   const recorderState = RECORDER_STATE[recorder?.state ?? "off"] ?? { label: recorder?.state ?? "", className: muted };
-  const recorderLine = { text: `${recorderState.label}${recorder?.error ? `: ${recorder.error}` : ""}`, className: recorderState.className };
+  const recorderLine = {
+    text: `${recorderState.label}${recorder?.error ? `: ${recorder.error}` : ""}`,
+    className: recorderState.className,
+    // How it records, for when something is off: on hover only.
+    title:
+      recorder?.state === "recording"
+        ? `${recorder.encoder ?? ""}・${recorder.capture ?? ""}・${recorder.audio ? "ゲームの音あり" : "音声なし"}・${recorder.buffered} 秒たまっています`
+        : undefined,
+  };
   const reading = { text: `${ocrState.label}${ocr?.error ? `: ${ocr.error}` : ""}`, className: ocrState.className };
 
   const series = state?.series ?? { best_of: 1, blue: 0, red: 0 };
@@ -213,62 +228,68 @@ const GameStatus: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#121318] text-sm text-[#e6e8ee]">
-      <div className="max-w-[1600px] mx-auto p-4 space-y-3">
-        {/* The app's name and version. */}
-        <header className="flex items-center gap-4 px-1">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <img src={appIcon} alt="" className="w-8 h-8" />
-            <h1 className="text-base font-bold tracking-wide">LOL TOURNEY UI</h1>
-          </div>
-          <span className={`ml-auto w-14 shrink-0 text-right text-xs tabular-nums ${faint}`}>{version ? `v${version}` : ""}</span>
-        </header>
-
+      <div className="max-w-[1600px] mx-auto px-4 pb-4 space-y-1">
         {/*
-          * 試合前に入れるスイッチ: always on screen above every tab, and
-          * stays at the top while scrolling.
+          * Fixed at the top above every tab: one thin line (the app's name,
+          * champion select, the version), the switches turned on before a
+          * game and the hints. Opaque, as the tabs scroll under it.
           */}
-        <section className={`${card} sticky top-0 z-10 shadow-[0_8px_16px_#121318]`}>
-          <div className="grid grid-cols-4 gap-3">
-            <StartSwitch
-              on={tracking}
-              onClick={() => call("set_tracking", { tracking: !tracking })}
-              title="データ取得"
-              hint="ゲームの観戦データを読み込み、オーバーレイに反映します"
-              status={connection}
-            />
-            <StartSwitch
-              on={ocrOn}
-              onClick={() => call("set_ocr_enabled", { enabled: !ocrOn })}
-              title="画面の読み取り"
-              hint="アナウンスとスコアボードを OCR で読みます（Windows）"
-              status={reading}
-            />
-            <StartSwitch
-              on={recordingOn}
-              onClick={() => call("set_replay_recording", { enabled: !recordingOn })}
-              title="録画（リプレイ）"
-              hint="直前の場面を保存できるように録り続けます（Windows）"
-              status={recorderLine}
-            />
-            <StartSwitch
-              on={spectator?.auto_ui ?? false}
-              onClick={() => call("set_auto_ui", { on: !(spectator?.auto_ui ?? false) })}
-              title="UI 自動設定"
-              hint="観戦画面を配信用に：上のスコアバー・チャット・タイマーを消し、視界の広さを保ちます"
-              status={spectatorLine}
-            />
-          </div>
-          <div className="mt-2 flex items-center gap-2 text-xs">
-            <span className={`shrink-0 ${muted}`}>バンピック:</span>
-            <Line className={draftStatus.className} title={draftStatus.text}>
+        <div className="sticky top-0 z-10 -mx-4 px-4 pt-1.5 pb-2 bg-[#121318]">
+          <header className="flex items-center gap-1.5 h-5 mb-1 px-1 text-xs">
+            <img src={appIcon} alt="" className="w-4 h-4 shrink-0" />
+            <h1 className="shrink-0 font-bold tracking-wide">LOL TOURNEY UI</h1>
+            <span className={`ml-4 shrink-0 ${muted}`}>バンピック:</span>
+            <Line className={`flex-1 min-w-0 ${draftStatus.className}`} title={draftStatus.text}>
               {draftStatus.text}
             </Line>
-          </div>
-          <SetupHints state={state} recorder={recorder} />
-        </section>
+            <span className={`w-14 shrink-0 text-right tabular-nums ${faint}`}>{version ? `v${version}` : ""}</span>
+          </header>
+
+          <section className={card}>
+            <div className="grid grid-cols-5 gap-2">
+              <StartSwitch
+                on={tracking}
+                onClick={() => call("set_tracking", { tracking: !tracking })}
+                title="データ取得"
+                hint="ゲームの観戦データを読み込み、オーバーレイに反映します"
+                status={connection}
+              />
+              <StartSwitch
+                on={ocrOn}
+                onClick={() => call("set_ocr_enabled", { enabled: !ocrOn })}
+                title="画面の読み取り"
+                hint="アナウンスとスコアボードを OCR で読みます（Windows）"
+                status={reading}
+              />
+              <StartSwitch
+                on={recordingOn}
+                onClick={() => call("set_replay_recording", { enabled: !recordingOn })}
+                title="リプレイ録画"
+                hint="直前の場面を保存できるように録り続けます（Windows）"
+                status={recorderLine}
+              />
+              <StartSwitch
+                on={spectator?.auto_ui ?? false}
+                onClick={() => call("set_auto_ui", { on: !(spectator?.auto_ui ?? false) })}
+                title="UI 自動設定"
+                hint="観戦画面を配信用に：上のスコアバー・チャット・タイマーを消し、視界の広さを保ちます"
+                status={spectatorLine}
+              />
+              <StartSwitch
+                on={obs?.enabled ?? false}
+                onClick={() => call("set_obs_enabled", { on: !(obs?.enabled ?? false) })}
+                title="OBS 連携"
+                hint="このアプリから OBS のシーンを切り替えます。ポートとパスワードは「設定」タブの「OBS 連携」で入れます"
+                // Why it isn't connected is too long for here: the hints below say.
+                status={obs?.enabled && obs.error ? { text: "未接続（下のヒントを確認）", className: BAD } : obsConnection(obs)}
+              />
+            </div>
+            <SetupHints state={state} recorder={recorder} obs={obs} />
+          </section>
+        </div>
 
         {/* The tabs, under the switches. */}
-        <nav className="flex gap-1 p-1 rounded-lg bg-[#1b1d23] border border-[#2a2d36]" role="tablist">
+        <nav className="mb-3 flex gap-1 p-1 rounded-lg bg-[#1b1d23] border border-[#2a2d36]" role="tablist">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -379,7 +400,7 @@ const GameStatus: React.FC = () => {
                         onClick={() => call("set_camera", { shot })}
                         // Not in the game's first 10 s (it once froze the game while loading).
                         disabled={shot !== "default" && (game?.game_time ?? 0) < SHOT_AFTER_SECS}
-                        className={`${grey} w-40 ${(spectator?.camera || "default") === shot ? "ring-2 ring-[#d9bd82]" : ""}`}
+                        className={`${grey} px-2 whitespace-nowrap ${(spectator?.camera || "default") === shot ? "ring-2 ring-[#d9bd82]" : ""}`}
                       >
                         {label}
                       </button>
@@ -391,6 +412,7 @@ const GameStatus: React.FC = () => {
             </div>
 
             <div className={column}>
+              <ObsSceneCard />
               <ReplayPanel />
             </div>
           </div>
@@ -536,6 +558,8 @@ const GameStatus: React.FC = () => {
                   <Line className={BAD}>Viewer サーバーを起動できませんでした: {viewer?.error ?? "不明なエラー"}</Line>
                 )}
               </section>
+
+              <ObsSettingsCard />
 
               <RecordSettingsCard />
             </div>

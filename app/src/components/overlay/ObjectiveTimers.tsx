@@ -154,10 +154,10 @@ const BaronSideIcon: React.FC<{ name: string }> = ({ name }) => {
   );
 };
 
-/** The objective's icon in its framed well. */
+/** The objective's icon in its well. */
 const IconWell: React.FC<{ icon: React.ReactNode; className?: string }> = ({ icon, className = "" }) => (
   <div
-    className={`arcane-frame w-11 h-11 shrink-0 rounded-sm overlay-bg-well flex items-center justify-center overflow-hidden ${className}`}
+    className={`w-11 h-11 shrink-0 rounded-sm overlay-bg-well flex items-center justify-center overflow-hidden ${className}`}
   >
     {icon}
   </div>

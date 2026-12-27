@@ -30,6 +30,7 @@ use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
 
 use crate::images::{self, ImageCache, ImageError};
+use crate::obs::Obs;
 use crate::replay::{Playing, Playlist, Replays};
 use crate::state::{Tracker, ViewState};
 
@@ -40,6 +41,7 @@ struct ServerState {
     app: AppHandle,
     tracker: Arc<Tracker>,
     replays: Arc<Replays>,
+    obs: Arc<Obs>,
     images: Arc<ImageCache>,
     /// Set in dev builds: the viewer is served by Vite instead of embedded assets.
     dev_url: Option<Url>,
@@ -89,6 +91,7 @@ pub async fn serve(
     app: AppHandle,
     tracker: Arc<Tracker>,
     replays: Arc<Replays>,
+    obs: Arc<Obs>,
     images: Arc<ImageCache>,
 ) {
     let clips = ServeDir::new(replays.dir());
@@ -97,6 +100,7 @@ pub async fn serve(
         app,
         tracker,
         replays,
+        obs,
         images,
     };
     let router = Router::new()
@@ -167,6 +171,8 @@ async fn replay_finished(State(s): State<ServerState>, Json(f): Json<Finished>) 
 
 async fn replay_stopped(State(s): State<ServerState>) -> StatusCode {
     s.replays.stopped();
+    // Not waited for: the page has nothing to do with it.
+    tokio::spawn(async move { s.obs.replay_ended().await });
     StatusCode::NO_CONTENT
 }
 
