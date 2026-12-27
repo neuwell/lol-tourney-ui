@@ -151,13 +151,6 @@ const GameStatus: React.FC = () => {
     : spectator?.available
       ? { text: spectator.auto_ui ? "配信用の UI に保っています" : "観戦画面を操作できます", className: GOOD }
       : { text: "観戦画面に接続していません（観戦中のみ）", className: muted };
-  const statusMode = spectator?.status_mode ?? "turns";
-  // How the camera's champion was found: short, the row is narrow.
-  const target = spectator?.target_source
-    ? spectator.target_source === "selection"
-      ? { text: "選択", title: "ゲームが選択している名前から特定しています" }
-      : { text: "位置", title: "カメラに一番近いチャンピオンと推定しています" }
-    : { text: "不明", title: "カメラの対象を特定できません" };
   const dragons = game?.dragons;
   const barons = game?.barons;
   const grubs = { blue: game?.scoreboard.blue.grubs ?? 0, red: game?.scoreboard.red.grubs ?? 0 };
@@ -311,32 +304,13 @@ const GameStatus: React.FC = () => {
                   <span className={muted}>自動表示</span>
                   <div className="flex items-center gap-2 min-w-0">
                     <Toggle
-                      on={spectator?.cycle_status ?? false}
-                      onClick={() => call("set_cycle_status", { on: !(spectator?.cycle_status ?? false) })}
+                      on={spectator?.cycle_status ?? true}
+                      onClick={() => call("set_cycle_status", { on: !(spectator?.cycle_status ?? true) })}
                       className="w-20 shrink-0"
                     />
-                    {(
-                      [
-                        ["turns", "順番に表示"],
-                        ["camera", "カメラの対象"],
-                      ] as const
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        onClick={() => call("set_status_mode", { mode })}
-                        className={`${grey} w-28 ${statusMode === mode ? "ring-2 ring-[#d9bd82]" : ""}`}
-                      >
-                        {label}
-                      </button>
-                    ))}
                     <Hint>
-                      「オート」の間（チャンピオンを選んでいないとき）、ゲームの左下にチャンピオンのステータスを自動で出します。上で選ぶと休み、「オートに戻す」で再開します。「順番に表示」は、カメラを動かさずに 6 秒ごとに切り替えます（Blue の TOP〜SUP、Red の TOP〜SUP の順）。「カメラの対象」は、オートカメラが映しているチャンピオンに合わせます。ON の間、オーバーレイ左下の詳細カードは消え、ゲームの操作パネルにはフタをし、ステータスのまわりに枠を付けます。クリーン画面の間は休み、詳細カードに戻ります
+                      「オート」の間（チャンピオンを選んでいないとき）、ゲームの左下にチャンピオンのステータスを自動で出します。上で選ぶと休み、「オートに戻す」で再開します。カメラを動かさずに 6 秒ごとに切り替えます（Blue の TOP〜SUP、Red の TOP〜SUP の順）。ON の間、オーバーレイ左下の詳細カードは消え、ゲームの操作パネルにはフタをし、ステータスのまわりに枠を付けます。クリーン画面の間は休み、詳細カードに戻ります
                     </Hint>
-                    {statusMode === "camera" && spectator?.cycle_status && (
-                      <Line className={`flex-1 min-w-0 text-xs ${spectator.target_source ? GOOD : WARN}`} title={target.title}>
-                        {target.text}
-                      </Line>
-                    )}
                   </div>
                 </div>
               </ChampionPicker>
