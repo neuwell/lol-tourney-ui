@@ -21,7 +21,7 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
  * (getting the game data, reading the screen, recording for replays), and
  * what to do when some data isn't coming in (SetupHints.tsx).
  * Then three tabs:
- * - 設定: set up before a game: team names and the series' wins, the overlay, the screen reading,
+ * - 設定: set up before a game: team names, the overlay, the screen reading,
  *   the URLs for OBS, the recording's quality.
  * - 操作 (shown first): what is done during a game: the spectator screen
  *   (picking a champion, ChampionPicker.tsx; clean screen and zoom, through
