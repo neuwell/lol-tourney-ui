@@ -191,7 +191,7 @@ assets/             素材（OBS 用のトランジション、リプレイの�
 
 そのほか:
 
-- 画像（Data Dragon）とフォント（Google Fonts）をネットから読むので、インターネットが要ります。チャンピオンのアイコンとデフォルトスキンは起動時にまとめて保存し（初回は約 15MB）、ほかの画像も一度読んだら保存します（アプリのキャッシュフォルダの `ddragon/`。消しても取り直します）。
+- 画像（Data Dragon）をネットから読むので、インターネットが要ります（フォントはアプリに入っています）。チャンピオンのアイコンとデフォルトスキンは起動時にまとめて保存し（初回は約 35MB）、ほかの画像も一度読んだら保存します（アプリのキャッシュフォルダの `ddragon/`。消しても取り直します）。
 - LCU は Riot の非公式 API です。接続情報は League クライアントの `lockfile` から読みます（見つからないときは `LCU_LOCKFILE` で場所を指定）。
 - 保存先はアプリのデータフォルダです（記録 `timeline.json`、リザルト `result.json`・`last-match.json`・`last-timeline.json`、録画 `replays/<試合の開始日時>/`、録画の設定 `replay-settings.json`、OBS の接続 `obs-settings.json`）。
 

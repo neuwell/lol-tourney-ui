@@ -1,0 +1,9 @@
+/*
+ * The broadcast pages' fonts, bundled with the app and served along with the
+ * pages, so OBS's browser needs neither Google Fonts nor fonts installed on
+ * the PC. Variable fonts: any weight (Cinzel 400-900, Noto Sans JP 100-900,
+ * Roboto Mono 100-700). Only the parts of Noto Sans JP a page uses are loaded.
+ */
+@import "@fontsource-variable/cinzel";
+@import "@fontsource-variable/noto-sans-jp";
+@import "@fontsource-variable/roboto-mono";

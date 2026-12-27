@@ -2,7 +2,7 @@ import React from "react";
 import Clock from "./Clock";
 import type { PlayerView } from "../../bindings/PlayerView";
 import { championImage, playerGold } from "../../hooks/useDataDragonVersion";
-import { Items, Runes } from "./Loadout";
+import { Items, Kda, Runes } from "./Loadout";
 import { SIDE, type Side } from "./theme";
 
 type Assets = { version: string; runeIcons: Record<number, string> };
@@ -22,7 +22,7 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side; label?: boolean }
     // Every part has a fixed width and doesn't shrink, so the columns line up on every row.
     // The widths are tight: both halves and the diff column only just fit the panel.
     <div className={`flex-1 flex items-center gap-1.5 [&>*]:shrink-0 ${red ? "" : "flex-row-reverse"}`}>
-      <div className={`relative w-[42px] h-[42px] shrink-0 border ${SIDE[side].border} rounded-sm`}>
+      <div className="relative w-[42px] h-[42px] shrink-0">
         <img
           src={championImage(version, player.champion_key)}
           alt={player.champion}
@@ -39,10 +39,10 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side; label?: boolean }
           {player.level}
         </span>
       </div>
-      {/* CS matters most for reading a lane, so it sits right by the champion, a size up. */}
+      {/* CS matters most for reading a lane, so it sits right by the champion, a size up but not bold. */}
       <div className="relative w-10 flex justify-center">
         {label && <ColumnCaption text="CS" />}
-        <span className="arcane-num text-lg font-bold text-white leading-tight">{player.creep_score}</span>
+        <span className="arcane-num text-lg font-normal text-white leading-tight">{player.creep_score}</span>
       </div>
       {/* Runes only: the summoner spells are left out to give the items more room. */}
       <div className="w-7">
@@ -52,7 +52,7 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side; label?: boolean }
       <div className="relative w-[88px] flex justify-center">
         {label && <ColumnCaption text="K/D/A" />}
         <span className={`arcane-num text-lg font-bold leading-tight ${dead ? "text-[#ffffff80]" : "text-white"}`}>
-          {player.kills}/{player.deaths}/{player.assists}
+          <Kda player={player} />
         </span>
       </div>
       {/* Items larger than in the detail card, to read at a glance. */}
@@ -87,7 +87,8 @@ const GOLD_TITLE = "Difference in total gold (the value of items held when the t
 /**
  * Gold difference between the two players of a lane, in thousands
  * without the unit (1.2 = 1,200). The number stays centred; each side has a
- * fixed slot for the arrow, shown only on the side ahead.
+ * fixed slot for the arrow, midway between the number and the champion,
+ * shown only on the side ahead.
  */
 const LaneDiff: React.FC<{
   blue?: PlayerView;
@@ -111,7 +112,7 @@ const LaneDiff: React.FC<{
   return (
     <div className="relative w-14">
       {label && <ColumnCaption text="Gold" title={GOLD_TITLE} />}
-      <div className="w-full flex items-center px-0.5">
+      <div className="w-full flex items-center">
         <Arrow pointing="left" className={`${SIDE.blue.text} ${ahead === "blue" ? "" : "invisible"}`} />
         <span className={`flex-1 text-center arcane-num text-sm font-bold ${ahead ? SIDE[ahead].text : "text-[#ffffff80]"}`}>
           {ahead ? (Math.abs(diff) / 1000).toFixed(1) : "±0"}

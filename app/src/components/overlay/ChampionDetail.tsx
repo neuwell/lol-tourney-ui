@@ -2,7 +2,7 @@ import React from "react";
 import Clock from "./Clock";
 import type { PlayerView } from "../../bindings/PlayerView";
 import { championImage, playerGold, spellImage } from "../../hooks/useDataDragonVersion";
-import { CooldownVeil, Items, formatGold } from "./Loadout";
+import { CooldownVeil, Items, Kda, formatGold } from "./Loadout";
 import { SIDE, type Side } from "./theme";
 import Marquee from "./Marquee";
 
@@ -51,7 +51,7 @@ const ChampionDetail: React.FC<{
     <div className="h-full flex flex-col justify-evenly px-3 py-1 overlay-bg-full">
       {/* Who */}
       <div className="flex items-center gap-2.5">
-        <div className={`relative w-12 h-12 shrink-0 border ${SIDE[side].border} rounded-sm`}>
+        <div className="relative w-12 h-12 shrink-0">
           <img
             src={championImage(version, player.champion_key)}
             alt={player.champion}
@@ -79,8 +79,8 @@ const ChampionDetail: React.FC<{
       </div>
 
       {/* Numbers */}
-      <div className="grid grid-cols-3 border-y border-[#d9bd82]/15">
-        <Stat label="K/D/A" value={`${player.kills}/${player.deaths}/${player.assists}`} />
+      <div className="grid grid-cols-3">
+        <Stat label="K/D/A" value={<Kda player={player} />} />
         <Stat label="KDA" value={kda} />
         <Stat label="Kill Part." value={kp} />
         <Stat label="CS" value={player.creep_score} />
@@ -88,10 +88,10 @@ const ChampionDetail: React.FC<{
         <Stat label="Gold" value={gold === null ? "—" : formatGold(gold)} />
       </div>
 
-      {/* Spells and runes, a size up from the stats table: spells side by side | the keystone
+      {/* Spells and runes, a size up from the stats table: spells side by side and the keystone
           and (apart from it) the secondary tree. */}
       <div className="flex justify-center">
-        <div className="flex items-center gap-2.5 max-w-full">
+        <div className="flex items-center gap-5 max-w-full">
           <div className="flex gap-1 shrink-0">
             {player.spells.map((s) => (
               <div key={s.key} className="relative w-7 h-7 rounded-sm arcane-frame overflow-hidden">
@@ -100,7 +100,6 @@ const ChampionDetail: React.FC<{
               </div>
             ))}
           </div>
-          <div className="arcane-rule-v self-stretch" />
           <div className="flex items-center gap-1.5 shrink-0">
             {player.keystone !== null && runeIcons[player.keystone] && (
               <img
