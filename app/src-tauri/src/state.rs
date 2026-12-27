@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
+use crate::keys::GameKey;
 use crate::ocr::{Announcement, Language, Objective, OcrStatus};
 use crate::repository::lcu::LcuClient;
 use crate::repository::{game_events::GameEvent, players::Player, LiveClient};
@@ -67,6 +68,8 @@ pub struct ViewState {
     /// The last game data received; kept while disconnected.
     pub game: Option<GameView>,
     pub teams: Teams,
+    /// The best-of-3 or -5 the game is part of, and the games each side has won.
+    pub series: Series,
     /// Whether the overlay shows the player stats panel (toggled from the Control Panel).
     pub show_player_stats: bool,
     /// Base colour of the overlay's panels (`#rrggbb`), picked in the Control Panel.
@@ -124,6 +127,49 @@ pub struct GameView {
 pub struct Teams {
     pub blue: String,
     pub red: String,
+}
+
+/// The wins go with the side a team is on now: [`Tracker::swap_sides`] moves
+/// them along with the names.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Series {
+    /// 1 (nothing is shown), 3 or 5.
+    pub best_of: u32,
+    pub blue: u32,
+    pub red: u32,
+}
+
+impl Default for Series {
+    fn default() -> Self {
+        Self {
+            best_of: 1,
+            blue: 0,
+            red: 0,
+        }
+    }
+}
+
+impl Series {
+    /// With no more wins than it takes to win the series.
+    fn checked(self) -> Result<Self, String> {
+        if !matches!(self.best_of, 1 | 3 | 5) {
+            return Err(format!("BO{} には対応していません", self.best_of));
+        }
+        let needed = self.best_of / 2 + 1;
+        Ok(Self {
+            blue: self.blue.min(needed),
+            red: self.red.min(needed),
+            ..self
+        })
+    }
+}
+
+/// What is kept of a match between the app's runs.
+#[derive(Serialize, Deserialize)]
+struct SavedMatch {
+    teams: Teams,
+    series: Series,
 }
 
 impl Default for Teams {
@@ -204,12 +250,18 @@ pub struct Tracker {
     /// Where the result is saved, so it survives a restart; and the raw
     /// end-of-game stats next to it (`last-eog.json`), for checking.
     result_file: std::sync::Mutex<Option<PathBuf>>,
+    /// Where the team names and the series are saved.
+    match_file: std::sync::Mutex<Option<PathBuf>>,
     /// The zoom being changed (each change counts up; an older one stops),
     /// and until when: the broadcast setting leaves the field of view alone meanwhile.
     zoom_until: std::sync::Mutex<Option<std::time::Instant>>,
     /// Fetching the match history after the game: when last tried, and how
     /// many times.
     match_tries: std::sync::Mutex<(Option<std::time::Instant>, u32)>,
+    /// When the game being watched started (by this PC's clock, from its
+    /// game time when it began or when the app connected to it), for the
+    /// replays' folder; kept until another game.
+    game_started: std::sync::Mutex<Option<std::time::SystemTime>>,
 }
 
 /// After the game, the match history is asked for this often…
@@ -248,8 +300,10 @@ impl Tracker {
             gold: Default::default(),
             players: Default::default(),
             result_file: Default::default(),
+            match_file: Default::default(),
             zoom_until: Default::default(),
             match_tries: Default::default(),
+            game_started: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
                 overlay_background: DEFAULT_OVERLAY_BACKGROUND.to_string(),
@@ -259,6 +313,7 @@ impl Tracker {
                 },
                 spectator: SpectatorStatus {
                     zoom: "normal".to_string(),
+                    camera_keys: true,
                     ..SpectatorStatus::default()
                 },
                 ..ViewState::default()
@@ -434,12 +489,23 @@ impl Tracker {
     /// camera to the game again.
     pub async fn set_pick(&self, pick: Option<Pick>) -> Result<(), String> {
         let Some(pick) = pick else {
+            let had_camera = self
+                .tx
+                .borrow()
+                .spectator
+                .pick
+                .as_ref()
+                .is_some_and(|p| p.camera);
             self.tx.send_modify(|s| {
                 s.spectator.pick = None;
                 s.spectator.selection_sent = None;
                 s.spectator.taken_back = 0;
             });
-            return self.send_render(spectator::release_pick()).await;
+            let sent = self.send_render(spectator::release_pick()).await;
+            if had_camera {
+                self.press_camera_key(GameKey::DirectedCamera).await;
+            }
+            return sent;
         };
         let name = self
             .pick_name(&pick)
@@ -453,6 +519,10 @@ impl Tracker {
         let fov = self
             .pick_fov(current.as_ref())
             .unwrap_or(spectator::NORMAL_FOV);
+        if pick.camera {
+            // The manual camera first, so the auto camera doesn't take it back.
+            self.press_camera_key(GameKey::ManualCamera).await;
+        }
         self.tx.send_modify(|s| {
             s.spectator.pick = Some(pick.clone());
             s.spectator.selection_sent = Some(name.clone());
@@ -460,6 +530,39 @@ impl Tracker {
         });
         self.send_render(spectator::select_pick(&name, &pick, fov))
             .await
+    }
+
+    /// When the game being watched started; `None` before the app has seen one.
+    pub fn game_started(&self) -> Option<std::time::SystemTime> {
+        *self.game_started.lock().unwrap()
+    }
+
+    pub fn set_camera_keys(&self, on: bool) {
+        self.tx.send_modify(|s| {
+            s.spectator.camera_keys = on;
+            s.spectator.key_error = None;
+        });
+    }
+
+    /// Presses one of the game's camera keys in its window, if that is on
+    /// ([`crate::keys`]); a failure shows in the Control Panel.
+    async fn press_camera_key(&self, key: GameKey) {
+        if !self.tx.borrow().spectator.camera_keys {
+            return;
+        }
+        let pressed = tokio::task::spawn_blocking(move || crate::keys::press(key))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+        match &pressed {
+            Ok(()) => log::info!("spectator: pressed {} in the game", key.label()),
+            Err(e) => log::warn!("spectator: couldn't press {} in the game: {e}", key.label()),
+        }
+        self.tx.send_if_modified(|s| {
+            let error = pressed.err();
+            let changed = s.spectator.key_error != error;
+            s.spectator.key_error = error;
+            changed
+        });
     }
 
     /// The field of view a pick's camera gets: the zoom chosen in the Control
@@ -1229,6 +1332,70 @@ impl Tracker {
 
     pub fn set_teams(&self, teams: Teams) {
         self.tx.send_modify(|s| s.teams = teams);
+        self.save_match();
+    }
+
+    pub fn set_series(&self, series: Series) -> Result<(), String> {
+        let series = series.checked()?;
+        self.tx.send_modify(|s| s.series = series);
+        self.save_match();
+        Ok(())
+    }
+
+    /// The teams change sides: their names and wins trade places. The result
+    /// of a game already over keeps showing them as they were in it.
+    pub fn swap_sides(&self) {
+        let mut result = None;
+        self.tx.send_modify(|s| {
+            std::mem::swap(&mut s.teams.blue, &mut s.teams.red);
+            std::mem::swap(&mut s.series.blue, &mut s.series.red);
+            // During a game it puts right the sides of that game.
+            let playing = s.connected
+                && s.game
+                    .as_ref()
+                    .is_some_and(|g| !g.events.iter().any(|e| e.event_name == "GameEnd"));
+            if let Some(r) = s.result.as_mut().filter(|_| !playing) {
+                r.sides_swapped = !r.sides_swapped;
+                result = Some(r.clone());
+            }
+        });
+        if let Some(r) = result {
+            self.save_result(&r);
+        }
+        self.save_match();
+    }
+
+    /// The team names and the series from the last run, and where to save them.
+    pub fn load_match(&self, path: PathBuf) {
+        if let Ok(json) = std::fs::read_to_string(&path) {
+            match serde_json::from_str::<SavedMatch>(&json) {
+                Ok(saved) => self.tx.send_modify(|s| {
+                    s.teams = saved.teams;
+                    s.series = saved.series.checked().unwrap_or_default();
+                }),
+                Err(e) => log::warn!("ignoring {}: {e}", path.display()),
+            }
+        }
+        *self.match_file.lock().unwrap() = Some(path);
+    }
+
+    fn save_match(&self) {
+        let Some(path) = self.match_file.lock().unwrap().clone() else {
+            return;
+        };
+        let saved = {
+            let s = self.tx.borrow();
+            SavedMatch {
+                teams: s.teams.clone(),
+                series: s.series,
+            }
+        };
+        let written = serde_json::to_vec_pretty(&saved)
+            .map_err(|e| e.to_string())
+            .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()));
+        if let Err(e) = written {
+            log::warn!("can't save {}: {e}", path.display());
+        }
     }
 
     /// Poll the game client while tracking is on. Runs for the app's lifetime.
@@ -1415,6 +1582,21 @@ impl Tracker {
                 .game_events
                 .iter()
                 .any(|e| e.event_name == "GameStart");
+        // Worked out once for the game, not on every poll: the game time
+        // stops while the game is paused, and the folder must stay the same.
+        let started_unknown = self.game_started.lock().unwrap().is_none();
+        if starting || !was_connected || started_unknown {
+            let started = std::time::SystemTime::now()
+                .checked_sub(Duration::from_secs_f64(stats.game_time.max(0.0)));
+            if let Some(started) = started {
+                log::info!(
+                    "replays: this game started at {} ({:.0}s ago)",
+                    crate::replay::game_folder(started),
+                    stats.game_time
+                );
+            }
+            *self.game_started.lock().unwrap() = started;
+        }
         if starting {
             if self.update_timeline(Timeline::clear) {
                 log::info!(
@@ -1510,6 +1692,42 @@ mod tests {
             LiveClient::new(base_url.to_string()).unwrap(),
             LcuClient::new().unwrap(),
         )
+    }
+
+    #[test]
+    fn the_series_is_kept_and_follows_the_teams_across_sides() {
+        let file = std::env::temp_dir().join(format!("match-test-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let t = tracker("http://localhost");
+        t.load_match(file.clone());
+        assert_eq!(t.snapshot().series, Series::default());
+        t.set_teams(Teams {
+            blue: "A".to_string(),
+            red: "B".to_string(),
+        });
+        let series = |best_of, blue, red| Series { best_of, blue, red };
+        assert!(t.set_series(series(4, 0, 0)).is_err());
+        t.set_series(series(5, 3, 1)).unwrap();
+        // A shorter series can't have been won three times.
+        t.set_series(series(3, 3, 1)).unwrap();
+        assert_eq!(t.snapshot().series, series(3, 2, 1));
+
+        // Between games: the game that is over keeps its sides.
+        t.tx.send_modify(|s| s.result = Some(GameResult::new(Default::default())));
+        t.swap_sides();
+        let s = t.snapshot();
+        assert_eq!((s.teams.blue.as_str(), s.teams.red.as_str()), ("B", "A"));
+        assert_eq!(s.series, series(3, 1, 2));
+        assert!(s.result.unwrap().sides_swapped);
+
+        let again = tracker("http://localhost");
+        again.load_match(file.clone());
+        assert_eq!(again.snapshot().teams.blue, "B");
+        assert_eq!(again.snapshot().series, series(3, 1, 2));
+
+        t.swap_sides();
+        assert!(!t.snapshot().result.unwrap().sides_swapped);
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

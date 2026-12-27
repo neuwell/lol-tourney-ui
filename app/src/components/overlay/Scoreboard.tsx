@@ -8,6 +8,8 @@ import type { TeamBase } from "../../bindings/TeamBase";
 import type { Structure } from "../../bindings/Structure";
 import SlideDown from "./SlideDown";
 import Clock from "./Clock";
+import SeriesWins from "./SeriesWins";
+import type { Series } from "../../bindings/Series";
 import { teamGold, useDataDragonVersion, useItemCosts } from "../../hooks/useDataDragonVersion";
 
 const Stat: React.FC<{ icon: React.ReactNode; value: React.ReactNode; large?: boolean }> = ({ icon, value, large }) => (
@@ -124,7 +126,8 @@ const TeamHalf: React.FC<{
   drakeLive: boolean;
   riftElement: string | null;
   fallbackGold: number | null;
-}> = ({ side, name, score, hasSoul, soulOpen, drakeLive, riftElement, fallbackGold }) => {
+  series?: Series;
+}> = ({ side, name, score, hasSoul, soulOpen, drakeLive, riftElement, fallbackGold, series }) => {
   // A TeamScore field is null until something provides it (gold: the
   // scoreboard OCR, or else the players' item values; voidgrubs: the
   // announcement OCR); it starts from 0 like a fresh game.
@@ -134,7 +137,11 @@ const TeamHalf: React.FC<{
   // Outer edge on the left for blue, on the right for red.
   const row = `flex items-center justify-between ${side === "blue" ? "" : "flex-row-reverse"}`;
   return (
-    <div className="flex-1 h-[76px] flex flex-col justify-center gap-1 text-white">
+    <div className="relative flex-1 h-[76px] flex flex-col justify-center gap-1 text-white">
+      {/* The games won, down the outer edge: the rows have no width to spare. */}
+      <div className={`absolute inset-y-0 flex items-center ${side === "blue" ? "-left-3.5" : "-right-3.5"}`}>
+        <SeriesWins series={series} side={side} vertical className="w-[7px] h-[15px]" />
+      </div>
       <div className={`${row} h-10`}>
         <span className={`arcane-title text-xl font-black uppercase ${SIDE[side].text}`}>{name}</span>
         {/* Gold is the most important, so larger and next to the kills. */}
@@ -216,7 +223,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className={`absolute right-0 inset-y-2 w-1 rounded-full ${SIDE.red.accent}`} />
 
         <div className="flex-1 pl-6 pr-4">
-          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} soulOpen={soulOwner === null} drakeLive={drakeLive} riftElement={soulElement} fallbackGold={fallbackGold("blue")} />
+          <TeamHalf side="blue" name={state?.teams.blue ?? "Blue"} score={blue} hasSoul={soulOwner === "blue"} soulOpen={soulOwner === null} drakeLive={drakeLive} riftElement={soulElement} fallbackGold={fallbackGold("blue")} series={state?.series} />
         </div>
 
         <div className="arcane-rule-v my-2" />
@@ -233,7 +240,7 @@ const Scoreboard: React.FC<{ state?: ViewState }> = ({ state }) => {
         <div className="arcane-rule-v my-2" />
 
         <div className="flex-1 pl-4 pr-6">
-          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} soulOpen={soulOwner === null} drakeLive={drakeLive} riftElement={soulElement} fallbackGold={fallbackGold("red")} />
+          <TeamHalf side="red" name={state?.teams.red ?? "Red"} score={red} hasSoul={soulOwner === "red"} soulOpen={soulOwner === null} drakeLive={drakeLive} riftElement={soulElement} fallbackGold={fallbackGold("red")} series={state?.series} />
         </div>
       </div>
 

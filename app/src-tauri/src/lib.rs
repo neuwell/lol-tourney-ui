@@ -1,4 +1,5 @@
 mod images;
+mod keys;
 mod obs;
 mod ocr;
 mod replay;
@@ -17,7 +18,7 @@ use images::ImageCache;
 use obs::Obs;
 use replay::Replays;
 use repository::{lcu::LcuClient, LiveClient};
-use state::{Teams, Tracker, ViewState};
+use state::{Series, Teams, Tracker, ViewState};
 
 /// Where OBS should load the viewer from, or why the server couldn't start.
 #[derive(Debug, Clone, Serialize)]
@@ -64,7 +65,7 @@ async fn set_clean_screen(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<
     tracker.set_clean_screen(on).await
 }
 
-/// The usual camera's zoom: "tele", "normal" or "wide" (a step a second, 5 in all).
+/// The usual camera's zoom: "tele", "normal" or "wide", or "free".
 #[tauri::command]
 async fn set_zoom(tracker: State<'_, Arc<Tracker>>, zoom: String) -> Result<(), String> {
     tracker.set_zoom(&zoom).await
@@ -84,6 +85,12 @@ async fn set_pick(
     pick: Option<usecase::spectator::Pick>,
 ) -> Result<(), String> {
     tracker.set_pick(pick).await
+}
+
+/// Press the game's camera keys around a pick (S manual, D auto).
+#[tauri::command]
+fn set_camera_keys(tracker: State<'_, Arc<Tracker>>, on: bool) {
+    tracker.set_camera_keys(on);
 }
 
 /// Whose status shows: all in turn, or whoever the camera is on.
@@ -139,6 +146,17 @@ fn set_teams(tracker: State<'_, Arc<Tracker>>, teams: Teams) {
     tracker.set_teams(teams);
 }
 
+/// The series' length and the games won so far.
+#[tauri::command]
+fn set_series(tracker: State<'_, Arc<Tracker>>, series: Series) -> Result<(), String> {
+    tracker.set_series(series)
+}
+
+#[tauri::command]
+fn swap_sides(tracker: State<'_, Arc<Tracker>>) {
+    tracker.swap_sides();
+}
+
 #[tauri::command]
 fn viewer_info(info: State<'_, ViewerInfo>) -> ViewerInfo {
     info.inner().clone()
@@ -158,10 +176,13 @@ fn set_replay_recording(replays: State<'_, Arc<Replays>>, enabled: bool) {
 #[tauri::command]
 async fn save_replay(
     replays: State<'_, Arc<Replays>>,
+    tracker: State<'_, Arc<Tracker>>,
     seconds: u32,
 ) -> Result<replay::Clip, String> {
     let replays = replays.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || replays.save(seconds))
+    // In the folder of the game being watched.
+    let started = tracker.game_started();
+    tauri::async_runtime::spawn_blocking(move || replays.save(seconds, started))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -208,11 +229,12 @@ async fn show_obs_scene(obs: State<'_, Arc<Obs>>, role: obs::Role) -> Result<(),
 #[tauri::command]
 async fn air_replay(
     replays: State<'_, Arc<Replays>>,
+    tracker: State<'_, Arc<Tracker>>,
     obs: State<'_, Arc<Obs>>,
     seconds: u32,
 ) -> Result<(), String> {
     obs.check_can_air_replay()?;
-    let clip = save_replay(replays.clone(), seconds).await?;
+    let clip = save_replay(replays.clone(), tracker, seconds).await?;
     replays.play_next(Some(clip.file));
     let shown = obs.show(obs::Role::Replay).await;
     if shown.is_err() {
@@ -449,6 +471,7 @@ pub fn run() {
                         Ok(()) => {
                             tracker.load_timeline(dir.join("timeline.json"));
                             tracker.load_result(dir.join("result.json"));
+                            tracker.load_match(dir.join("match.json"));
                         }
                         Err(e) => log::warn!("{}: {e}", dir.display()),
                     }
@@ -546,6 +569,7 @@ pub fn run() {
             set_zoom,
             set_cycle_status,
             set_pick,
+            set_camera_keys,
             set_status_mode,
             set_overlay_background,
             add_dragon,
@@ -558,6 +582,8 @@ pub fn run() {
             set_ocr_debug,
             set_grubs,
             set_teams,
+            set_series,
+            swap_sides,
             viewer_info,
             get_replay_state,
             set_replay_recording,

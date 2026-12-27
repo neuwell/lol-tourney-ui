@@ -9,6 +9,7 @@ import { championImage, loadingArt, useDataDragonVersion } from "../../hooks/use
 import { type Champion, positionIcon, useChampions } from "../../hooks/useChampions";
 import { useNow } from "../../hooks/useNow";
 import Marquee from "../overlay/Marquee";
+import SeriesWins from "../overlay/SeriesWins";
 
 /*
  * Champion select for broadcast (1920x1080, a scene of its own in OBS):
@@ -61,7 +62,7 @@ const useClock = (draft: Draft | null | undefined) => {
   };
 };
 
-const Header: React.FC<{ draft?: Draft | null; teams: ViewState["teams"] }> = ({ draft, teams }) => {
+const Header: React.FC<{ draft?: Draft | null; teams: ViewState["teams"]; series?: ViewState["series"] }> = ({ draft, teams, series }) => {
   const { seconds, share } = useClock(draft);
   const turn = draft?.turn;
   // A count only while a player is choosing (a ban or a pick turn): between
@@ -74,7 +75,7 @@ const Header: React.FC<{ draft?: Draft | null; teams: ViewState["teams"] }> = ({
   const urgent = choosing && seconds !== null && seconds <= 5;
   return (
     <div className="draft-header absolute inset-x-0 top-0 h-[150px] flex items-stretch">
-      <TeamTitle side="blue" name={teams.blue} active={turn?.side === "blue"} />
+      <TeamTitle side="blue" name={teams.blue} series={series} active={turn?.side === "blue"} />
       <div className="w-[420px] shrink-0 flex flex-col items-center justify-center relative">
         {!choosing ? (
           <div className="arcane-title arcane-gold text-[26px] font-bold tracking-[0.2em] whitespace-nowrap">
@@ -106,7 +107,7 @@ const Header: React.FC<{ draft?: Draft | null; teams: ViewState["teams"] }> = ({
           />
         </div>
       </div>
-      <TeamTitle side="red" name={teams.red} active={turn?.side === "red"} />
+      <TeamTitle side="red" name={teams.red} series={series} active={turn?.side === "red"} />
     </div>
   );
 };
@@ -120,10 +121,13 @@ const LoadingDots: React.FC = () => (
   </span>
 );
 
-const TeamTitle: React.FC<{ side: TeamSide; name: string; active: boolean }> = ({ side, name, active }) => (
+const TeamTitle: React.FC<{ side: TeamSide; name: string; series?: ViewState["series"]; active: boolean }> = ({ side, name, series, active }) => (
   <div className={`flex-1 flex flex-col justify-center px-12 draft-team-${side} ${active ? "draft-team-active" : ""} ${side === "red" ? "items-end text-right" : ""}`}>
-    <div className={`arcane-title text-[15px] font-bold tracking-[0.3em] ${side === "blue" ? "draft-blue-text" : "draft-red-text"}`}>
-      {SIDE_NAME[side]}
+    <div className={`flex items-center gap-4 ${side === "red" ? "flex-row-reverse" : ""}`}>
+      <div className={`arcane-title text-[15px] font-bold tracking-[0.3em] ${side === "blue" ? "draft-blue-text" : "draft-red-text"}`}>
+        {SIDE_NAME[side]}
+      </div>
+      <SeriesWins series={series} side={side} className="w-[34px] h-[10px]" />
     </div>
     <div className="arcane-title text-white text-[52px] leading-tight font-bold truncate max-w-full">{name}</div>
   </div>
@@ -462,7 +466,7 @@ const DraftBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const animate = useAnimateReveal(draft);
   return (
     <div className="draft-stage absolute inset-0">
-      <Header draft={draft} teams={teams} />
+      <Header draft={draft} teams={teams} series={state?.series} />
       {draft ? (
         <div className="absolute inset-x-[40px] top-[190px] flex justify-between items-start">
           <TeamBoard team={draft.blue} side="blue" lookup={lookup} revealed={draft.revealed} animate={animate} />

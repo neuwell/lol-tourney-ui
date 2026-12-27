@@ -10,7 +10,7 @@
 //! - `GET /replay`: the replay scene (`replay.html`), and for it:
 //!   - `GET /api/replay/playlist`: what to play on load (the queue, else the newest clip)
 //!   - `POST /api/replay/playing`, `/finished`, `/stopped`: what it is playing
-//!   - `GET /replays/<file>`: the saved clips
+//!   - `GET /replays/<file>`: the saved clips (`<game folder>/<file name>`)
 
 use std::{net::SocketAddr, sync::Arc};
 
