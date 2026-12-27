@@ -55,6 +55,10 @@ pub struct GameResult {
     /// The match history: "" (no game id), "waiting" (being fetched),
     /// "ready" or "unavailable" (given up on).
     pub match_status: String,
+    /// The teams have changed sides since the game (for the next one), so the
+    /// names of its blue and red are now the other way round.
+    #[serde(default)]
+    pub sides_swapped: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -215,6 +219,7 @@ impl GameResult {
             eog: None,
             game_id: None,
             match_status: String::new(),
+            sides_swapped: false,
         }
     }
 

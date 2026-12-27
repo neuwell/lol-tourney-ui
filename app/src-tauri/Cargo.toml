@@ -1,6 +1,6 @@
 [package]
 name = "lol-tourney-ui-desktop"
-version = "0.10.0"
+version = "0.12.0"
 description = "LOL TOURNEY UI: League of Legends tournament broadcast overlay"
 authors = ["neuwell"]
 license = "MIT"
@@ -26,9 +26,10 @@ log = "0.4"
 thiserror = "2"
 tauri-plugin-log = "~2.2"
 axum = { version = "0.8", features = ["ws"] }
-tokio = { version = "1", features = ["net", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "net", "sync", "time"] }
 # Serving the saved replay clips (with range requests, for video seeking).
 tower-http = { version = "0.6", features = ["fs"] }
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
 ts-rs = { version = "11", features = ["no-serde-warnings"] }
@@ -47,6 +48,8 @@ windows = { version = "0.58", features = [
     "Win32_Graphics_Gdi",
     "Win32_System_WinRT",
     "Win32_UI_WindowsAndMessaging",
+    # The game's camera keys (src/keys.rs).
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
 ] }

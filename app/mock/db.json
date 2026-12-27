@@ -9,12 +9,12 @@
   "eventdata": {
     "Events": [
       {
-        "EventID": 1,
+        "EventID": 0,
         "EventName": "GameStart",
         "EventTime": 0.0
       },
       {
-        "EventID": 8,
+        "EventID": 1,
         "EventName": "HeraldKill",
         "EventTime": 0.0,
         "Stolen": "False",
@@ -45,7 +45,30 @@
         ]
       },
       {
-        "EventID": 24,
+        "EventID": 5,
+        "EventName": "ChampionKill",
+        "EventTime": 205.0,
+        "VictimName": "Player 7",
+        "KillerName": "Riot Tuxedo",
+        "Assisters": [
+          "SupremeMidLaneWizard",
+          "Player 4"
+        ]
+      },
+      {
+        "EventID": 6,
+        "EventName": "ChampionKill",
+        "EventTime": 262.0,
+        "VictimName": "Player 4",
+        "KillerName": "Riot Gene",
+        "Assisters": [
+          "Player 9",
+          "Player 8",
+          "Player 6"
+        ]
+      },
+      {
+        "EventID": 7,
         "EventName": "DragonKill",
         "EventTime": 330.0,
         "DragonType": "Fire",
@@ -56,31 +79,47 @@
         ]
       },
       {
-        "EventID": 17,
+        "EventID": 8,
         "EventName": "ChampionKill",
         "EventTime": 420.0,
-        "VictimName": "Player 7",
-        "KillerName": "SupremeMidLaneWizard",
+        "VictimName": "Player 6",
+        "KillerName": "Player 4",
+        "Assisters": [
+          "Player 3",
+          "Player 1"
+        ]
+      },
+      {
+        "EventID": 9,
+        "EventName": "ChampionKill",
+        "EventTime": 500.0,
+        "VictimName": "Player 3",
+        "KillerName": "Riot Gene",
         "Assisters": []
       },
       {
-        "EventID": 18,
+        "EventID": 10,
         "EventName": "ChampionKill",
-        "EventTime": 610.0,
-        "VictimName": "Riot Gene",
+        "EventTime": 612.0,
+        "VictimName": "Player 6",
         "KillerName": "Riot Tuxedo",
-        "Assisters": []
+        "Assisters": [
+          "Player 4"
+        ]
       },
       {
-        "EventID": 19,
+        "EventID": 11,
         "EventName": "ChampionKill",
-        "EventTime": 615.0,
-        "VictimName": "Player 8",
-        "KillerName": "Player 3",
-        "Assisters": []
+        "EventTime": 617.0,
+        "VictimName": "Riot Gene",
+        "KillerName": "Player 4",
+        "Assisters": [
+          "Player 1",
+          "Player 3"
+        ]
       },
       {
-        "EventID": 25,
+        "EventID": 12,
         "EventName": "DragonKill",
         "EventTime": 650.0,
         "DragonType": "Earth",
@@ -91,15 +130,64 @@
         ]
       },
       {
-        "EventID": 20,
+        "EventID": 13,
         "EventName": "ChampionKill",
-        "EventTime": 900.0,
-        "VictimName": "SupremeMidLaneWizard",
-        "KillerName": "Player 7",
+        "EventTime": 700.0,
+        "VictimName": "Player 1",
+        "KillerName": "Player 9",
         "Assisters": []
       },
       {
-        "EventID": 26,
+        "EventID": 14,
+        "EventName": "ChampionKill",
+        "EventTime": 790.0,
+        "VictimName": "Player 9",
+        "KillerName": "Player 1",
+        "Assisters": [
+          "Player 3",
+          "Riot Tuxedo"
+        ]
+      },
+      {
+        "EventID": 15,
+        "EventName": "ChampionKill",
+        "EventTime": 796.0,
+        "VictimName": "Riot Tuxedo",
+        "KillerName": "Riot Gene",
+        "Assisters": []
+      },
+      {
+        "EventID": 16,
+        "EventName": "ChampionKill",
+        "EventTime": 905.0,
+        "VictimName": "Player 3",
+        "KillerName": "Player 8",
+        "Assisters": [
+          "Player 7",
+          "Player 9"
+        ]
+      },
+      {
+        "EventID": 17,
+        "EventName": "ChampionKill",
+        "EventTime": 908.0,
+        "VictimName": "SupremeMidLaneWizard",
+        "KillerName": "Player 6",
+        "Assisters": []
+      },
+      {
+        "EventID": 18,
+        "EventName": "ChampionKill",
+        "EventTime": 955.0,
+        "VictimName": "Player 6",
+        "KillerName": "Player 4",
+        "Assisters": [
+          "SupremeMidLaneWizard",
+          "Player 3"
+        ]
+      },
+      {
+        "EventID": 19,
         "EventName": "DragonKill",
         "EventTime": 960.0,
         "DragonType": "Earth",
@@ -110,19 +198,68 @@
         ]
       },
       {
+        "EventID": 20,
+        "EventName": "ChampionKill",
+        "EventTime": 962.0,
+        "VictimName": "Player 9",
+        "KillerName": "Player 4",
+        "Assisters": []
+      },
+      {
         "EventID": 21,
         "EventName": "ChampionKill",
-        "EventTime": 1205.0,
-        "VictimName": "Player 9",
-        "KillerName": "Player 1",
-        "Assisters": []
+        "EventTime": 1050.0,
+        "VictimName": "Player 7",
+        "KillerName": "Riot Tuxedo",
+        "Assisters": [
+          "Player 4",
+          "Player 3"
+        ]
       },
       {
         "EventID": 22,
         "EventName": "ChampionKill",
-        "EventTime": 1212.0,
+        "EventTime": 1057.0,
+        "VictimName": "Player 3",
+        "KillerName": "Player 8",
+        "Assisters": []
+      },
+      {
+        "EventID": 23,
+        "EventName": "ChampionKill",
+        "EventTime": 1140.0,
+        "VictimName": "SupremeMidLaneWizard",
+        "KillerName": "Player 9",
+        "Assisters": []
+      },
+      {
+        "EventID": 24,
+        "EventName": "ChampionKill",
+        "EventTime": 1143.0,
+        "VictimName": "Riot Tuxedo",
+        "KillerName": "Riot Gene",
+        "Assisters": [
+          "Player 8"
+        ]
+      },
+      {
+        "EventID": 25,
+        "EventName": "ChampionKill",
+        "EventTime": 1230.0,
         "VictimName": "Player 6",
-        "KillerName": "Player 3",
+        "KillerName": "Player 4",
+        "Assisters": [
+          "Player 3",
+          "SupremeMidLaneWizard",
+          "Riot Tuxedo"
+        ]
+      },
+      {
+        "EventID": 26,
+        "EventName": "ChampionKill",
+        "EventTime": 1285.0,
+        "VictimName": "Player 6",
+        "KillerName": "Riot Tuxedo",
         "Assisters": []
       },
       {
@@ -137,15 +274,95 @@
         ]
       },
       {
-        "EventID": 23,
+        "EventID": 28,
+        "EventName": "ChampionKill",
+        "EventTime": 1292.0,
+        "VictimName": "Player 9",
+        "KillerName": "Riot Tuxedo",
+        "Assisters": [
+          "Player 1",
+          "Player 3"
+        ]
+      },
+      {
+        "EventID": 29,
+        "EventName": "ChampionKill",
+        "EventTime": 1297.0,
+        "VictimName": "Riot Tuxedo",
+        "KillerName": "Player 7",
+        "Assisters": [
+          "Player 8",
+          "Player 6",
+          "Riot Gene"
+        ]
+      },
+      {
+        "EventID": 30,
+        "EventName": "ChampionKill",
+        "EventTime": 1380.0,
+        "VictimName": "SupremeMidLaneWizard",
+        "KillerName": "Player 6",
+        "Assisters": [
+          "Player 7",
+          "Player 8",
+          "Player 9"
+        ]
+      },
+      {
+        "EventID": 31,
+        "EventName": "ChampionKill",
+        "EventTime": 1470.0,
+        "VictimName": "Riot Gene",
+        "KillerName": "Player 4",
+        "Assisters": [
+          "SupremeMidLaneWizard",
+          "Player 1",
+          "Player 3"
+        ]
+      },
+      {
+        "EventID": 32,
+        "EventName": "ChampionKill",
+        "EventTime": 1473.0,
+        "VictimName": "Riot Tuxedo",
+        "KillerName": "Player 9",
+        "Assisters": [
+          "Player 6"
+        ]
+      },
+      {
+        "EventID": 33,
         "EventName": "ChampionKill",
         "EventTime": 1480.0,
-        "VictimName": "Player 4",
-        "KillerName": "Player 8",
+        "VictimName": "Player 1",
+        "KillerName": "Player 6",
+        "Assisters": [
+          "Player 7",
+          "Player 9"
+        ]
+      },
+      {
+        "EventID": 34,
+        "EventName": "ChampionKill",
+        "EventTime": 1525.0,
+        "VictimName": "Player 9",
+        "KillerName": "Player 3",
+        "Assisters": [
+          "Player 1",
+          "Riot Tuxedo",
+          "Player 4"
+        ]
+      },
+      {
+        "EventID": 35,
+        "EventName": "ChampionKill",
+        "EventTime": 1527.0,
+        "VictimName": "Riot Gene",
+        "KillerName": "Riot Tuxedo",
         "Assisters": []
       },
       {
-        "EventID": 9,
+        "EventID": 36,
         "EventName": "BaronKill",
         "EventTime": 1530.0,
         "Stolen": "False",
@@ -155,7 +372,25 @@
         ]
       },
       {
-        "EventID": 28,
+        "EventID": 37,
+        "EventName": "ChampionKill",
+        "EventTime": 1533.0,
+        "VictimName": "Player 9",
+        "KillerName": "Player 4",
+        "Assisters": []
+      },
+      {
+        "EventID": 38,
+        "EventName": "ChampionKill",
+        "EventTime": 1537.0,
+        "VictimName": "Player 3",
+        "KillerName": "Player 7",
+        "Assisters": [
+          "Player 6"
+        ]
+      },
+      {
+        "EventID": 39,
         "EventName": "DragonKill",
         "EventTime": 1610.0,
         "DragonType": "Earth",
@@ -167,7 +402,100 @@
         ]
       },
       {
-        "EventID": 38,
+        "EventID": 40,
+        "EventName": "ChampionKill",
+        "EventTime": 1640.0,
+        "VictimName": "Riot Gene",
+        "KillerName": "Player 1",
+        "Assisters": [
+          "Riot Tuxedo"
+        ]
+      },
+      {
+        "EventID": 41,
+        "EventName": "ChampionKill",
+        "EventTime": 1647.0,
+        "VictimName": "Player 4",
+        "KillerName": "Player 6",
+        "Assisters": []
+      },
+      {
+        "EventID": 42,
+        "EventName": "ChampionKill",
+        "EventTime": 1760.0,
+        "VictimName": "Player 3",
+        "KillerName": "Player 8",
+        "Assisters": [
+          "Player 9"
+        ]
+      },
+      {
+        "EventID": 43,
+        "EventName": "ChampionKill",
+        "EventTime": 1762.0,
+        "VictimName": "Riot Tuxedo",
+        "KillerName": "Riot Gene",
+        "Assisters": [
+          "Player 9"
+        ]
+      },
+      {
+        "EventID": 44,
+        "EventName": "ChampionKill",
+        "EventTime": 1855.0,
+        "VictimName": "Player 9",
+        "KillerName": "SupremeMidLaneWizard",
+        "Assisters": [
+          "Player 1",
+          "Player 3"
+        ]
+      },
+      {
+        "EventID": 45,
+        "EventName": "ChampionKill",
+        "EventTime": 1858.0,
+        "VictimName": "Riot Tuxedo",
+        "KillerName": "Player 6",
+        "Assisters": [
+          "Player 7"
+        ]
+      },
+      {
+        "EventID": 46,
+        "EventName": "ChampionKill",
+        "EventTime": 1965.0,
+        "VictimName": "Player 8",
+        "KillerName": "SupremeMidLaneWizard",
+        "Assisters": [
+          "Player 3",
+          "Player 4",
+          "Riot Tuxedo"
+        ]
+      },
+      {
+        "EventID": 47,
+        "EventName": "ChampionKill",
+        "EventTime": 1972.0,
+        "VictimName": "Player 1",
+        "KillerName": "Player 7",
+        "Assisters": [
+          "Player 8"
+        ]
+      },
+      {
+        "EventID": 48,
+        "EventName": "ChampionKill",
+        "EventTime": 1974.0,
+        "VictimName": "SupremeMidLaneWizard",
+        "KillerName": "Player 6",
+        "Assisters": [
+          "Player 7",
+          "Player 9",
+          "Player 8"
+        ]
+      },
+      {
+        "EventID": 49,
         "EventName": "BaronKill",
         "EventTime": 1980.0,
         "Stolen": "False",
@@ -178,7 +506,31 @@
         ]
       },
       {
-        "EventID": 29,
+        "EventID": 50,
+        "EventName": "ChampionKill",
+        "EventTime": 1981.0,
+        "VictimName": "Player 4",
+        "KillerName": "Player 8",
+        "Assisters": [
+          "Player 7",
+          "Player 9",
+          "Player 6"
+        ]
+      },
+      {
+        "EventID": 51,
+        "EventName": "ChampionKill",
+        "EventTime": 1995.0,
+        "VictimName": "Player 4",
+        "KillerName": "Player 8",
+        "Assisters": [
+          "Riot Gene",
+          "Player 9",
+          "Player 7"
+        ]
+      },
+      {
+        "EventID": 52,
         "EventName": "DragonKill",
         "EventTime": 2000.0,
         "DragonType": "Elder",
@@ -189,7 +541,78 @@
         ]
       },
       {
-        "EventID": 39,
+        "EventID": 53,
+        "EventName": "ChampionKill",
+        "EventTime": 2002.0,
+        "VictimName": "Riot Tuxedo",
+        "KillerName": "Riot Gene",
+        "Assisters": []
+      },
+      {
+        "EventID": 54,
+        "EventName": "ChampionKill",
+        "EventTime": 2120.0,
+        "VictimName": "Player 9",
+        "KillerName": "Player 1",
+        "Assisters": [
+          "SupremeMidLaneWizard"
+        ]
+      },
+      {
+        "EventID": 55,
+        "EventName": "ChampionKill",
+        "EventTime": 2127.0,
+        "VictimName": "Player 7",
+        "KillerName": "Player 4",
+        "Assisters": []
+      },
+      {
+        "EventID": 56,
+        "EventName": "ChampionKill",
+        "EventTime": 2130.0,
+        "VictimName": "SupremeMidLaneWizard",
+        "KillerName": "Player 8",
+        "Assisters": [
+          "Player 9",
+          "Player 6",
+          "Riot Gene"
+        ]
+      },
+      {
+        "EventID": 57,
+        "EventName": "ChampionKill",
+        "EventTime": 2250.0,
+        "VictimName": "Riot Gene",
+        "KillerName": "Player 3",
+        "Assisters": [
+          "Player 4",
+          "Riot Tuxedo"
+        ]
+      },
+      {
+        "EventID": 58,
+        "EventName": "ChampionKill",
+        "EventTime": 2254.0,
+        "VictimName": "Player 3",
+        "KillerName": "Player 7",
+        "Assisters": [
+          "Player 8",
+          "Riot Gene"
+        ]
+      },
+      {
+        "EventID": 59,
+        "EventName": "ChampionKill",
+        "EventTime": 2385.0,
+        "VictimName": "Player 6",
+        "KillerName": "Player 3",
+        "Assisters": [
+          "SupremeMidLaneWizard",
+          "Riot Tuxedo"
+        ]
+      },
+      {
+        "EventID": 60,
         "EventName": "DragonKill",
         "EventTime": 2390.0,
         "DragonType": "Elder",
@@ -201,7 +624,36 @@
         ]
       },
       {
-        "EventID": 40,
+        "EventID": 61,
+        "EventName": "ChampionKill",
+        "EventTime": 2390.0,
+        "VictimName": "Player 6",
+        "KillerName": "Player 1",
+        "Assisters": [
+          "Player 3",
+          "SupremeMidLaneWizard"
+        ]
+      },
+      {
+        "EventID": 62,
+        "EventName": "ChampionKill",
+        "EventTime": 2396.0,
+        "VictimName": "Player 6",
+        "KillerName": "SupremeMidLaneWizard",
+        "Assisters": []
+      },
+      {
+        "EventID": 63,
+        "EventName": "ChampionKill",
+        "EventTime": 2400.0,
+        "VictimName": "Player 1",
+        "KillerName": "Player 6",
+        "Assisters": [
+          "Player 7"
+        ]
+      },
+      {
+        "EventID": 64,
         "EventName": "BaronKill",
         "EventTime": 2410.0,
         "Stolen": "False",
@@ -212,7 +664,17 @@
         ]
       },
       {
-        "EventID": 46,
+        "EventID": 65,
+        "EventName": "ChampionKill",
+        "EventTime": 2425.0,
+        "VictimName": "Player 8",
+        "KillerName": "Player 4",
+        "Assisters": [
+          "SupremeMidLaneWizard"
+        ]
+      },
+      {
+        "EventID": 66,
         "EventName": "InhibKilled",
         "EventTime": 2430.0,
         "InhibKilled": "Inhib_TChaos_L2_P1_1000000008_0",
@@ -223,66 +685,77 @@
         ]
       },
       {
-        "EventID": 47,
-        "EventName": "InhibRespawned",
-        "EventTime": 2730.0,
-        "InhibRespawned": "Inhib_TChaos_L2_P1_1000000008_0"
-      },
-      {
-        "EventID": 41,
-        "EventName": "DragonKill",
-        "EventTime": 2810.0,
-        "DragonType": "Elder",
-        "Stolen": "False",
-        "KillerName": "Player 6",
-        "Assisters": []
-      },
-      {
-        "EventID": 42,
-        "EventName": "BaronKill",
-        "EventTime": 2830.0,
-        "Stolen": "False",
-        "KillerName": "Player 6",
-        "Assisters": []
-      },
-      {
-        "EventID": 48,
-        "EventName": "InhibKilled",
-        "EventTime": 2850.0,
-        "InhibKilled": "Inhib_TOrder_L1_P1_1000000009_0",
-        "KillerName": "Player 7",
+        "EventID": 67,
+        "EventName": "ChampionKill",
+        "EventTime": 2430.0,
+        "VictimName": "Riot Gene",
+        "KillerName": "Player 4",
         "Assisters": [
-          "Player 6",
-          "Player 8"
+          "SupremeMidLaneWizard"
         ]
       },
       {
-        "EventID": 49,
-        "EventName": "InhibRespawned",
-        "EventTime": 3150.0,
-        "InhibRespawned": "Inhib_TOrder_L1_P1_1000000009_0"
+        "EventID": 68,
+        "EventName": "ChampionKill",
+        "EventTime": 2500.0,
+        "VictimName": "Player 8",
+        "KillerName": "Player 4",
+        "Assisters": [
+          "Player 1",
+          "Riot Tuxedo"
+        ]
       },
       {
-        "EventID": 43,
-        "EventName": "DragonKill",
-        "EventTime": 3230.0,
-        "DragonType": "Elder",
-        "Stolen": "False",
-        "KillerName": "Player 1",
+        "EventID": 69,
+        "EventName": "ChampionKill",
+        "EventTime": 2545.0,
+        "VictimName": "Player 9",
+        "KillerName": "Player 4",
+        "Assisters": [
+          "Riot Tuxedo",
+          "Player 3"
+        ]
+      },
+      {
+        "EventID": 70,
+        "EventName": "ChampionKill",
+        "EventTime": 2552.0,
+        "VictimName": "Player 8",
+        "KillerName": "Player 4",
+        "Assisters": [
+          "Riot Tuxedo",
+          "Player 1",
+          "SupremeMidLaneWizard"
+        ]
+      },
+      {
+        "EventID": 71,
+        "EventName": "TurretKilled",
+        "EventTime": 2552.0,
+        "KillerName": "Riot Tuxedo",
+        "TurretKilled": "Turret_TChaos_L1_P4_1000000010_0",
         "Assisters": []
       },
       {
-        "EventID": 44,
-        "EventName": "BaronKill",
-        "EventTime": 3250.0,
-        "Stolen": "False",
-        "KillerName": "Player 6",
+        "EventID": 72,
+        "EventName": "ChampionKill",
+        "EventTime": 2558.0,
+        "VictimName": "Riot Tuxedo",
+        "KillerName": "Player 8",
         "Assisters": []
       },
       {
-        "EventID": 45,
+        "EventID": 73,
+        "EventName": "TurretKilled",
+        "EventTime": 2561.0,
+        "KillerName": "Player 3",
+        "TurretKilled": "Turret_TChaos_L1_P5_1000000011_0",
+        "Assisters": []
+      },
+      {
+        "EventID": 74,
         "EventName": "GameEnd",
-        "EventTime": 3600.0,
+        "EventTime": 2580.0,
         "Result": "Win"
       }
     ]

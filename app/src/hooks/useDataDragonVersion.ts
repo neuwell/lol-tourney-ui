@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 
 const CDN = "https://ddragon.leagueoflegends.com/cdn";
+// Images come through the app's server, which keeps them on disk (src-tauri/src/images.rs).
+const IMAGES = "/ddragon";
 
 // Used until versions.json answers (or if it can't be reached).
 const FALLBACK_VERSION = "16.22.1";
@@ -28,8 +30,8 @@ export const useRuneIcons = (version: string) => {
       .then((trees: RuneTree[]) => {
         const map: Record<number, string> = {};
         for (const tree of trees) {
-          map[tree.id] = `${CDN}/img/${tree.icon}`;
-          for (const slot of tree.slots) for (const rune of slot.runes) map[rune.id] = `${CDN}/img/${rune.icon}`;
+          map[tree.id] = `${IMAGES}/img/${tree.icon}`;
+          for (const slot of tree.slots) for (const rune of slot.runes) map[rune.id] = `${IMAGES}/img/${rune.icon}`;
         }
         setIcons(map);
       })
@@ -85,13 +87,13 @@ export const teamGold = (team: GoldSource[], costs: Record<number, number>): num
   return golds.some((g) => g === null) ? null : golds.reduce<number>((sum, g) => sum + (g ?? 0), 0);
 };
 
-export const championImage = (version: string, key: string) => `${CDN}/${version}/img/champion/${key}.png`;
-export const itemImage = (version: string, id: number) => `${CDN}/${version}/img/item/${id}.png`;
-export const spellImage = (version: string, key: string) => `${CDN}/${version}/img/spell/${key}.png`;
+export const championImage = (version: string, key: string) => `${IMAGES}/${version}/img/champion/${key}.png`;
+export const itemImage = (version: string, id: number) => `${IMAGES}/${version}/img/item/${id}.png`;
+export const spellImage = (version: string, key: string) => `${IMAGES}/${version}/img/spell/${key}.png`;
 /** Portrait art of the skin (308x560). */
-export const loadingArt = (key: string, skin: number) => `${CDN}/img/champion/loading/${key}_${skin}.jpg`;
+export const loadingArt = (key: string, skin: number) => `${IMAGES}/img/champion/loading/${key}_${skin}.jpg`;
 /** Wide splash art of the skin (1215x717). */
-export const splashArt = (key: string, skin: number) => `${CDN}/img/champion/splash/${key}_${skin}.jpg`;
+export const splashArt = (key: string, skin: number) => `${IMAGES}/img/champion/splash/${key}_${skin}.jpg`;
 
 /** Falls back to the default skin when Data Dragon has no art for this skin number. */
 export const fallbackToDefaultSkin = (e: React.SyntheticEvent<HTMLImageElement>) => {

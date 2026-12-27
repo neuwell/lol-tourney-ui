@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import ResultBoard from "../components/result/ResultBoard";
 import { Stage } from "../components/Viewer";
 import { useViewerSocket } from "../hooks/useViewerSocket";
+import { retryImages } from "../lib/retryImages";
 import "../css/Viewer.css";
 import "../css/result.css";
 
@@ -17,6 +18,8 @@ const ResultPage: React.FC = () => {
     </Stage>
   );
 };
+
+retryImages();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

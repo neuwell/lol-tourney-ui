@@ -1,3 +1,5 @@
+mod images;
+mod keys;
 mod ocr;
 mod replay;
 mod repository;
@@ -5,14 +7,16 @@ mod server;
 mod state;
 mod usecase;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use images::ImageCache;
 use replay::Replays;
 use repository::{lcu::LcuClient, LiveClient};
-use state::{Teams, Tracker, ViewState};
+use state::{Series, Teams, Tracker, ViewState};
 
 /// Where OBS should load the viewer from, or why the server couldn't start.
 #[derive(Debug, Clone, Serialize)]
@@ -59,10 +63,38 @@ async fn set_clean_screen(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<
     tracker.set_clean_screen(on).await
 }
 
-/// The usual camera's zoom: "tele", "normal" or "wide" (over 2 s).
+/// The usual camera's zoom: "tele", "normal" or "wide", or "free".
 #[tauri::command]
 async fn set_zoom(tracker: State<'_, Arc<Tracker>>, zoom: String) -> Result<(), String> {
     tracker.set_zoom(&zoom).await
+}
+
+/// Show the champions' status (the game's own) in turn.
+#[tauri::command]
+async fn set_cycle_status(tracker: State<'_, Arc<Tracker>>, on: bool) -> Result<(), String> {
+    tracker.set_cycle_status(on).await
+}
+
+/// Show a champion picked by hand (status, and the camera if wanted); `null`
+/// leaves the camera to the game again.
+#[tauri::command]
+async fn set_pick(
+    tracker: State<'_, Arc<Tracker>>,
+    pick: Option<usecase::spectator::Pick>,
+) -> Result<(), String> {
+    tracker.set_pick(pick).await
+}
+
+/// Press the game's camera keys around a pick (S manual, D auto).
+#[tauri::command]
+fn set_camera_keys(tracker: State<'_, Arc<Tracker>>, on: bool) {
+    tracker.set_camera_keys(on);
+}
+
+/// Whose status shows: all in turn, or whoever the camera is on.
+#[tauri::command]
+fn set_status_mode(tracker: State<'_, Arc<Tracker>>, mode: usecase::spectator::StatusMode) {
+    tracker.set_status_mode(mode);
 }
 
 #[tauri::command]
@@ -117,6 +149,17 @@ fn set_teams(tracker: State<'_, Arc<Tracker>>, teams: Teams) {
     tracker.set_teams(teams);
 }
 
+/// The series' length and the games won so far.
+#[tauri::command]
+fn set_series(tracker: State<'_, Arc<Tracker>>, series: Series) -> Result<(), String> {
+    tracker.set_series(series)
+}
+
+#[tauri::command]
+fn swap_sides(tracker: State<'_, Arc<Tracker>>) {
+    tracker.swap_sides();
+}
+
 #[tauri::command]
 fn viewer_info(info: State<'_, ViewerInfo>) -> ViewerInfo {
     info.inner().clone()
@@ -136,10 +179,13 @@ fn set_replay_recording(replays: State<'_, Arc<Replays>>, enabled: bool) {
 #[tauri::command]
 async fn save_replay(
     replays: State<'_, Arc<Replays>>,
+    tracker: State<'_, Arc<Tracker>>,
     seconds: u32,
 ) -> Result<replay::Clip, String> {
     let replays = replays.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || replays.save(seconds))
+    // In the folder of the game being watched.
+    let started = tracker.game_started();
+    tauri::async_runtime::spawn_blocking(move || replays.save(seconds, started))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -242,7 +288,7 @@ fn run_scoreboard_ocr(tracker: Arc<Tracker>) {
             let debug = settings.debug_dir.map(std::path::PathBuf::from);
             match w.tick(settings.language, debug.as_deref()) {
                 Ok(reading) => tracker.record_scoreboard(reading.as_ref()),
-                Err(e) => log::warn!("scoreboard OCR failed: {e}"),
+                Err(e) => tracker.record_scoreboard_error(e),
             }
         }
     });
@@ -300,6 +346,38 @@ async fn emit_replay_changes(app: AppHandle, replays: Arc<Replays>) {
 }
 
 /// Forward every state change to the app's windows as a `state` event.
+/// Gives the tracker the champions' names: those kept from last time right
+/// away (they work offline), then the latest, tried again until they come.
+async fn load_champion_names(images: Arc<ImageCache>, tracker: Arc<Tracker>, dir: PathBuf) {
+    for locale in usecase::champions::LOCALES {
+        let file = dir.join(format!("champions-{locale}.json"));
+        if let Ok(json) = tokio::fs::read_to_string(&file).await {
+            if let Err(e) = tracker.add_champion_names(&json) {
+                log::warn!("{}: {e}", file.display());
+            }
+        }
+    }
+    for locale in usecase::champions::LOCALES {
+        loop {
+            let error = match images.champion_list(locale).await {
+                Ok(json) => match tracker.add_champion_names(&json) {
+                    Ok(()) => {
+                        let file = dir.join(format!("champions-{locale}.json"));
+                        if let Err(e) = tokio::fs::write(&file, json).await {
+                            log::warn!("{} not saved: {e}", file.display());
+                        }
+                        break;
+                    }
+                    Err(e) => e,
+                },
+                Err(e) => e.to_string(),
+            };
+            log::warn!("champion names ({locale}): {error}");
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
+    }
+}
+
 async fn emit_state_changes(app: AppHandle, tracker: Arc<Tracker>) {
     let mut rx = tracker.subscribe();
     while rx.changed().await.is_ok() {
@@ -330,6 +408,7 @@ pub fn run() {
                         Ok(()) => {
                             tracker.load_timeline(dir.join("timeline.json"));
                             tracker.load_result(dir.join("result.json"));
+                            tracker.load_match(dir.join("match.json"));
                         }
                         Err(e) => log::warn!("{}: {e}", dir.display()),
                     }
@@ -340,6 +419,15 @@ pub fn run() {
                     std::env::temp_dir().join("lol-tourney-ui")
                 }
             };
+            // Data Dragon's images: the cache folder, as they can be fetched again.
+            let cache_dir = app.path().app_cache_dir().unwrap_or(data_dir.clone());
+            let images = Arc::new(ImageCache::new(cache_dir.join("ddragon"))?);
+            tauri::async_runtime::spawn(images.clone().prefetch());
+            tauri::async_runtime::spawn(load_champion_names(
+                images.clone(),
+                tracker.clone(),
+                cache_dir,
+            ));
             let replays = Arc::new(Replays::new(&data_dir));
             replay::recorder::run(replays.clone());
             let expiry = replays.clone();
@@ -356,6 +444,8 @@ pub fn run() {
             tauri::async_runtime::spawn(async move { draft_poller.run_draft().await });
             let spectator = tracker.clone();
             tauri::async_runtime::spawn(async move { spectator.run_spectator().await });
+            let status = tracker.clone();
+            tauri::async_runtime::spawn(async move { status.run_status_cycle().await });
             tauri::async_runtime::spawn(emit_state_changes(handle.clone(), tracker.clone()));
             run_ocr(tracker.clone());
             run_scoreboard_ocr(tracker.clone());
@@ -372,6 +462,7 @@ pub fn run() {
                         handle,
                         tracker.clone(),
                         replays.clone(),
+                        images,
                     ));
                     ViewerInfo {
                         url: Some(url),
@@ -407,6 +498,10 @@ pub fn run() {
             set_clean_screen,
             set_camera,
             set_zoom,
+            set_cycle_status,
+            set_pick,
+            set_camera_keys,
+            set_status_mode,
             set_overlay_background,
             add_dragon,
             undo_dragon,
@@ -418,6 +513,8 @@ pub fn run() {
             set_ocr_debug,
             set_grubs,
             set_teams,
+            set_series,
+            swap_sides,
             viewer_info,
             get_replay_state,
             set_replay_recording,
@@ -435,6 +532,11 @@ pub fn run() {
             // Don't leave ffmpeg recording after the app quits: the recorder
             // stops it within its next tick once recording is off.
             if let tauri::RunEvent::Exit = event {
+                // Don't leave the game playing a camera shot's keyframes.
+                if let Some(tracker) = app.try_state::<Arc<Tracker>>() {
+                    let tracker = tracker.inner().clone();
+                    tauri::async_runtime::block_on(tracker.stop_shot());
+                }
                 if let Some(replays) = app.try_state::<Arc<Replays>>() {
                     if replays.snapshot().recorder.enabled {
                         replays.set_recording(false);

@@ -4,6 +4,7 @@ import type { GameResult } from "./GameResult";
 import type { GameView } from "./GameView";
 import type { LcuStatus } from "./LcuStatus";
 import type { OcrStatus } from "./OcrStatus";
+import type { Series } from "./Series";
 import type { SpectatorStatus } from "./SpectatorStatus";
 import type { Teams } from "./Teams";
 
@@ -20,6 +21,10 @@ connected: boolean, last_error: string | null,
  * The last game data received; kept while disconnected.
  */
 game: GameView | null, teams: Teams, 
+/**
+ * The best-of-3 or -5 the game is part of, and the games each side has won.
+ */
+series: Series, 
 /**
  * Whether the overlay shows the player stats panel (toggled from the Control Panel).
  */

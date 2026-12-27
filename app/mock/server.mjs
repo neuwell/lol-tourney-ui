@@ -34,6 +34,8 @@
 //   GET /lcu/lol-end-of-game/v1/eog-stats-block  end-of-game stats once the game has ended
 //   GET /lcu/lol-gameflow/v1/session              the game's id (4242)
 //   GET/POST /replay/render                       the game's Replay API: what the spectator screen shows
+//   GET/POST /replay/sequence                     camera keyframes it plays ({} takes them off)
+//   GET /replay/playback                          the game time shown
 //   GET /lcu/lol-match-history/v1/games/4242      its match history, 15 s after it ended
 //   GET /lcu/lol-match-history/v1/game-timelines/4242  and its timeline
 //   GET /mock/draft/lobby                  back to the lobby (no draft) until draft/reset or step
@@ -63,7 +65,9 @@
 //
 // Total gold isn't in the real API (the app reads it from the spectator
 // scoreboard on Windows). As demo data every player gets `totalGold`: 500 to
-// start, then `mockGoldPerMin` (default by role) plus 300 a kill and 150 an assist.
+// start, then `mockGoldPerMin` (default by role) plus 300 a kill and 150 an
+// assist. The teams' income rises and falls in turn (see `passiveGold`), so the
+// gold lead swings back and forth like a real game's.
 
 import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
@@ -117,6 +121,30 @@ const QUEST_DONE_AT = 900;
 
 // Demo total gold per minute by role (before kills and assists).
 const GOLD_PER_MINUTE = { TOP: 400, JUNGLE: 380, MIDDLE: 420, BOTTOM: 440, UTILITY: 280 };
+/** Waves in a team's income: how far each swings above and below the rate, and over how long (s). */
+const GOLD_SWINGS = [
+  { amount: 0.3, period: 480 },
+  { amount: 0.25, period: 1500 },
+];
+
+/**
+ * Gold earned over time by `p` by `t` seconds, apart from kills: the rate
+ * (`mockGoldPerMin`, else by role) times 1 plus the waves above, red's
+ * opposite blue's, so one team pulls ahead and then the other, unevenly.
+ * Never falls: the rate stays above 0.
+ */
+const passiveGold = (p, t) => {
+  const perSec = (p.mockGoldPerMin ?? GOLD_PER_MINUTE[p.position] ?? 400) / 60;
+  const phase = p.team === "CHAOS" ? Math.PI : 0;
+  // The integral of perSec * (1 + Σ amount * cos(w t + phase)) from 0 to t.
+  const waves = GOLD_SWINGS.reduce((sum, { amount, period }) => {
+    const w = (2 * Math.PI) / period;
+    return sum + (amount / w) * (Math.sin(w * t + phase) - Math.sin(phase));
+  }, 0);
+  return perSec * (t + waves);
+};
+/** `p`'s total gold at `t`, with `kills` and `assists` by then. */
+const totalGoldAt = (p, t, kills, assists) => Math.floor(500 + passiveGold(p, t) + kills * 300 + assists * 150);
 
 /** An `upgradeDemo` item as it is at `now` (see the header); the field itself isn't served. */
 const withUpgrade = (item, now) => {
@@ -293,9 +321,8 @@ const routes = {
         timestamp: Math.round(t * 1000),
         participantFrames: Object.fromEntries(
           list.map((p, i) => {
-            const gpm = p.mockGoldPerMin ?? GOLD_PER_MINUTE[p.position] ?? 400;
             const cspm = { JUNGLE: 6, UTILITY: 1.2 }[p.position] ?? 8.5;
-            const totalGold = Math.floor(500 + (t / 60) * gpm + killsBy(p.riotIdGameName, t) * 300 + assistsBy(p.riotIdGameName, t) * 150);
+            const totalGold = totalGoldAt(p, t, killsBy(p.riotIdGameName, t), assistsBy(p.riotIdGameName, t));
             const cs = Math.floor((t / 60) * cspm);
             return [String(i + 1), { participantId: i + 1, totalGold, minionsKilled: cs, jungleMinionsKilled: 0 }];
           }),
@@ -357,7 +384,6 @@ const routes = {
       const lastDeath = kills.filter((e) => e.VictimName === p.riotIdGameName).at(-1);
       const respawnTimer = lastDeath ? lastDeath.EventTime + deathLength - now : 0;
       const csPerMinute = { JUNGLE: 6, UTILITY: 1.2 }[p.position] ?? 8.5;
-      const goldPerMinute = p.mockGoldPerMin ?? GOLD_PER_MINUTE[p.position] ?? 400;
       const kills_ = kills.filter((e) => e.KillerName === p.riotIdGameName).length;
       const assists_ = kills.filter((e) => e.Assisters?.includes(p.riotIdGameName)).length;
       // One finished item every `mockItemEverySec` (default 5 minutes) after 3:00.
@@ -380,7 +406,7 @@ const routes = {
         isDead: respawnTimer > 0,
         respawnTimer: Math.max(0, respawnTimer),
         items,
-        totalGold: Math.floor(500 + (now / 60) * goldPerMinute + kills_ * 300 + assists_ * 150),
+        totalGold: totalGoldAt(p, now, kills_, assists_),
         scores: {
           ...p.scores,
           kills: kills_,
@@ -400,13 +426,41 @@ const render = {
   interfaceAll: true, interfaceAnnounce: true, interfaceChat: true, interfaceFrames: true,
   interfaceKillCallouts: true, interfaceMinimap: true, interfaceNeutralTimers: true, interfaceReplay: true,
   interfaceScore: true, interfaceScoreboard: true, interfaceTarget: true, interfaceTimeline: true,
-  fogOfWar: true, cameraMode: "top", cameraAttached: false, fieldOfView: 40.0, depthOfFieldEnabled: false,
+  fogOfWar: true, cameraMode: "top", cameraAttached: false, selectionName: "", fieldOfView: 40.0, depthOfFieldEnabled: false,
   cameraPosition: { x: 0, y: 1911, z: 0 }, cameraRotation: { x: 0, y: 56, z: 0 },
 };
+
+// Camera keyframes (/replay/sequence), kept but not played.
+let sequence = {};
 
 createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
   const path = url.pathname.replace(/\/$/, "") || "/";
+  if (path === "/replay/playback") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ paused: false, seeking: false, speed: clock.speed, time: gameTime(), length: endTime() }));
+  }
+  if (path === "/replay/sequence") {
+    if (req.method !== "POST") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(sequence));
+    }
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      try {
+        sequence = JSON.parse(body || "{}");
+        const tracks = Object.entries(sequence).map(([k, v]) => `${k} ×${v.length} (${v[0]?.time}–${v.at(-1)?.time}s)`);
+        console.log(`sequence: ${tracks.join(", ") || "off"}`);
+      } catch (e) {
+        res.writeHead(400);
+        return res.end(String(e));
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(sequence));
+    });
+    return;
+  }
   if (path === "/replay/render") {
     const reply = () => {
       res.writeHead(200, { "content-type": "application/json" });

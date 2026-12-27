@@ -56,7 +56,7 @@ const PlayerCells: React.FC<{ player?: PlayerView; side: Side; label?: boolean }
         </span>
       </div>
       {/* Items larger than in the detail card, to read at a glance. */}
-      <Items player={player} side={side} version={version} size="md" />
+      <Items player={player} side={side} version={version} size="md" inward />
     </div>
   );
 };

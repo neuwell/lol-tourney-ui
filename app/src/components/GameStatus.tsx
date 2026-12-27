@@ -9,6 +9,8 @@ import { formatTime } from "../lib/time";
 import type { Objective } from "../bindings/Objective";
 import type { DragonTake } from "../bindings/DragonTake";
 import { BAD, card, type Side, code, faint, field, GOOD, grey, Hint, Line, muted, sectionTitle, sideButton, sideText, Toggle, WARN } from "./panel";
+import SetupHints from "./SetupHints";
+import ChampionPicker from "./ChampionPicker";
 import ReplayPanel, { RECORDER_STATE, RecordSettingsCard } from "./ReplayPanel";
 import { useReplayState } from "../hooks/useReplayState";
 import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
@@ -16,12 +18,14 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
 /*
  * The Control Panel, dark and wide (two columns side by side). Above the
  * tabs (under the app's name), always on screen: the three switches turned on before a game
- * (getting the game data, reading the screen, recording for replays).
+ * (getting the game data, reading the screen, recording for replays), and
+ * what to do when some data isn't coming in (SetupHints.tsx).
  * Then three tabs:
  * - 設定: set up before a game: team names, the overlay, the screen reading,
  *   the URLs for OBS, the recording's quality.
  * - 操作 (shown first): what is done during a game: the spectator screen
- *   (clean screen, zoom, camera shots, through the game's Replay API) and
+ *   (picking a champion, ChampionPicker.tsx; clean screen, zoom and camera
+ *   shots, through the game's Replay API) and
  *   replays (saving the last seconds and what the replay scene plays,
  *   ReplayPanel.tsx).
  * - 手動調整: fixing what the app got wrong: objective counts (when OCR
@@ -121,14 +125,14 @@ const GameStatus: React.FC = () => {
     getVersion().then(setVersion).catch(console.error);
   }, []);
 
-  // Fill the inputs from the stored team names once the first state arrives.
-  const teamsLoaded = state !== undefined;
+  // Fill the inputs from the stored team names once the first state arrives,
+  // and again when they change (the teams swap sides).
+  const storedBlue = state?.teams.blue;
+  const storedRed = state?.teams.red;
   useEffect(() => {
-    if (state) {
-      setBlue(state.teams.blue);
-      setRed(state.teams.red);
-    }
-  }, [teamsLoaded]);
+    if (storedBlue !== undefined) setBlue(storedBlue);
+    if (storedRed !== undefined) setRed(storedRed);
+  }, [storedBlue, storedRed]);
 
   const tracking = state?.tracking ?? false;
   const game = state?.game;
@@ -143,6 +147,13 @@ const GameStatus: React.FC = () => {
     : spectator?.available
       ? { text: spectator.auto_ui ? "配信用の UI に保っています" : "観戦画面を操作できます", className: GOOD }
       : { text: "観戦画面に接続していません（観戦中のみ）", className: muted };
+  const statusMode = spectator?.status_mode ?? "turns";
+  // How the camera's champion was found: short, the row is narrow.
+  const target = spectator?.target_source
+    ? spectator.target_source === "selection"
+      ? { text: "選択", title: "ゲームが選択している名前から特定しています" }
+      : { text: "位置", title: "カメラに一番近いチャンピオンと推定しています" }
+    : { text: "不明", title: "カメラの対象を特定できません" };
   const dragons = game?.dragons;
   const barons = game?.barons;
   const grubs = { blue: game?.scoreboard.blue.grubs ?? 0, red: game?.scoreboard.red.grubs ?? 0 };
@@ -170,6 +181,10 @@ const GameStatus: React.FC = () => {
   const recorderState = RECORDER_STATE[recorder?.state ?? "off"] ?? { label: recorder?.state ?? "", className: muted };
   const recorderLine = { text: `${recorderState.label}${recorder?.error ? `: ${recorder.error}` : ""}`, className: recorderState.className };
   const reading = { text: `${ocrState.label}${ocr?.error ? `: ${ocr.error}` : ""}`, className: ocrState.className };
+
+  const series = state?.series ?? { best_of: 1, blue: 0, red: 0 };
+  const winsNeeded = Math.floor(series.best_of / 2) + 1;
+  const setSeries = (change: Partial<typeof series>) => call("set_series", { series: { ...series, ...change } });
 
   const applyTeams = (e: React.FormEvent) => {
     e.preventDefault();
@@ -249,6 +264,7 @@ const GameStatus: React.FC = () => {
               {draftStatus.text}
             </Line>
           </div>
+          <SetupHints state={state} recorder={recorder} />
         </section>
 
         {/* The tabs, under the switches. */}
@@ -271,10 +287,45 @@ const GameStatus: React.FC = () => {
         {tab === "control" && (
           <div className={columns}>
             <div className={column}>
+              {/* Picking by hand and the automatic status: the automatic one only runs while nobody is picked. */}
+              <ChampionPicker state={state} viewerUrl={viewer?.url}>
+                <div className="grid grid-cols-[6rem_1fr] items-center gap-x-2">
+                  <span className={muted}>自動表示</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Toggle
+                      on={spectator?.cycle_status ?? false}
+                      onClick={() => call("set_cycle_status", { on: !(spectator?.cycle_status ?? false) })}
+                      className="w-20 shrink-0"
+                    />
+                    {(
+                      [
+                        ["turns", "順番に表示"],
+                        ["camera", "カメラの対象"],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        onClick={() => call("set_status_mode", { mode })}
+                        className={`${grey} w-28 ${statusMode === mode ? "ring-2 ring-[#d9bd82]" : ""}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    <Hint>
+                      「オート」の間（チャンピオンを選んでいないとき）、ゲームの左下にチャンピオンのステータスを自動で出します。上で選ぶと休み、「オートに戻す」で再開します。「順番に表示」は、カメラを動かさずに 6 秒ごとに切り替えます（Blue の TOP〜SUP、Red の TOP〜SUP の順）。「カメラの対象」は、オートカメラが映しているチャンピオンに合わせます。ON の間、オーバーレイ左下の詳細カードは消え、ゲームの操作パネルにはフタをし、ステータスのまわりに枠を付けます。クリーン画面の間は休み、詳細カードに戻ります
+                    </Hint>
+                    {statusMode === "camera" && spectator?.cycle_status && (
+                      <Line className={`flex-1 min-w-0 text-xs ${spectator.target_source ? GOOD : WARN}`} title={target.title}>
+                        {target.text}
+                      </Line>
+                    )}
+                  </div>
+                </div>
+              </ChampionPicker>
               {/* 観戦画面の操作 (the game's Replay API) */}
               <section className={card}>
                 <div className="flex items-baseline justify-between">
-                  <h2 className={`${sectionTitle} flex items-center gap-1.5`}>観戦画面の操作<Hint>観戦中のゲームの Replay API で操作します。ゲームの Config\game.cfg の [General] に EnableReplayApi=1 が必要です。「ブルー出撃（テスト）」は、試合開始時にブルーサイドの選手が泉から出てくるところを、カメラが 4 秒かけて引きながら映すテスト用のカメラです。ゲーム開始から 10 秒間は押せません（読み込み中に押すとゲームが固まることがあったため）</Hint></h2>
+                  <h2 className={`${sectionTitle} flex items-center gap-1.5`}>観戦画面の操作<Hint>観戦中のゲームの Replay API で操作します。ゲームの Config\game.cfg の [General] に EnableReplayApi=1 が必要です。「ブルー出撃（テスト）」は、試合開始時にブルーサイドの選手が泉から出てくるところを、カメラが 4 秒かけて引きながら映すテスト用のカメラです。「ドラゴンピット周回」は、カメラが 14 秒かけてドラゴンピットのまわりを一周して見渡し、終わると普段のカメラに戻ります（動きはゲーム自身がなめらかに描きます）。カメラの演出中は、チャンピオンの選択とステータスの表示は休みます（チャンピオンを押すと演出は終わります）。ゲーム開始から 10 秒間は押せません（読み込み中に押すとゲームが固まることがあったため）</Hint></h2>
                   <Line className={`text-xs text-right ${spectatorLine.className}`} title={spectatorLine.text}>
                     {spectator?.available ? "接続中" : "未接続"}
                   </Line>
@@ -288,7 +339,7 @@ const GameStatus: React.FC = () => {
                       labels={["ON", "OFF"]}
                       className="w-20"
                     />
-                    <Hint>ゲームの UI をミニマップだけにし、1 秒後にオーバーレイの下の成績表を下へ隠します（OFF は成績表を先に戻し、1 秒後にゲームの UI を戻します）。スコアボードを消すので、その間 OCR は止まります</Hint>
+                    <Hint>ゲームの UI をミニマップだけにし、1 秒後にオーバーレイ下部の成績表と左右のチャンピオン画像を下へ隠します（左端の詳細カードとミニマップの枠は残ります。OFF はそれらを先に戻し、1 秒後にゲームの UI を戻します）。スコアボードを消すので、その間 OCR は止まります</Hint>
                   </div>
 
                   <span className={muted}>視界の広さ</span>
@@ -310,7 +361,7 @@ const GameStatus: React.FC = () => {
                       </button>
                     ))}
                     <Hint>
-                      視野の角度を 2 秒かけて変えます（ゲームの元の視野は 40）。UI 自動設定が ON の間は、選んだ広さを保ちます。「自由」はアプリが視野に触れず、観戦者の操作に任せます。ゲーム側で視野が変えられたときも、自動で「自由」になります
+                      視野の角度を、押したときに一度で変えます（ゲームの元の視野は 40）。UI 自動設定が ON の間は、選んだ広さを保ちます。「自由」はアプリが視野に触れず、観戦者の操作に任せます。ゲーム側で視野が変えられたときも、自動で「自由」になります
                     </Hint>
                   </div>
 
@@ -319,6 +370,7 @@ const GameStatus: React.FC = () => {
                     {(
                       [
                         ["blue_spawn", "ブルー出撃（テスト）"],
+                        ["dragon_pit", "ドラゴンピット周回"],
                         ["default", "通常に戻す"],
                       ] as const
                     ).map(([shot, label]) => (
@@ -347,9 +399,9 @@ const GameStatus: React.FC = () => {
         {tab === "settings" && (
           <div className={columns}>
             <div className={column}>
-              {/* チーム名 */}
+              {/* チーム名とシリーズ */}
               <section className={card}>
-                <h2 className={sectionTitle}>チーム名</h2>
+                <h2 className={`${sectionTitle} flex items-center gap-1.5`}>チーム・シリーズ<Hint>BO3 / BO5 では、勝ち数の印を試合中・バンピック・リザルトのチーム名のそばに出します（BO1 は何も出しません）。勝ち数は自動では増えないので、試合が終わったら足してください</Hint></h2>
                 <form onSubmit={applyTeams} className="flex items-center gap-2">
                   <label className="flex-1 flex items-center gap-1.5 min-w-0">
                     <span className={`w-8 shrink-0 font-semibold ${sideText.blue}`}>Blue</span>
@@ -363,6 +415,46 @@ const GameStatus: React.FC = () => {
                     反映
                   </button>
                 </form>
+                <div className="mt-3 grid grid-cols-[6rem_1fr] items-center gap-x-2 gap-y-2">
+                  <span className={muted}>試合形式</span>
+                  <div className="flex items-center gap-2">
+                    {[1, 3, 5].map((n) => (
+                      <button
+                        key={n}
+                        onClick={() => setSeries({ best_of: n })}
+                        className={`${grey} w-16 ${series.best_of === n ? "ring-2 ring-[#d9bd82]" : ""}`}
+                      >
+                        BO{n}
+                      </button>
+                    ))}
+                  </div>
+
+                  <span className={muted}>勝ち数</span>
+                  <div className="flex items-center gap-2 [&>div]:mt-0">
+                    {(["blue", "red"] as const).map((side) => (
+                      <Stepper
+                        key={side}
+                        side={side}
+                        label={teamLabel(side)}
+                        value={series[side]}
+                        disabled={series.best_of === 1}
+                        canIncrease={series[side] < winsNeeded}
+                        onChange={(count) => setSeries({ [side]: count })}
+                      />
+                    ))}
+                    <button onClick={() => setSeries({ blue: 0, red: 0 })} disabled={!series.blue && !series.red} className={`${grey} w-24`}>
+                      0 - 0 に戻す
+                    </button>
+                  </div>
+
+                  <span className={muted}>サイド</span>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => call("swap_sides")} className={`${grey} w-44`}>
+                      Blue ⇄ Red 入れ替え
+                    </button>
+                    <Hint>チーム名と勝ち数を一緒に入れ替えます。終わった試合のリザルト画面は、その試合のときのサイドのまま変わりません</Hint>
+                  </div>
+                </div>
               </section>
 
               {/* オーバーレイ */}
