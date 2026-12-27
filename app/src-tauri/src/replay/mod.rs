@@ -149,6 +149,8 @@ pub struct Replays {
     settings_file: PathBuf,
     tx: watch::Sender<ReplayState>,
     last_report: Mutex<Option<Instant>>,
+    /// The clip the replay page plays next, before the queue and the newest.
+    next: Mutex<Option<String>>,
 }
 
 impl Replays {
@@ -190,6 +192,7 @@ impl Replays {
             buffer: Default::default(),
             buffer_dir,
             last_report: Mutex::new(None),
+            next: Mutex::new(None),
         };
         replays.refresh_clips();
         replays
@@ -326,14 +329,27 @@ impl Replays {
         self.tx.borrow().clips.iter().any(|c| c.file == file)
     }
 
-    /// The queue if anything is queued, otherwise the newest clip.
+    /// Has the replay page play this clip alone the next time it loads; the
+    /// queue waits. Over once the clip has started.
+    pub fn play_next(&self, file: Option<String>) {
+        *self.next.lock().unwrap() = file;
+    }
+
+    /// The clip to play next if there is one, then the queue if anything is
+    /// queued, otherwise the newest clip.
     pub fn playlist(&self) -> Playlist {
+        let next = self.next.lock().unwrap().clone();
         let s = self.tx.borrow();
         let item = |file: &String| PlaylistItem {
             file: file.clone(),
             url: format!("/replays/{file}"),
         };
-        if s.queue.is_empty() {
+        if let Some(file) = next.filter(|f| s.clips.iter().any(|c| c.file == *f)) {
+            Playlist {
+                items: vec![item(&file)],
+                from_queue: false,
+            }
+        } else if s.queue.is_empty() {
             Playlist {
                 items: s.clips.last().map(|c| item(&c.file)).into_iter().collect(),
                 from_queue: false,
@@ -349,6 +365,7 @@ impl Replays {
     /// The replay page's report of what it is playing.
     pub fn report_playing(&self, playing: Playing) {
         *self.last_report.lock().unwrap() = Some(Instant::now());
+        self.next.lock().unwrap().take_if(|f| *f == playing.file);
         self.update(|s| s.playing = Some(playing));
     }
 
@@ -631,6 +648,31 @@ mod tests {
         assert!(replays.snapshot().queue.is_empty());
         // Back to the newest clip.
         assert_eq!(replays.playlist().items[0].file, b);
+    }
+
+    #[test]
+    fn a_clip_put_on_air_goes_before_the_queue_once() {
+        let replays = Replays::new(&temp_dir("next"));
+        let queued = add_clip(&replays, 1_000, 15);
+        let new = add_clip(&replays, 2_000, 20);
+        replays.enqueue(&queued).unwrap();
+        replays.play_next(Some(new.clone()));
+        // The page may ask more than once while it loads.
+        for _ in 0..2 {
+            let playlist = replays.playlist();
+            assert!(!playlist.from_queue);
+            assert_eq!(playlist.items.len(), 1);
+            assert_eq!(playlist.items[0].file, new);
+        }
+        replays.report_playing(Playing {
+            file: new,
+            position: 0.1,
+            duration: 20.0,
+            from_queue: false,
+        });
+        let playlist = replays.playlist();
+        assert!(playlist.from_queue);
+        assert_eq!(playlist.items[0].file, queued);
     }
 
     #[test]

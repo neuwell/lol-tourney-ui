@@ -1,5 +1,6 @@
 mod images;
 mod keys;
+mod obs;
 mod ocr;
 mod replay;
 mod repository;
@@ -14,6 +15,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use images::ImageCache;
+use obs::Obs;
 use replay::Replays;
 use repository::{lcu::LcuClient, LiveClient};
 use state::{Series, Teams, Tracker, ViewState};
@@ -186,6 +188,62 @@ async fn save_replay(
 }
 
 #[tauri::command]
+fn get_obs_state(obs: State<'_, Arc<Obs>>) -> obs::ObsState {
+    obs.snapshot()
+}
+
+#[tauri::command]
+fn set_obs_enabled(obs: State<'_, Arc<Obs>>, on: bool) {
+    obs.set_enabled(on);
+}
+
+/// Without a `password` the saved one is kept.
+#[tauri::command]
+fn set_obs_connection(obs: State<'_, Arc<Obs>>, port: u16, password: Option<String>) {
+    obs.set_connection(port, password);
+}
+
+/// Which OBS scene is that screen's.
+#[tauri::command]
+fn set_obs_role(obs: State<'_, Arc<Obs>>, role: obs::Role, scene: String) {
+    obs.set_role(role, scene);
+}
+
+#[tauri::command]
+fn set_obs_auto_return(obs: State<'_, Arc<Obs>>, on: bool) {
+    obs.set_auto_return(on);
+}
+
+#[tauri::command]
+fn set_obs_auto_scenes(obs: State<'_, Arc<Obs>>, on: bool) {
+    obs.set_auto_scenes(on);
+}
+
+/// Puts that screen's scene on air.
+#[tauri::command]
+async fn show_obs_scene(obs: State<'_, Arc<Obs>>, role: obs::Role) -> Result<(), String> {
+    obs.show(role).await
+}
+
+/// Saves the last `seconds` and puts that clip on air at once.
+#[tauri::command]
+async fn air_replay(
+    replays: State<'_, Arc<Replays>>,
+    tracker: State<'_, Arc<Tracker>>,
+    obs: State<'_, Arc<Obs>>,
+    seconds: u32,
+) -> Result<(), String> {
+    obs.check_can_air_replay()?;
+    let clip = save_replay(replays.clone(), tracker, seconds).await?;
+    replays.play_next(Some(clip.file));
+    let shown = obs.show(obs::Role::Replay).await;
+    if shown.is_err() {
+        replays.play_next(None);
+    }
+    shown.map_err(|e| format!("保存しましたが、流せませんでした。{e}"))
+}
+
+#[tauri::command]
 fn set_replay_settings(
     replays: State<'_, Arc<Replays>>,
     settings: replay::RecordSettings,
@@ -340,6 +398,16 @@ async fn emit_replay_changes(app: AppHandle, replays: Arc<Replays>) {
     }
 }
 
+async fn emit_obs_changes(app: AppHandle, obs: Arc<Obs>) {
+    let mut rx = obs.subscribe();
+    while rx.changed().await.is_ok() {
+        let state = rx.borrow_and_update().clone();
+        if let Err(e) = app.emit("obs", state) {
+            log::warn!("failed to emit OBS state: {e}");
+        }
+    }
+}
+
 /// Forward every state change to the app's windows as a `state` event.
 /// Gives the tracker the champions' names: those kept from last time right
 /// away (they work offline), then the latest, tried again until they come.
@@ -428,6 +496,11 @@ pub fn run() {
             let expiry = replays.clone();
             tauri::async_runtime::spawn(async move { expiry.run().await });
             tauri::async_runtime::spawn(emit_replay_changes(handle.clone(), replays.clone()));
+            let obs = Arc::new(Obs::new(data_dir.join("obs-settings.json")));
+            tauri::async_runtime::spawn(emit_obs_changes(handle.clone(), obs.clone()));
+            let connection = obs.clone();
+            tauri::async_runtime::spawn(async move { connection.run().await });
+            tauri::async_runtime::spawn(obs::run_auto_scenes(obs.clone(), tracker.clone()));
             // For working against the mock without clicking Start every launch.
             if std::env::var_os("DEV_AUTO_TRACK").is_some() {
                 tracker.set_tracking(true);
@@ -457,6 +530,7 @@ pub fn run() {
                         handle,
                         tracker.clone(),
                         replays.clone(),
+                        obs.clone(),
                         images,
                     ));
                     ViewerInfo {
@@ -481,6 +555,7 @@ pub fn run() {
 
             app.manage(tracker);
             app.manage(replays);
+            app.manage(obs);
             app.manage(info);
             Ok(())
         })
@@ -513,6 +588,14 @@ pub fn run() {
             get_replay_state,
             set_replay_recording,
             save_replay,
+            air_replay,
+            get_obs_state,
+            set_obs_enabled,
+            set_obs_connection,
+            set_obs_role,
+            set_obs_auto_return,
+            set_obs_auto_scenes,
+            show_obs_scene,
             enqueue_replay,
             set_replay_settings,
             delete_replay,

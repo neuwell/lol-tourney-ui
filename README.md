@@ -29,6 +29,8 @@ OBS 用の素材は [`assets/`](assets/) にあります（バンピック画面
 
 素材は `assets/make-assets.sh` で作り直せます（ImageMagick と ffmpeg を使用）。
 
+OBS とつなぐと、シーンの切り替えも Control Panel からできます（下の「OBS 連携」）。
+
 ```mermaid
 flowchart LR
   subgraph app["アプリ（localhost:3939）"]
@@ -117,6 +119,23 @@ League クライアント（LCU、チャンピオンセレクト）    ─ 0.5 �
 - 次の試合のために「Blue ⇄ Red 入れ替え」を押しても、終わった試合のリザルトは、その試合のときのサイドで表示します。
 - ロールはクライアントのデータに無いので、試合中に記録した並び（またはロビー順）を使います。
 
+## OBS 連携
+
+OBS 28 以降に入っている WebSocket サーバー（obs-websocket）につないで、Control Panel からシーンを切り替えます（`src-tauri/src/obs.rs`）。
+
+1. OBS の「ツール」→「WebSocket サーバー設定」で「WebSocket サーバーを有効にする」を ON にし、「接続情報を表示」でパスワードを確かめる。
+2. Control Panel の「設定」タブ「OBS 連携」にポートとパスワードを入れ、一番上の「OBS 連携」を ON にする（つながらないときやシーンが足りないときは、「設定のヒント」に直し方が出ます）。
+3. 各画面に当たる OBS のシーンを選ぶ（最初は「バンピック」「インゲーム」「リプレイ」「リザルト」）。OBS でシーンの名前を変えても付いていきます。
+
+できること:
+
+- **シーンの切り替え**: 「操作」タブの 4 つのボタン。放送中のシーンが赤くなります（OBS 側で切り替えても反映）。
+- **保存して流す**: 直前 15 / 20 / 30 秒を保存し、そのままリプレイのシーンに切り替えて流します。キューがあっても、保存した動画だけを流します（キューは残ります）。
+- **リプレイが終わったら戻る**（最初は ON）: 全部再生し終わったら、リプレイの前に映していたシーンに戻ります。途中で手動で切り替えたときは何もしません。
+- **バンピックと試合の開始で切り替える**（最初は OFF）: チャンピオンセレクトが始まるとバンピックへ、試合が始まるとインゲームへ切り替えます。インゲームへは、バンピックを映しているときだけ切り替えます。リザルトへは切り替えません（決着の場面をいつまで映すかは人が決めるため）。「データ取得」が ON のときだけ働きます。
+
+リプレイのブラウザソースは「シーンがアクティブになったときにブラウザを更新」を ON にしておいてください。パスワードはアプリのデータフォルダの `obs-settings.json` に、暗号化せずに保存します。
+
 ## 観戦画面の操作（Replay API）
 
 観戦中のゲームの Replay API（`https://127.0.0.1:2999/replay/render`）で、ゲームの表示を切り替えます。ゲームの `Config\game.cfg` の `[General]` に `EnableReplayApi=1` を書き足しておく必要があります（LCU からは設定できません）。リアルタイムの観戦で使えます。
@@ -174,7 +193,7 @@ assets/             素材（OBS 用のトランジション、リプレイの�
 
 - 画像（Data Dragon）とフォント（Google Fonts）をネットから読むので、インターネットが要ります。チャンピオンのアイコンとデフォルトスキンは起動時にまとめて保存し（初回は約 15MB）、ほかの画像も一度読んだら保存します（アプリのキャッシュフォルダの `ddragon/`。消しても取り直します）。
 - LCU は Riot の非公式 API です。接続情報は League クライアントの `lockfile` から読みます（見つからないときは `LCU_LOCKFILE` で場所を指定）。
-- 保存先はアプリのデータフォルダです（記録 `timeline.json`、リザルト `result.json`・`last-match.json`・`last-timeline.json`、録画 `replays/<試合の開始日時>/`、録画の設定 `replay-settings.json`）。
+- 保存先はアプリのデータフォルダです（記録 `timeline.json`、リザルト `result.json`・`last-match.json`・`last-timeline.json`、録画 `replays/<試合の開始日時>/`、録画の設定 `replay-settings.json`、OBS の接続 `obs-settings.json`）。
 
 ## 開発
 
@@ -213,6 +232,8 @@ yarn mock:reset         # 開始時刻に戻す
 yarn mock:status
 yarn mock:record        # 本物の試合（観戦・リプレイ可）を記録 → mock/scenarios/<timestamp>.json
 
+yarn mock:obs           # OBS の代わり（:4455、パスワード mock）。シーンの切り替えを受けてログに出す
+
 curl localhost:3999/mock/draft/reset         # バンピックを最初から
 curl "localhost:3999/mock/draft/step?n=20"   # n 手目へ（20 でファイナライズ）
 curl localhost:3999/mock/draft/lobby         # ロビーに戻った状態（待機画面）
@@ -229,6 +250,7 @@ curl localhost:3999/mock/draft/lobby         # ロビーに戻った状態（待
 | `DEV_LOL_API_URL` | ゲームクライアントの接続先（モックなど） |
 | `DEV_LCU_URL` | LCU の接続先（省略時は `DEV_LOL_API_URL` のモックの `/lcu`） |
 | `DEV_AUTO_TRACK` | 起動時から「データ取得」を ON |
+| `OBS_HOST` | OBS のある PC（既定 `127.0.0.1`。コンテナからホストの OBS につなぐなら `host.docker.internal`） |
 | `VIEWER_PORT` | ローカルサーバーのポート（既定 3939） |
 | `LCU_LOCKFILE` | League クライアントの `lockfile` の場所 |
 | `REPLAY_TEST_SOURCE` | Windows 以外でテスト映像を録画（`FFMPEG_PATH` で ffmpeg を指定） |
