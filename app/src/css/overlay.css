@@ -59,21 +59,21 @@
     opacity: 0.8;
   }
 
-  /* Fonts come from Google Fonts (viewer.html): Cinzel for titles, Noto Sans JP
+  /* Fonts are bundled (fonts.css): Cinzel for titles, Noto Sans JP
      for text (player names may be Japanese), Roboto Mono for every number so
      digits keep one width and ticking values don't jitter. */
   .arcane-title {
-    font-family: "Cinzel", "Noto Sans JP", serif;
+    font-family: "Cinzel Variable", "Noto Sans JP Variable", serif;
     letter-spacing: 0.08em;
   }
   .arcane-num {
-    font-family: "Roboto Mono", ui-monospace, monospace;
+    font-family: "Roboto Mono Variable", ui-monospace, monospace;
     font-variant-numeric: lining-nums tabular-nums;
   }
 
   /* Wanted poster lettering (ChampionBanner), a Western wood type. */
   .wanted-type {
-    font-family: "Rye", "Cinzel", serif;
+    font-family: "Cinzel Variable", serif;
   }
 
   .arcane-gold {

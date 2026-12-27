@@ -47,6 +47,7 @@ Each library's license is in its package.
 
 ## Fonts
 
-Cinzel, Noto Sans JP, Roboto Mono and Rye are loaded from Google Fonts at run
-time under the SIL Open Font License 1.1 (Roboto Mono: Apache-2.0). They are
-not part of this repository.
+Cinzel, Noto Sans JP and Roboto Mono are bundled with the app, as
+packaged in the `@fontsource-variable` npm packages, under the SIL Open Font License
+1.1. They are not part of this repository. Their license texts are served by
+the app and included in it (`app/public/licenses/`).

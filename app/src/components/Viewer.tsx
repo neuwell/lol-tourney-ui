@@ -31,7 +31,7 @@ const useStageScale = () => {
 const FONT_WAIT_MS = 3000;
 
 /**
- * True once the overlay's web fonts (viewer.html) are in, or after
+ * True once the overlay's web fonts (css/fonts.css) are in, or after
  * FONT_WAIT_MS. Until then text would be drawn in fallback fonts of other
  * widths (Times for Cinzel, a proportional face for the numbers) and jump
  * when the fonts arrive, which on a first load (nothing cached) is long
@@ -40,7 +40,7 @@ const FONT_WAIT_MS = 3000;
 const useFontsReady = () => {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    const fonts = ['700 16px "Cinzel"', '400 16px "Noto Sans JP"', '700 16px "Roboto Mono"'];
+    const fonts = ['700 16px "Cinzel Variable"', '400 16px "Noto Sans JP Variable"', '700 16px "Roboto Mono Variable"'];
     const loaded = Promise.all(fonts.map((f) => document.fonts.load(f, "0123456789ABCabc")));
     const timeout = new Promise((resolve) => setTimeout(resolve, FONT_WAIT_MS));
     let alive = true;
