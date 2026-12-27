@@ -86,7 +86,7 @@ const StartSwitch: React.FC<{
   onClick: () => void;
   title: string;
   hint: string;
-  status: { text: string; className: string };
+  status: { text: string; className: string; title?: string };
 }> = ({ on, onClick, title, hint, status }) => (
   <button
     onClick={onClick}
@@ -106,7 +106,7 @@ const StartSwitch: React.FC<{
         {on ? "ON" : "OFF"}
       </span>
     </div>
-    <Line className={`mt-1.5 ${status.className}`} title={status.text}>
+    <Line className={`mt-1.5 ${status.className}`} title={status.title ?? status.text}>
       {status.text}
     </Line>
   </button>
@@ -183,7 +183,15 @@ const GameStatus: React.FC = () => {
   const recorder = replay?.recorder;
   const recordingOn = recorder?.enabled ?? false;
   const recorderState = RECORDER_STATE[recorder?.state ?? "off"] ?? { label: recorder?.state ?? "", className: muted };
-  const recorderLine = { text: `${recorderState.label}${recorder?.error ? `: ${recorder.error}` : ""}`, className: recorderState.className };
+  const recorderLine = {
+    text: `${recorderState.label}${recorder?.error ? `: ${recorder.error}` : ""}`,
+    className: recorderState.className,
+    // How it records, for when something is off: on hover only.
+    title:
+      recorder?.state === "recording"
+        ? `${recorder.encoder ?? ""}・${recorder.capture ?? ""}・${recorder.audio ? "ゲームの音あり" : "音声なし"}・${recorder.buffered} 秒たまっています`
+        : undefined,
+  };
   const reading = { text: `${ocrState.label}${ocr?.error ? `: ${ocr.error}` : ""}`, className: ocrState.className };
 
   const series = state?.series ?? { best_of: 1, blue: 0, red: 0 };
@@ -253,7 +261,7 @@ const GameStatus: React.FC = () => {
               <StartSwitch
                 on={recordingOn}
                 onClick={() => call("set_replay_recording", { enabled: !recordingOn })}
-                title="録画（リプレイ）"
+                title="リプレイ録画"
                 hint="直前の場面を保存できるように録り続けます（Windows）"
                 status={recorderLine}
               />
@@ -297,7 +305,6 @@ const GameStatus: React.FC = () => {
         {tab === "control" && (
           <div className={columns}>
             <div className={column}>
-              <ObsSceneCard />
               {/* Picking by hand and the automatic status: the automatic one only runs while nobody is picked. */}
               <ChampionPicker state={state} viewerUrl={viewer?.url}>
                 <div className="grid grid-cols-[6rem_1fr] items-center gap-x-2">
@@ -381,6 +388,7 @@ const GameStatus: React.FC = () => {
             </div>
 
             <div className={column}>
+              <ObsSceneCard />
               <ReplayPanel />
             </div>
           </div>

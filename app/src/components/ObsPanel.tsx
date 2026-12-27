@@ -4,11 +4,12 @@ import type { ObsRole } from "../bindings/ObsRole";
 import type { ObsState } from "../bindings/ObsState";
 import { useObsState } from "../hooks/useObsState";
 import { useReplayState } from "../hooks/useReplayState";
-import { BAD, button, card, faint, field, GOOD, grey, Hint, Line, muted, sectionTitle, Toggle, WARN } from "./panel";
+import { BAD, card, faint, field, GOOD, grey, Hint, HoldButton, Line, muted, sectionTitle, Toggle, WARN } from "./panel";
 
 /*
  * OBS from the Control Panel (obs-websocket, src-tauri/src/obs.rs):
- * - ObsSceneCard (操作): a button per screen, red for the one on air.
+ * - ObsSceneCard (操作): a button per screen, red for the one on air; held
+ *   down for a moment to switch, so a stray click can't.
  * - ObsSettingsCard (設定): the connection (turned on above the tabs), which OBS scene is which screen,
  *   and the automatic switches.
  */
@@ -66,7 +67,8 @@ export const ObsSceneCard: React.FC = () => {
       .then(() => setError(undefined))
       .catch((e) => setError(String(e)));
 
-  const line = error
+  // Only what went wrong: the connection and the scene on air show on the switch above the tabs.
+  const problem = error
     ? { text: error, className: BAD }
     : missing
       ? {
@@ -75,35 +77,39 @@ export const ObsSceneCard: React.FC = () => {
             : "保存した動画がないので、リプレイは流れません",
           className: WARN,
         }
-      : obsConnection(obs);
+      : null;
   return (
     <section className={card}>
-      <h2 className={`${sectionTitle} flex items-center gap-1.5`}>
-        OBS のシーン<Hint>押すと OBS のシーンを切り替えます。赤が放送中のシーンです（OBS で切り替えても変わります）。リプレイが始まらないときは、ブラウザソースの「シーンがアクティブになったときにブラウザを更新」を ON にしてください</Hint>
-      </h2>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className={`${sectionTitle} flex items-center gap-1.5 shrink-0`}>
+          OBS のシーン<span className={`${WARN} font-normal`}>（長押しで切り替え）</span><Hint>ボタンを 0.5 秒長押しすると OBS のシーンを切り替えます。赤が放送中のシーンです（OBS で切り替えても変わります）。リプレイが始まらないときは、ブラウザソースの「シーンがアクティブになったときにブラウザを更新」を ON にしてください</Hint>
+        </h2>
+        {problem && (
+          <Line className={`min-w-0 text-xs ${problem.className}`} title={problem.text}>
+            {problem.text}
+          </Line>
+        )}
+      </div>
       <div className="grid grid-cols-4 gap-2">
         {ROLES.map(({ role, label }) => {
           const name = obs?.roles[role];
           const onAir = !!obs?.connected && obs.current === name;
           return (
-            <button
+            <HoldButton
               key={role}
-              onClick={() => show(role)}
+              onHold={() => show(role)}
               disabled={!obs?.connected || !name || !obs.scenes.includes(name)}
-              aria-pressed={onAir}
+              pressed={onAir}
               title={name}
-              className={`${button} h-12 text-base font-bold ${
+              className={`!h-12 !font-bold ${
                 onAir ? "bg-[#c23a52] text-white" : "bg-[#2a2d36] text-[#d6d9e2] hover:bg-[#343845] disabled:hover:bg-[#2a2d36]"
               }`}
             >
               {label}
-            </button>
+            </HoldButton>
           );
         })}
       </div>
-      <Line className={`mt-2 text-xs ${line.className}`} title={line.text}>
-        {line.text}
-      </Line>
     </section>
   );
 };

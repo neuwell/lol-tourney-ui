@@ -172,7 +172,7 @@ const currentHints = (state: ViewState, recorder: RecorderStatus | undefined): S
   if (recorder?.enabled && recorder.state === "minimized") {
     hints.push({
       id: "minimized",
-      title: "録画が止まっています",
+      title: "リプレイ録画が止まっています",
       action: "最小化したゲームのウィンドウを元に戻してください",
       detail: "ゲームのウィンドウを録画しているので、最小化している間は録画できません。",
     });
