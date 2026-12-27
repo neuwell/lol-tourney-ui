@@ -204,7 +204,7 @@ fn source() -> Result<Found, String> {
         })
     }
     #[cfg(not(windows))]
-    Err("録画は Windows でのみ使えます".to_string())
+    Err("リプレイ録画は Windows でのみ使えます".to_string())
 }
 
 /// The part of the game window recorded, as large as the HUD allows: 16:9
@@ -798,7 +798,7 @@ pub fn save_clip(
     // A few seconds more than needed: the cut starts at a key frame.
     let recent = buffer.recent(Duration::from_secs(seconds as u64 + 3));
     if recent.is_empty() {
-        return Err("録画されていません（録画を ON にしてください）".to_string());
+        return Err("録画されていません（「リプレイ録画」を ON にしてください）".to_string());
     }
     // ffmpeg cuts from the end of a file it can seek in: the snapshot goes
     // to a temporary file while saving only.

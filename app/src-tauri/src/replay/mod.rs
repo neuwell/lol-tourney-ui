@@ -228,7 +228,9 @@ impl Replays {
 
     pub fn set_settings(&self, settings: RecordSettings) -> Result<(), String> {
         if !settings.valid() {
-            return Err(format!("録画の設定が正しくありません: {settings:?}"));
+            return Err(format!(
+                "リプレイ録画の設定が正しくありません: {settings:?}"
+            ));
         }
         if let Ok(json) = serde_json::to_string_pretty(&settings) {
             if let Err(e) = std::fs::write(&self.settings_file, json) {

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 /*
  * The Control Panel's look, shared by its tabs (GameStatus.tsx,
@@ -42,6 +42,66 @@ export const Toggle: React.FC<{ on: boolean; onClick: () => void; labels?: [stri
     {on ? labels[0] : labels[1]}
   </button>
 );
+
+/** How long a HoldButton is held before it acts (0.5 s). */
+const HOLD_MS = 500;
+
+/**
+ * A button that acts only once held down for HOLD_MS (with the mouse, or Space
+ * or Enter), so a stray click does nothing. A bar fills while it is held;
+ * letting go or leaving the button before it is full cancels.
+ */
+export const HoldButton: React.FC<{
+  onHold: () => void;
+  disabled?: boolean;
+  pressed?: boolean;
+  title?: string;
+  className?: string;
+  children: React.ReactNode;
+}> = ({ onHold, disabled = false, pressed, title, className = "", children }) => {
+  const [holding, setHolding] = useState(false);
+  // What it calls is the latest, without starting the wait again.
+  const act = useRef(onHold);
+  useEffect(() => {
+    act.current = onHold;
+  });
+  useEffect(() => {
+    if (!holding) return;
+    if (disabled) {
+      setHolding(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setHolding(false);
+      act.current();
+    }, HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [holding, disabled]);
+  const cancel = () => setHolding(false);
+  const isPress = (e: React.KeyboardEvent) => e.key === " " || e.key === "Enter";
+  return (
+    <button
+      disabled={disabled}
+      aria-pressed={pressed}
+      title={title}
+      onPointerDown={(e) => e.button === 0 && setHolding(true)}
+      onPointerUp={cancel}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onKeyDown={(e) => isPress(e) && !e.repeat && setHolding(true)}
+      onKeyUp={(e) => isPress(e) && cancel()}
+      onBlur={cancel}
+      className={`${button} relative overflow-hidden select-none ${className}`}
+    >
+      <span
+        className="absolute inset-0 origin-left bg-white/25"
+        style={{ transform: `scaleX(${holding ? 1 : 0})`, transition: holding ? `transform ${HOLD_MS}ms linear` : "none" }}
+        aria-hidden
+      />
+      <span className="relative">{children}</span>
+    </button>
+  );
+};
 
 /** One line of text that never wraps or changes the layout's height; the full text is in the tooltip. */
 export const Line: React.FC<{ children: React.ReactNode; title?: string; className?: string }> = ({ children, title, className = "" }) => (

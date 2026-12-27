@@ -70,7 +70,7 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; c
   const image = (p: PlayerView) => (viewerUrl ? new URL(championImage(version, p.champion_key), viewerUrl).href : undefined);
 
   const row = (side: Side) => (
-    <div className="grid grid-cols-5 gap-2">
+    <div className="grid grid-cols-5 gap-1.5">
       {LANES.map((lane, i) => {
         const p = roster?.[side][i];
         const picked = !!p && pick?.side === side && pick.champion === p.champion;
@@ -81,22 +81,23 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; c
             aria-pressed={picked}
             title={p && `${p.champion}（${p.name}）`}
             onClick={() => choose(side, i)}
-            className={`relative min-w-0 rounded-lg border-2 p-1.5 transition-colors disabled:opacity-40 ${
+            className={`relative min-w-0 rounded-md border-2 px-1 pt-1 pb-0.5 transition-colors disabled:opacity-40 ${
               picked ? "border-[#d9bd82] bg-[#d9bd82]/20" : `${ring[side]} bg-[#121318] enabled:hover:bg-[#23262e]`
             }`}
           >
+            {/* The key and the lane either side of the portrait, the name under it. */}
             <kbd className="absolute top-1 left-1 w-5 h-5 rounded bg-[#2a2d36] font-sans text-xs font-bold leading-5 text-[#e6e8ee]">
               {KEYS[side][i]}
             </kbd>
-            <span className="relative block mx-auto w-14 h-14 rounded overflow-hidden bg-[#2a2d36]">
+            <span className={`absolute top-1 right-1 text-[11px] font-semibold leading-5 ${sideText[side]}`}>{lane}</span>
+            <span className="relative block mx-auto w-9 h-9 min-[1250px]:w-10 min-[1250px]:h-10 rounded overflow-hidden bg-[#2a2d36]">
               {p && image(p) && <img src={image(p)} alt="" className={`w-full h-full ${p.is_dead ? "grayscale opacity-50" : ""}`} />}
               {p?.is_dead && (
-                <span className="absolute inset-0 flex items-center justify-center text-lg font-bold text-white">
+                <span className="absolute inset-0 flex items-center justify-center text-base font-bold text-white">
                   {Math.ceil(p.respawn_timer)}
                 </span>
               )}
             </span>
-            <span className={`block mt-1 text-[11px] font-semibold leading-4 ${sideText[side]}`}>{lane}</span>
             <span className="block h-4 text-xs leading-4 truncate">{p?.champion ?? "—"}</span>
           </button>
         );
@@ -126,35 +127,38 @@ const ChampionPicker: React.FC<{ state?: ViewState; viewerUrl?: string | null; c
                 : "オート")}
         </Line>
       </div>
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         {row("blue")}
         {row("red")}
       </div>
-      <div className="mt-3 flex items-center gap-2">
+      {/* One row; the switches go under the button in a narrow window. */}
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
         <button
           onClick={() => send(null)}
           disabled={!playing}
-          className={`${grey} flex-1 !h-11 text-base font-bold ${pick ? "!bg-[#d9bd82] !text-[#14151a]" : ""}`}
+          className={`${grey} flex-1 !shrink min-w-32 !h-9 font-bold ${pick ? "!bg-[#d9bd82] !text-[#14151a]" : ""}`}
         >
           オートに戻す
         </button>
-        <span className={`${muted} shrink-0`}>カメラも動かす</span>
-        <Toggle on={camera} onClick={() => follow(!camera)} className="w-16 shrink-0" />
-        <Hint align="right">OFF にすると、カメラはそのままで、左下のステータスだけを切り替えます</Hint>
-      </div>
-      <div className="mt-2 flex items-center justify-end gap-2">
-        <span className={`${muted} shrink-0`}>ゲームのカメラキー（S／D）</span>
-        <Toggle
-          on={cameraKeys}
-          onClick={() => invoke("set_camera_keys", { on: !cameraKeys }).catch((e) => setError(String(e)))}
-          className="w-16 shrink-0"
-        />
-        <Hint align="right">
-          ON の間、カメラを動かして選んだときにゲームへ S キー（マニュアルカメラ）を送り、オートカメラに取り戻されないようにします。「オートに戻す」では D キー（オートカメラ）を送ります。キーを送る瞬間だけゲームのウィンドウを前面に出し、すぐこの画面に戻します（その間に打った文字はゲームに入ることがあります）。ゲームでキー設定を変えているときは OFF にしてください
-        </Hint>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className={`${muted} shrink-0 text-xs`}>カメラも動かす</span>
+          <Toggle on={camera} onClick={() => follow(!camera)} className="w-12 shrink-0" />
+          <Hint align="right">OFF にすると、カメラはそのままで、左下のステータスだけを切り替えます</Hint>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className={`${muted} shrink-0 text-xs`}>ゲームのカメラキー（S／D）</span>
+          <Toggle
+            on={cameraKeys}
+            onClick={() => invoke("set_camera_keys", { on: !cameraKeys }).catch((e) => setError(String(e)))}
+            className="w-12 shrink-0"
+          />
+          <Hint align="right">
+            ON の間、カメラを動かして選んだときにゲームへ S キー（マニュアルカメラ）を送り、オートカメラに取り戻されないようにします。「オートに戻す」では D キー（オートカメラ）を送ります。キーを送る瞬間だけゲームのウィンドウを前面に出し、すぐこの画面に戻します（その間に打った文字はゲームに入ることがあります）。ゲームでキー設定を変えているときは OFF にしてください
+          </Hint>
+        </div>
       </div>
       {children && (
-        <div className={`mt-3 pt-3 border-t border-[#2a2d36] transition-opacity ${pick ? "opacity-50" : ""}`}>{children}</div>
+        <div className={`mt-2 pt-2 border-t border-[#2a2d36] transition-opacity ${pick ? "opacity-50" : ""}`}>{children}</div>
       )}
     </section>
   );
