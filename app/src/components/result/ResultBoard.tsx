@@ -180,7 +180,7 @@ const ResultMovie: React.FC<{ result: GameResult; teams: { blue: string; red: st
             <div className="absolute inset-x-0 bottom-0 h-[220px] result-movie-card-shade" />
             <div className="absolute inset-x-0 bottom-[44px] px-4 flex flex-col items-center">
               <div className="arcane-title text-[16px] tracking-[0.25em] arcane-gold">{ROLE_LABEL[(p.position || ROLES[i] || "").toLowerCase()] ?? ""}</div>
-              {/* A name too long for the card slides back and forth. */}
+              {/* A name too long for the card runs round to the left. */}
               <Marquee text={p.name} align="center" className="w-full text-white font-bold text-[30px] leading-tight mt-1" />
               <div className="arcane-title text-[15px] tracking-[0.15em] text-white/60 mt-1 truncate max-w-full">{p.champion}</div>
             </div>
