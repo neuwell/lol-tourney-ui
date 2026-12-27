@@ -5,8 +5,9 @@
 //!   into a rolling buffer of one-second segments while it is on.
 //! - "Save" cuts the last 15, 20 or 30 seconds of that buffer into an MP4 in
 //!   the app's data folder (`replays`), in a folder for the game named after
-//!   when it started, to the minute (`replays/2026-12-27_1432/`). Clips saved
-//!   before there were game folders stay where they are.
+//!   when it started, to the minute (`replays/2026-12-27_1432/`): the newest
+//!   folder, or a new one for a later game. Only the newest folder's clips
+//!   are listed and played.
 //! - The replay page asks for its playlist when it loads: the queue, in
 //!   order, if the Control Panel has queued clips, otherwise the newest saved
 //!   clip. It reports what it is playing, so the Control Panel can show the
@@ -106,8 +107,7 @@ pub struct RecorderStatus {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Clip {
-    /// Its path in the clips folder, with `/`: `<game folder>/<file name>`,
-    /// or the file name alone for a clip saved before game folders.
+    /// Its path in the clips folder, with `/`: `<game folder>/<file name>`.
     pub file: String,
     /// When it was saved (ms since the Unix epoch).
     pub saved_at: f64,
@@ -278,14 +278,10 @@ impl Replays {
         }
         let saved_at = now_ms();
         let name = clip_name(saved_at, seconds);
-        let (file, result) = match game_started.map(game_folder) {
-            Some(folder) => {
-                let made = std::fs::create_dir_all(self.dir.join(&folder))
-                    .map_err(|e| format!("{folder} を作れません: {e}"));
-                (format!("{folder}/{name}"), made)
-            }
-            None => (name, Ok(())),
-        };
+        let folder = folder_for(&self.dir, game_started);
+        let file = format!("{folder}/{name}");
+        let result = std::fs::create_dir_all(self.dir.join(&folder))
+            .map_err(|e| format!("{folder} を作れません: {e}"));
         let result = result.and_then(|()| {
             recorder::save_clip(
                 &self.buffer,
@@ -401,11 +397,15 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// The folder of the game that started at `started`: its local date and
-/// time to the minute, `2026-12-27_1432`.
+/// A game folder's name: the game's local start date and time, to the minute.
+const GAME_FOLDER: &str = "%Y-%m-%d_%H%M";
+/// A game starting this many minutes after the newest folder's is another.
+const NEW_GAME_AFTER_MIN: i64 = 10;
+
+/// The folder of the game that started at `started`: `2026-12-27_1432`.
 pub fn game_folder(started: SystemTime) -> String {
     chrono::DateTime::<chrono::Local>::from(started)
-        .format("%Y-%m-%d_%H%M")
+        .format(GAME_FOLDER)
         .to_string()
 }
 
@@ -424,29 +424,60 @@ fn parse_clip_name(file: &str) -> Option<Clip> {
     })
 }
 
-/// The clips in `dir` and in its game folders, oldest first.
+/// A game folder's name back to its start (local time); `None` for
+/// anything else.
+fn folder_start(name: &str) -> Option<chrono::NaiveDateTime> {
+    chrono::NaiveDateTime::parse_from_str(name, GAME_FOLDER).ok()
+}
+
+/// The newest game folder in `dir` (the names sort by when the games started).
+fn newest_folder(dir: &Path) -> Option<String> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter(|name| folder_start(name).is_some())
+        .max()
+}
+
+/// The folder a clip is saved in: the newest game folder, unless the game
+/// that started at `started` is a later one (a start 10 minutes or more
+/// after the folder's; a pause or a restart of the app shifts the start a
+/// little, never that much). Then a folder for it, as for the very first.
+fn folder_for(dir: &Path, started: Option<SystemTime>) -> String {
+    let newest = newest_folder(dir);
+    let Some(started) = started else {
+        return newest.unwrap_or_else(|| game_folder(SystemTime::now()));
+    };
+    let start = chrono::DateTime::<chrono::Local>::from(started).naive_local();
+    match newest {
+        Some(folder)
+            if folder_start(&folder)
+                .is_some_and(|at| start < at + chrono::TimeDelta::minutes(NEW_GAME_AFTER_MIN)) =>
+        {
+            folder
+        }
+        _ => game_folder(started),
+    }
+}
+
+/// The clips of the newest game, oldest first.
 fn list_clips(dir: &Path) -> Vec<Clip> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Some(folder) = newest_folder(dir) else {
         return Vec::new();
     };
-    let mut clips = Vec::new();
-    for e in entries.flatten() {
-        let Some(name) = e.file_name().to_str().map(str::to_string) else {
-            continue;
-        };
-        if !e.file_type().is_ok_and(|t| t.is_dir()) {
-            clips.extend(parse_clip_name(&name));
-            continue;
-        }
-        let Ok(inner) = std::fs::read_dir(e.path()) else {
-            continue;
-        };
-        clips.extend(inner.flatten().filter_map(|f| {
-            let mut clip = parse_clip_name(f.file_name().to_str()?)?;
-            clip.file = format!("{name}/{}", clip.file);
+    let Ok(entries) = std::fs::read_dir(dir.join(&folder)) else {
+        return Vec::new();
+    };
+    let mut clips: Vec<Clip> = entries
+        .flatten()
+        .filter_map(|e| {
+            let mut clip = parse_clip_name(e.file_name().to_str()?)?;
+            clip.file = format!("{folder}/{}", clip.file);
             Some(clip)
-        }));
-    }
+        })
+        .collect();
     clips.sort_by(|a, b| a.saved_at.total_cmp(&b.saved_at).then(a.file.cmp(&b.file)));
     clips
 }
@@ -462,11 +493,27 @@ mod tests {
         dir
     }
 
+    /// A clip of the game in `FOLDER`.
     fn add_clip(replays: &Replays, saved_at: u64, seconds: u32) -> String {
-        let file = clip_name(saved_at, seconds);
+        add_clip_in(replays, FOLDER, saved_at, seconds)
+    }
+
+    const FOLDER: &str = "2026-12-27_1432";
+
+    fn add_clip_in(replays: &Replays, folder: &str, saved_at: u64, seconds: u32) -> String {
+        std::fs::create_dir_all(replays.dir().join(folder)).unwrap();
+        let file = format!("{folder}/{}", clip_name(saved_at, seconds));
         std::fs::write(replays.dir().join(&file), b"").unwrap();
         replays.refresh_clips();
         file
+    }
+
+    fn local(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> SystemTime {
+        use chrono::TimeZone;
+        chrono::Local
+            .with_ymd_and_hms(y, mo, d, h, mi, 0)
+            .unwrap()
+            .into()
     }
 
     #[test]
@@ -499,19 +546,48 @@ mod tests {
             .with_ymd_and_hms(2026, 12, 27, 14, 32, 59)
             .unwrap();
         assert_eq!(game_folder(started.into()), "2026-12-27_1432");
+        assert!(folder_start("2026-12-27_1432").is_some());
+        assert!(folder_start("replay-buffer").is_none());
     }
 
     #[test]
-    fn lists_and_plays_clips_in_game_folders_too() {
+    fn saves_in_the_newest_folder_until_a_later_game() {
+        let dir = temp_dir("folder-for");
+        // The very first: a folder for the game.
+        assert_eq!(
+            folder_for(&dir, Some(local(2026, 12, 27, 14, 32))),
+            "2026-12-27_1432"
+        );
+        std::fs::create_dir_all(dir.join("2026-12-27_1432")).unwrap();
+        std::fs::create_dir_all(dir.join("2026-12-26_2010")).unwrap();
+        // Not a game folder.
+        std::fs::create_dir_all(dir.join("misc")).unwrap();
+        // The same game, its start shifted by a pause or a restart: the newest folder.
+        assert_eq!(
+            folder_for(&dir, Some(local(2026, 12, 27, 14, 35))),
+            "2026-12-27_1432"
+        );
+        assert_eq!(
+            folder_for(&dir, Some(local(2026, 12, 27, 14, 30))),
+            "2026-12-27_1432"
+        );
+        assert_eq!(folder_for(&dir, None), "2026-12-27_1432");
+        // A later game.
+        assert_eq!(
+            folder_for(&dir, Some(local(2026, 12, 27, 15, 20))),
+            "2026-12-27_1520"
+        );
+    }
+
+    #[test]
+    fn lists_and_plays_the_newest_games_clips() {
         let replays = Replays::new(&temp_dir("folders"));
-        let old = add_clip(&replays, 1_000, 15);
-        for (folder, saved_at) in [("2026-12-27_1432", 3_000), ("2026-12-26_2010", 2_000)] {
-            std::fs::create_dir_all(replays.dir().join(folder)).unwrap();
-            let name = clip_name(saved_at, 20);
-            std::fs::write(replays.dir().join(folder).join(&name), b"").unwrap();
-        }
+        add_clip_in(&replays, "2026-12-26_2010", 9_000, 20);
+        let first = add_clip(&replays, 2_000, 15);
+        let newest = add_clip(&replays, 3_000, 30);
         // Not clips.
-        std::fs::write(replays.dir().join("2026-12-27_1432").join("notes.txt"), b"").unwrap();
+        std::fs::write(replays.dir().join(FOLDER).join("notes.txt"), b"").unwrap();
+        std::fs::write(replays.dir().join(clip_name(5_000, 20)), b"").unwrap();
         replays.refresh_clips();
         let files: Vec<_> = replays
             .snapshot()
@@ -519,16 +595,7 @@ mod tests {
             .into_iter()
             .map(|c| c.file)
             .collect();
-        let newest = format!("2026-12-27_1432/{}", clip_name(3_000, 20));
-        assert_eq!(
-            files,
-            [
-                old,
-                format!("2026-12-26_2010/{}", clip_name(2_000, 20)),
-                newest.clone()
-            ]
-        );
-        // The newest of all, wherever it is.
+        assert_eq!(files, [first, newest.clone()]);
         let playlist = replays.playlist();
         assert_eq!(playlist.items[0].file, newest);
         assert_eq!(playlist.items[0].url, format!("/replays/{newest}"));

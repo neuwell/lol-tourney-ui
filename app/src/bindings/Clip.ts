@@ -2,8 +2,7 @@
 
 export type Clip = { 
 /**
- * Its path in the clips folder, with `/`: `<game folder>/<file name>`,
- * or the file name alone for a clip saved before game folders.
+ * Its path in the clips folder, with `/`: `<game folder>/<file name>`.
  */
 file: string, 
 /**
