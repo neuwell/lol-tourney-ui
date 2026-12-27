@@ -29,6 +29,7 @@ axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["fs", "net", "sync", "time"] }
 # Serving the saved replay clips (with range requests, for video seeking).
 tower-http = { version = "0.6", features = ["fs"] }
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
 ts-rs = { version = "11", features = ["no-serde-warnings"] }
