@@ -17,10 +17,10 @@ const StatusFrame: React.FC = () => (
   <div className={`${PANEL} absolute inset-x-0 bottom-0 h-[251px] overflow-hidden rounded-t-lg bg-transparent`}>
     <div
       className="h-full"
-      style={{ borderStyle: "solid", borderWidth: "7px 8px 119px 4px", borderColor: "rgb(var(--overlay-bg-rgb))" }}
+      style={{ borderStyle: "solid", borderWidth: "8px 9px 120px 5px", borderColor: "rgb(var(--overlay-bg-rgb))" }}
     />
     {/* The gold ornament in the status' top right corner. */}
-    <div className="overlay-bg-full absolute right-0 top-0 w-[32px] h-[32px] rounded-bl-full" />
+    <div className="overlay-bg-full absolute right-0 top-0 w-[33px] h-[33px] rounded-bl-full" />
   </div>
 );
 

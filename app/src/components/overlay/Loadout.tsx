@@ -106,8 +106,8 @@ export const Items: React.FC<{ player: PlayerView; side: Side; version: string; 
       size={size}
       className={showQuest ? "overlay-bg-well ring-1 ring-[#d9bd82]/70" : "invisible"}
     />,
-    // Drawn at 80%, as it drew the eye away from the items; its space stays, so the columns do too.
-    <ItemIcon key="trinket" item={player.trinket} version={version} size={size} className="overlay-bg-well rounded-full scale-[0.8]" round />,
+    // Drawn at 70%, as it drew the eye away from the items; its space stays, so the columns do too.
+    <ItemIcon key="trinket" item={player.trinket} version={version} size={size} className="overlay-bg-well rounded-full scale-[0.7]" round />,
   ];
   const inventory = (
     <div className={`flex gap-0.5 ${inward && side === "blue" ? "flex-row-reverse" : ""}`}>
@@ -126,6 +126,20 @@ export const Items: React.FC<{ player: PlayerView; side: Side; version: string; 
       {inventory}
       {pockets}
     </div>
+  );
+};
+
+/** Kills/deaths/assists, the slashes thin so the numbers stand out. */
+export const Kda: React.FC<{ player: PlayerView }> = ({ player }) => {
+  const slash = <span className="font-light">/</span>;
+  return (
+    <>
+      {player.kills}
+      {slash}
+      {player.deaths}
+      {slash}
+      {player.assists}
+    </>
   );
 };
 

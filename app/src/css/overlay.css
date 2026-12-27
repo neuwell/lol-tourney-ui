@@ -16,17 +16,28 @@
     --arcane-ruby: #ec5068;
   }
 
-  /* Flat translucent panel with a gold hairline. */
-  .arcane-panel {
-    background: rgb(var(--overlay-bg-rgb) / 0.68);
-    border: 1px solid var(--arcane-gold-line);
+  /* Flat translucent panel, with no outline: there is plenty to look at already. */
+  .arcane-panel { background: rgb(var(--overlay-bg-rgb) / 0.68); }
+
+  /* The champion banners' art runs into the panels either side of it, and
+     into the name below (gradients over it rather than a mask, which an older
+     OBS browser may not know). */
+  .banner-edges {
+    background: linear-gradient(
+      90deg,
+      rgb(var(--overlay-bg-rgb)),
+      rgb(var(--overlay-bg-rgb) / 0) 16%,
+      rgb(var(--overlay-bg-rgb) / 0) 84%,
+      rgb(var(--overlay-bg-rgb))
+    );
   }
+  .banner-top { background: linear-gradient(rgb(var(--overlay-bg-rgb)), rgb(var(--overlay-bg-rgb) / 0.75) 45%, rgb(var(--overlay-bg-rgb) / 0)); }
+  .banner-plate { background: linear-gradient(to top, rgb(var(--overlay-bg-rgb)) 28px, rgb(var(--overlay-bg-rgb) / 0)); }
 
   /* The base colour at other strengths. Every background in the overlay uses
      one of these (accents such as team colours and gold lines don't). */
   .overlay-bg-well { background: rgb(var(--overlay-bg-rgb) / 0.55); }
   .overlay-bg-soft { background: rgb(var(--overlay-bg-rgb) / 0.68); }
-  .overlay-bg-plate { background: rgb(var(--overlay-bg-rgb) / 0.82); }
   /* The top bar (scoreboard and its base panels): denser than other panels, to read over any game scene. */
   .overlay-bg-bar { background: rgb(var(--overlay-bg-rgb) / 0.88); }
   .overlay-bg-solid { background: rgb(var(--overlay-bg-rgb) / 0.92); }
@@ -69,11 +80,6 @@
   .arcane-num {
     font-family: "Roboto Mono Variable", ui-monospace, monospace;
     font-variant-numeric: lining-nums tabular-nums;
-  }
-
-  /* Wanted poster lettering (ChampionBanner), a Western wood type. */
-  .wanted-type {
-    font-family: "Cinzel Variable", serif;
   }
 
   .arcane-gold {
