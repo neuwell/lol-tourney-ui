@@ -106,6 +106,8 @@ struct Settings {
     scenes: ObsScenes,
     auto_return: bool,
     auto_scenes: bool,
+    /// Where the files to set up OBS were last saved.
+    files_folder: Option<PathBuf>,
 }
 
 impl Default for Settings {
@@ -117,6 +119,7 @@ impl Default for Settings {
             scenes: ObsScenes::default(),
             auto_return: true,
             auto_scenes: false,
+            files_folder: None,
         }
     }
 }
@@ -251,6 +254,14 @@ impl Obs {
 
     pub fn set_auto_scenes(&self, on: bool) {
         self.change_settings(|s| s.auto_scenes = on);
+    }
+
+    pub fn files_folder(&self) -> Option<PathBuf> {
+        self.settings.lock().unwrap().files_folder.clone()
+    }
+
+    pub fn set_files_folder(&self, folder: PathBuf) {
+        self.change_settings(|s| s.files_folder = Some(folder));
     }
 
     /// Whether that screen's scene is on air.
