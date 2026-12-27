@@ -217,70 +217,68 @@ const GameStatus: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#121318] text-sm text-[#e6e8ee]">
-      <div className="max-w-[1600px] mx-auto p-4 space-y-3">
-        {/* The app's name and version. */}
-        <header className="flex items-center gap-4 px-1">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <img src={appIcon} alt="" className="w-8 h-8" />
-            <h1 className="text-base font-bold tracking-wide">LOL TOURNEY UI</h1>
-          </div>
-          <span className={`ml-auto w-14 shrink-0 text-right text-xs tabular-nums ${faint}`}>{version ? `v${version}` : ""}</span>
-        </header>
-
+      <div className="max-w-[1600px] mx-auto px-4 pb-4 space-y-1">
         {/*
-          * 試合前に入れるスイッチ: always on screen above every tab, and
-          * stays at the top while scrolling.
+          * Fixed at the top above every tab: one thin line (the app's name,
+          * champion select, the version), the switches turned on before a
+          * game and the hints. Opaque, as the tabs scroll under it.
           */}
-        <section className={`${card} sticky top-0 z-10 shadow-[0_8px_16px_#121318]`}>
-          <div className="grid grid-cols-5 gap-2">
-            <StartSwitch
-              on={tracking}
-              onClick={() => call("set_tracking", { tracking: !tracking })}
-              title="データ取得"
-              hint="ゲームの観戦データを読み込み、オーバーレイに反映します"
-              status={connection}
-            />
-            <StartSwitch
-              on={ocrOn}
-              onClick={() => call("set_ocr_enabled", { enabled: !ocrOn })}
-              title="画面の読み取り"
-              hint="アナウンスとスコアボードを OCR で読みます（Windows）"
-              status={reading}
-            />
-            <StartSwitch
-              on={recordingOn}
-              onClick={() => call("set_replay_recording", { enabled: !recordingOn })}
-              title="録画（リプレイ）"
-              hint="直前の場面を保存できるように録り続けます（Windows）"
-              status={recorderLine}
-            />
-            <StartSwitch
-              on={spectator?.auto_ui ?? false}
-              onClick={() => call("set_auto_ui", { on: !(spectator?.auto_ui ?? false) })}
-              title="UI 自動設定"
-              hint="観戦画面を配信用に：上のスコアバー・チャット・タイマーを消し、視界の広さを保ちます"
-              status={spectatorLine}
-            />
-            <StartSwitch
-              on={obs?.enabled ?? false}
-              onClick={() => call("set_obs_enabled", { on: !(obs?.enabled ?? false) })}
-              title="OBS 連携"
-              hint="このアプリから OBS のシーンを切り替えます。ポートとパスワードは「設定」タブの「OBS 連携」で入れます"
-              // Why it isn't connected is too long for here: the hints below say.
-              status={obs?.enabled && obs.error ? { text: "未接続（下のヒントを確認）", className: BAD } : obsConnection(obs)}
-            />
-          </div>
-          <div className="mt-2 flex items-center gap-2 text-xs">
-            <span className={`shrink-0 ${muted}`}>バンピック:</span>
-            <Line className={draftStatus.className} title={draftStatus.text}>
+        <div className="sticky top-0 z-10 -mx-4 px-4 pt-1.5 pb-2 bg-[#121318]">
+          <header className="flex items-center gap-1.5 h-5 mb-1 px-1 text-xs">
+            <img src={appIcon} alt="" className="w-4 h-4 shrink-0" />
+            <h1 className="shrink-0 font-bold tracking-wide">LOL TOURNEY UI</h1>
+            <span className={`ml-4 shrink-0 ${muted}`}>バンピック:</span>
+            <Line className={`flex-1 min-w-0 ${draftStatus.className}`} title={draftStatus.text}>
               {draftStatus.text}
             </Line>
-          </div>
-          <SetupHints state={state} recorder={recorder} obs={obs} />
-        </section>
+            <span className={`w-14 shrink-0 text-right tabular-nums ${faint}`}>{version ? `v${version}` : ""}</span>
+          </header>
+
+          <section className={card}>
+            <div className="grid grid-cols-5 gap-2">
+              <StartSwitch
+                on={tracking}
+                onClick={() => call("set_tracking", { tracking: !tracking })}
+                title="データ取得"
+                hint="ゲームの観戦データを読み込み、オーバーレイに反映します"
+                status={connection}
+              />
+              <StartSwitch
+                on={ocrOn}
+                onClick={() => call("set_ocr_enabled", { enabled: !ocrOn })}
+                title="画面の読み取り"
+                hint="アナウンスとスコアボードを OCR で読みます（Windows）"
+                status={reading}
+              />
+              <StartSwitch
+                on={recordingOn}
+                onClick={() => call("set_replay_recording", { enabled: !recordingOn })}
+                title="録画（リプレイ）"
+                hint="直前の場面を保存できるように録り続けます（Windows）"
+                status={recorderLine}
+              />
+              <StartSwitch
+                on={spectator?.auto_ui ?? false}
+                onClick={() => call("set_auto_ui", { on: !(spectator?.auto_ui ?? false) })}
+                title="UI 自動設定"
+                hint="観戦画面を配信用に：上のスコアバー・チャット・タイマーを消し、視界の広さを保ちます"
+                status={spectatorLine}
+              />
+              <StartSwitch
+                on={obs?.enabled ?? false}
+                onClick={() => call("set_obs_enabled", { on: !(obs?.enabled ?? false) })}
+                title="OBS 連携"
+                hint="このアプリから OBS のシーンを切り替えます。ポートとパスワードは「設定」タブの「OBS 連携」で入れます"
+                // Why it isn't connected is too long for here: the hints below say.
+                status={obs?.enabled && obs.error ? { text: "未接続（下のヒントを確認）", className: BAD } : obsConnection(obs)}
+              />
+            </div>
+            <SetupHints state={state} recorder={recorder} obs={obs} />
+          </section>
+        </div>
 
         {/* The tabs, under the switches. */}
-        <nav className="flex gap-1 p-1 rounded-lg bg-[#1b1d23] border border-[#2a2d36]" role="tablist">
+        <nav className="mb-3 flex gap-1 p-1 rounded-lg bg-[#1b1d23] border border-[#2a2d36]" role="tablist">
           {TABS.map((t) => (
             <button
               key={t.id}
