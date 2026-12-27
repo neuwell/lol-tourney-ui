@@ -5,7 +5,7 @@ import type { DraftBan } from "../../bindings/DraftBan";
 import type { DraftPick } from "../../bindings/DraftPick";
 import type { DraftTeam } from "../../bindings/DraftTeam";
 import type { TeamSide } from "../../bindings/TeamSide";
-import { championImage, loadingArt, useDataDragonVersion } from "../../hooks/useDataDragonVersion";
+import { centeredArt, championImage, useDataDragonVersion } from "../../hooks/useDataDragonVersion";
 import { type Champion, positionIcon, useChampions } from "../../hooks/useChampions";
 import { useNow } from "../../hooks/useNow";
 import Marquee from "../overlay/Marquee";
@@ -13,11 +13,10 @@ import SeriesWins from "../overlay/SeriesWins";
 
 /*
  * Champion select for broadcast (1920x1080, a scene of its own in OBS):
- * team names and the clock on top, five tall pick cards a side, bans below.
- * Picks fill in draft order (blue from the top left, red from the top right)
- * without roles or players; once all ten are in, the cards shuffle into role
- * order (left to right on both sides: top, jungle and mid above, the bot lane
- * below) and the roles and players appear.
+ * team names and the clock on top, five wide pick rows a side, bans below.
+ * Picks fill in draft order, from the top down, without roles or players; once
+ * all ten are in, the rows shuffle into role order (top to support, downwards)
+ * and the roles and players appear.
  */
 
 type Lookup = {
@@ -135,11 +134,11 @@ const TeamTitle: React.FC<{ side: TeamSide; name: string; series?: ViewState["se
 
 const ROLE_LABEL: Record<string, string> = { top: "TOP", jungle: "JUNGLE", middle: "MID", bottom: "BOT", utility: "SUPPORT" };
 
-/** One pick turn's card. Before the reveal it sits at its turn (from the outer edge); after, at its player's role. */
+/** One pick turn's card. Before the reveal it sits at its turn (from the top); after, at its player's role. */
 type CardModel = {
   /** The turn's index (0 = first pick): stays the same while the card moves. */
   turn: number;
-  /** Position from the outer edge, 0-4. */
+  /** Position from the top, 0-4. */
   slot: number;
   champion_id: number | null;
   hover_id: number | null;
@@ -178,22 +177,17 @@ const pickCards = (team: DraftTeam, revealed: boolean): CardModel[] => {
 };
 
 /*
- * Card layout of a side (870 px wide): three cards on top and two, centred,
- * below, all the same size. Revealed, the top row is top, jungle and mid and
- * the bottom row the bot lane duo.
+ * Card layout of a side: five wide rows, one under the other, filled from the
+ * top. Revealed, they read top, jungle, mid, bot, support downwards. The two
+ * sides stop 16 px short of the middle of the screen.
  */
-const SIDE_W = 870;
-const GAP = 12;
-const ROW_H = 350;
-const CARD_W = (SIDE_W - 2 * GAP) / 3;
-const BOTTOM_INSET = (SIDE_W - (2 * CARD_W + GAP)) / 2;
+const SIDE_W = 904;
+const GAP = 8;
+const ROW_H = 148;
+const SLOTS = 5;
 
-/** Where slot 0-4 sits: from the top left to the bottom right, on both sides. */
-const slotBox = (slot: number) => {
-  const top = slot < 3;
-  const x = top ? slot * (CARD_W + GAP) : BOTTOM_INSET + (slot - 3) * (CARD_W + GAP);
-  return { x, y: top ? 0 : ROW_H + GAP };
-};
+/** Fits the centred splash into the art part of a row, on the face. */
+const ART_FIT = "absolute inset-0 w-full h-full object-cover object-[50%_18%]";
 
 /** How long a chosen skin takes to rise from the bottom to the top, however long finalization is. */
 const RISE_MS = 10_000;
@@ -223,10 +217,10 @@ const SkinArt: React.FC<{ champion: string; skin: number; waitMs: number }> = ({
       setSrc(url);
       setRise((r) => r ?? { delay: Math.max(0, mountedAt.current + waitMs - Date.now()), duration: RISE_MS });
     };
-    const want = loadingArt(champion, skin);
+    const want = centeredArt(champion, skin);
     const img = new Image();
     img.onload = () => show(want);
-    img.onerror = () => show(loadingArt(champion, 0));
+    img.onerror = () => show(centeredArt(champion, 0));
     img.src = want;
     return () => {
       live = false;
@@ -237,7 +231,7 @@ const SkinArt: React.FC<{ champion: string; skin: number; waitMs: number }> = ({
   return (
     <>
       <div className="absolute inset-0 draft-skin-rise" style={timing}>
-        <img src={src} className="absolute inset-0 w-full h-full object-cover object-[50%_15%]" alt="" />
+        <img src={src} className={ART_FIT} alt="" />
       </div>
       {/* A line of light along the edge as it rises (two animations: where it is, and fading in and out). */}
       <div
@@ -262,56 +256,65 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
   const champion = shownId !== null ? lookup.champions[shownId] : undefined;
   const locked = card.champion_id !== null;
   const player = revealed ? card.player : undefined;
+  const right = side === "red";
   return (
     <div
       className={`draft-card draft-card-${side} ${card.active ? "draft-card-active" : ""} ${locked ? "draft-card-locked" : ""} ${revealed ? "draft-card-shuffle" : ""}`}
     >
-      {champion && (
-        <img
-          // A new key restarts the lock-in flash when the champion changes.
-          key={`${champion.key}-${locked}`}
-          src={loadingArt(champion.key, 0)}
-          className={`absolute inset-0 w-full h-full object-cover object-[50%_15%] ${locked ? "draft-lock-in" : "draft-hover-art"}`}
-          alt=""
-        />
-      )}
-      {/* The skin chosen in finalization: mounted at the reveal. */}
-      {champion && locked && player && (
-        <SkinArt
-          key={champion.key}
-          champion={champion.key}
-          skin={player.skin_num}
-          waitMs={animate ? settleMs(card.turn) : 0}
-        />
-      )}
-      {/* A card no champion is on yet: its pick number, faint. */}
-      {!champion && (
-        <div className="absolute inset-0 flex items-center justify-center arcane-num font-black text-[140px] leading-none text-white/[0.07] select-none">
-          {card.turn + 1}
-        </div>
-      )}
-      <div className="absolute inset-0 draft-card-shade" />
-      {card.active && (
-        <div className="absolute inset-x-0 top-[40%] text-center arcane-title text-[18px] font-bold tracking-[0.3em] text-white draft-picking">
-          PICKING
-        </div>
-      )}
-      <div className="absolute inset-x-0 bottom-0 px-4 pb-3">
-        {/* Role and player: only once revealed, so the draft doesn't give the roles away. */}
-        {player && (
-          <div className="draft-reveal-in">
-            <div className="flex items-center gap-2">
-              <img src={positionIcon(player.position)} className="w-[26px] h-[26px]" alt="" />
-              <span className="arcane-title text-[22px] font-bold arcane-gold leading-none">{ROLE_LABEL[player.position] ?? ""}</span>
-            </div>
-            {/* A name too long for the card slides slowly back and forth. */}
-            <Marquee text={player.player_name} className="text-[34px] leading-tight text-white font-bold mt-1" />
-          </div>
+      {/* The art takes the inner part of the row and fades out under the text. */}
+      <div className="draft-card-art">
+        {champion && (
+          <img
+            // A new key restarts the lock-in flash when the champion changes.
+            key={`${champion.key}-${locked}`}
+            src={centeredArt(champion.key, 0)}
+            className={`${ART_FIT} ${locked ? "draft-lock-in" : "draft-hover-art"}`}
+            alt=""
+          />
         )}
-        <div className={`arcane-title text-[16px] font-bold tracking-[0.12em] truncate ${locked ? "text-white/75" : "text-white/55"}`}>
-          {champion?.name ?? ""}
-        </div>
+        {/* The skin chosen in finalization: mounted at the reveal. */}
+        {champion && locked && player && (
+          <SkinArt
+            key={champion.key}
+            champion={champion.key}
+            skin={player.skin_num}
+            waitMs={animate ? settleMs(card.turn) : 0}
+          />
+        )}
       </div>
+      {/* A card no champion is on yet: its pick number, faint. */}
+      {!champion && !card.active && (
+        <div className={`draft-card-text ${right ? "items-end" : ""}`}>
+          <div className="arcane-num font-black text-[84px] leading-none text-white/[0.09] select-none">{card.turn + 1}</div>
+        </div>
+      )}
+      {/* While drafting: the champion alone, large. Gives way to the player at the reveal. */}
+      {(champion || card.active) && (
+        <div className={`draft-card-text ${right ? "items-end text-right" : ""} ${player ? "draft-reveal-out" : ""}`}>
+          {card.active && (
+            <div className={`arcane-title text-[16px] font-bold tracking-[0.3em] draft-picking ${right ? "draft-red-text" : "draft-blue-text"}`}>
+              PICKING
+            </div>
+          )}
+          {champion && (
+            <div className={`arcane-title text-[38px] leading-tight font-bold truncate max-w-full ${locked ? "text-white" : "text-white/60"}`}>
+              {champion.name}
+            </div>
+          )}
+        </div>
+      )}
+      {/* Role and player: only once revealed, so the draft doesn't give the roles away. */}
+      {player && (
+        <div className={`draft-card-text draft-card-player draft-reveal-in ${right ? "text-right" : ""}`}>
+          {/* The role: its icon alone, large, at the outer edge. */}
+          <img src={positionIcon(player.position)} className="w-[72px] h-[72px] shrink-0" alt={ROLE_LABEL[player.position] ?? ""} />
+          <div className="flex-1 min-w-0">
+            {/* A name too long for its space runs round to the left. */}
+            <Marquee text={player.player_name} align={right ? "right" : "left"} className="w-full text-[38px] leading-tight text-white font-bold" />
+            <div className="arcane-title text-[18px] font-bold tracking-[0.12em] truncate text-white/75">{champion?.name ?? ""}</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -320,7 +323,7 @@ const PickCard: React.FC<{ card: CardModel; side: TeamSide; lookup: Lookup; reve
  * A side's five cards, absolutely placed so a card glides to its new slot
  * when the roles are revealed.
  */
-const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean }> = ({
+const PickList: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revealed: boolean; animate: boolean }> = ({
   team,
   side,
   lookup,
@@ -328,21 +331,17 @@ const PickRow: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; revea
   animate,
 }) => {
   const cards = pickCards(team, revealed);
-  // Both sides fill (and, revealed, read) from the top left to the bottom right.
   return (
-    <div className={`relative ${animate ? "" : "draft-no-anim"}`} style={{ width: SIDE_W, height: 2 * ROW_H + GAP }}>
-      {cards.map((card) => {
-        const box = slotBox(card.slot);
-        return (
-          <div
-            key={card.turn}
-            className="absolute top-0 left-0 draft-card-slot"
-            style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: CARD_W, height: ROW_H, "--turn": card.turn } as React.CSSProperties}
-          >
-            <PickCard card={card} side={side} lookup={lookup} revealed={revealed} animate={animate} />
-          </div>
-        );
-      })}
+    <div className={`relative ${animate ? "" : "draft-no-anim"}`} style={{ width: SIDE_W, height: SLOTS * ROW_H + (SLOTS - 1) * GAP }}>
+      {cards.map((card) => (
+        <div
+          key={card.turn}
+          className="absolute top-0 left-0 w-full draft-card-slot"
+          style={{ transform: `translateY(${card.slot * (ROW_H + GAP)}px)`, height: ROW_H, "--turn": card.turn } as React.CSSProperties}
+        >
+          <PickCard card={card} side={side} lookup={lookup} revealed={revealed} animate={animate} />
+        </div>
+      ))}
     </div>
   );
 };
@@ -398,8 +397,8 @@ const TeamBoard: React.FC<{ team: DraftTeam; side: TeamSide; lookup: Lookup; rev
   revealed,
   animate,
 }) => (
-  <div className={`flex flex-col gap-6 ${side === "red" ? "items-end" : ""}`}>
-    <PickRow team={team} side={side} lookup={lookup} revealed={revealed} animate={animate} />
+  <div className={`flex flex-col gap-3.5 ${side === "red" ? "items-end" : ""}`}>
+    <PickList team={team} side={side} lookup={lookup} revealed={revealed} animate={animate} />
     <BanRow team={team} side={side} lookup={lookup} />
   </div>
 );
@@ -468,14 +467,14 @@ const DraftBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
     <div className="draft-stage absolute inset-0">
       <Header draft={draft} teams={teams} series={state?.series} />
       {draft ? (
-        <div className="absolute inset-x-[40px] top-[190px] flex justify-between items-start">
+        <div className="absolute inset-x-[40px] top-[166px] flex justify-between items-start">
           <TeamBoard team={draft.blue} side="blue" lookup={lookup} revealed={draft.revealed} animate={animate} />
           <TeamBoard team={draft.red} side="red" lookup={lookup} revealed={draft.revealed} animate={animate} />
         </div>
       ) : (
         <WaitingScreen lookup={lookup} />
       )}
-      <div className="absolute bottom-[18px] inset-x-0 text-center arcane-num text-white/35 text-[14px] tracking-[0.2em]">
+      <div className="absolute bottom-[10px] inset-x-0 text-center arcane-num text-white/35 text-[14px] tracking-[0.2em]">
         PATCH {version.split(".").slice(0, 2).join(".")}
       </div>
     </div>
