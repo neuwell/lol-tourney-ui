@@ -123,8 +123,8 @@ const obsHint = (obs: ObsState | undefined): SetupHint | null => {
     return {
       id: "obs-scenes",
       title: `OBS にシーンがありません（${missing.join("・")}）`,
-      action: "「設定」タブの「OBS 連携」で選び直してください",
-      detail: "各画面に当たる OBS のシーンを選んでください。OBS にまだシーンがなければ、先に作ってください。使わない画面のシーンは、なくてもかまいません。",
+      action: "「設定」タブの「OBS を設定する」で用意するか、下の欄で選び直してください",
+      detail: "各画面に当たる OBS のシーンを選んでください。「OBS を設定する」のファイルを読み込んだときは、OBS のシーンコレクションを「LOL TOURNEY UI」に切り替えてください。使わない画面のシーンは、なくてもかまいません。",
     };
   }
   return null;

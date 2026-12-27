@@ -1,6 +1,7 @@
 mod images;
 mod keys;
 mod obs;
+mod obs_files;
 mod ocr;
 mod replay;
 mod repository;
@@ -217,6 +218,80 @@ fn set_obs_auto_return(obs: State<'_, Arc<Obs>>, on: bool) {
 #[tauri::command]
 fn set_obs_auto_scenes(obs: State<'_, Arc<Obs>>, on: bool) {
     obs.set_auto_scenes(on);
+}
+
+/// Where the files to set up OBS go: where they went last time, else a folder
+/// in the documents.
+#[tauri::command]
+fn obs_files_folder(app: AppHandle, obs: State<'_, Arc<Obs>>) -> Result<PathBuf, String> {
+    if let Some(folder) = obs.files_folder() {
+        return Ok(folder);
+    }
+    let documents = app.path().document_dir().or_else(|_| app.path().home_dir());
+    let folder = documents.map_err(|e| e.to_string())?;
+    Ok(folder.join("LOL TOURNEY UI").join("OBS"))
+}
+
+/// Asks for a folder, starting from `folder`; `None` when cancelled.
+#[tauri::command]
+async fn pick_obs_files_folder(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    folder: PathBuf,
+) -> Result<Option<PathBuf>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    // The suggested folder may not exist yet: from the closest one that does.
+    let start = folder.ancestors().find(|f| f.is_dir());
+    let mut dialog = app.dialog().file().set_parent(&window);
+    if let Some(start) = start {
+        dialog = dialog.set_directory(start);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
+        .await
+        .map_err(|e| e.to_string())?;
+    picked
+        .map(|f| f.into_path().map_err(|e| e.to_string()))
+        .transpose()
+}
+
+/// Writes the files that set up OBS; gives the path of the one to import.
+#[tauri::command]
+fn write_obs_files(
+    obs: State<'_, Arc<Obs>>,
+    info: State<'_, ViewerInfo>,
+    folder: PathBuf,
+) -> Result<PathBuf, String> {
+    if !folder.is_absolute() {
+        return Err("保存先を選んでください".to_string());
+    }
+    let pages = match info.inner().clone() {
+        ViewerInfo {
+            url: Some(overlay),
+            draft_url: Some(draft),
+            replay_url: Some(replay),
+            result_url: Some(result),
+            ..
+        } => obs_files::Pages {
+            overlay,
+            draft,
+            replay,
+            result,
+        },
+        _ => return Err("OBS 用の画面のサーバーが起動していません".to_string()),
+    };
+    let path = obs_files::write(&folder, &obs.snapshot().roles, &pages)?;
+    obs.set_files_folder(folder);
+    Ok(path)
+}
+
+/// Opens the folder the files were saved in.
+#[tauri::command]
+fn open_obs_files_folder(app: AppHandle, obs: State<'_, Arc<Obs>>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let folder = obs.files_folder().ok_or("まだ保存していません")?;
+    app.opener()
+        .open_path(folder.display().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 /// Puts that screen's scene on air.
@@ -461,6 +536,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let handle = app.handle().clone();
             let tracker = Arc::new(Tracker::new(LiveClient::from_env()?, LcuClient::new()?));
@@ -596,6 +672,10 @@ pub fn run() {
             set_obs_auto_return,
             set_obs_auto_scenes,
             show_obs_scene,
+            obs_files_folder,
+            pick_obs_files_folder,
+            write_obs_files,
+            open_obs_files_folder,
             enqueue_replay,
             set_replay_settings,
             delete_replay,

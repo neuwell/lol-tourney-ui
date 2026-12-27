@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ObsRole } from "../bindings/ObsRole";
 import type { ObsState } from "../bindings/ObsState";
+import ObsSetup from "./ObsSetup";
 import { useObsState } from "../hooks/useObsState";
 import { useReplayState } from "../hooks/useReplayState";
 import { BAD, button, card, faint, field, GOOD, grey, Hint, Line, muted, sectionTitle, Toggle, WARN } from "./panel";
@@ -113,6 +114,7 @@ export const ObsSettingsCard: React.FC = () => {
   const [port, setPort] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string>();
+  const [setup, setSetup] = useState(false);
   const savedPort = obs?.port;
   useEffect(() => {
     if (savedPort !== undefined) setPort(String(savedPort));
@@ -141,6 +143,13 @@ export const ObsSettingsCard: React.FC = () => {
           OBS（28 以降）の「ツール」→「WebSocket サーバー設定」で「WebSocket サーバーを有効にする」を ON にし、「接続情報を表示」のパスワードをここに入れてから、上の「OBS 連携」を ON にしてください。パスワードはこの PC のアプリのデータフォルダに保存します
         </Hint>
       </h2>
+      <div className="mb-3 flex items-center gap-3">
+        <button onClick={() => setSetup(true)} className={`${grey} w-36 font-bold`}>
+          OBS を設定する
+        </button>
+        <span className={`min-w-0 text-xs ${muted}`}>シーン・リプレイの背景・スティンガーを、OBS で読み込めるファイルにします</span>
+      </div>
+      {setup && <ObsSetup onClose={() => setSetup(false)} />}
       <div className="grid grid-cols-[6rem_1fr] items-center gap-x-2 gap-y-2">
         <span className={muted}>接続</span>
         <Line className={`min-w-0 ${line.className}`} title={line.text}>
