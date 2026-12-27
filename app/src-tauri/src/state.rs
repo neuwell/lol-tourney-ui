@@ -52,9 +52,6 @@ const PICK_RETRY: Duration = Duration::from_secs(1);
 /// The clean screen changes the game's interface and the overlay's stats
 /// panel this far apart.
 const CLEAN_STAGGER: Duration = Duration::from_secs(1);
-/// A camera move sends the position this often (about 30 times a second:
-/// the camera travels further than the zoom changes, so more often).
-const CAMERA_STEP: Duration = Duration::from_millis(33);
 /// How often an orbit looks at the game time, for its end.
 const ORBIT_CHECK: Duration = Duration::from_millis(200);
 /// After a zoom change, the game may still read as before for a moment: not
@@ -433,18 +430,14 @@ impl Tracker {
         self.send_render(spectator::default_camera(fov)).await
     }
 
-    /// A camera shot: "default" (the usual camera back), "blue_spawn" or
-    /// "dragon_pit". While one is on, the picks and the status leave the
+    /// A camera shot: "default" (the usual camera back), "dragon_pit" or
+    /// "baron_pit". While one is on, the picks and the status leave the
     /// camera alone.
     pub async fn set_camera(&self, shot: &str) -> Result<(), String> {
         if shot == "default" {
             return self.usual_camera_back().await;
         }
-        let orbit = spectator::camera_orbit(shot);
-        let m = spectator::camera_move(shot);
-        if orbit.is_none() && m.is_none() {
-            return Err(format!("unknown shot {shot}"));
-        }
+        let orbit = spectator::camera_orbit(shot).ok_or_else(|| format!("unknown shot {shot}"))?;
         // A shot right after the game starts (still loading) once froze the
         // game: not in the first seconds.
         let game_time = self.tx.borrow().game.as_ref().map(|g| g.game_time);
@@ -459,22 +452,7 @@ impl Tracker {
         let generation = self.camera_generation.load(Ordering::SeqCst);
         self.tx
             .send_modify(|s| s.spectator.camera = shot.to_string());
-        if let Some(orbit) = orbit {
-            return self.play_orbit(&orbit, generation).await;
-        }
-        let Some(m) = m else { return Ok(()) };
-        let start = std::time::Instant::now();
-        loop {
-            if self.camera_generation.load(Ordering::SeqCst) != generation {
-                return Ok(()); // another shot took over
-            }
-            let t = start.elapsed().as_secs_f64() / m.secs;
-            self.send_render(spectator::camera_move_at(&m, t)).await?;
-            if t >= 1.0 {
-                return Ok(());
-            }
-            tokio::time::sleep(CAMERA_STEP).await;
-        }
+        self.play_orbit(&orbit, generation).await
     }
 
     /// Plays an orbit: the free camera where it starts, then its keyframes,

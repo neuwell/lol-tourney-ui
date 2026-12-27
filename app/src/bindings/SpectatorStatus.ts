@@ -29,7 +29,8 @@ clean: boolean,
  */
 stats_hidden: boolean, 
 /**
- * The camera shot set from the Control Panel: "default" or e.g. "blue_spawn".
+ * The camera shot set from the Control Panel: "default", "dragon_pit" or
+ * "baron_pit".
  */
 camera: string, 
 /**

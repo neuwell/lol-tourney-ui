@@ -10,10 +10,10 @@
 //! - The field of view: telephoto, normal or wide ([`zoom_fov`]), changed at
 //!   once; or free, left to whoever spectates ([`changed_by_hand`] switches
 //!   to it).
-//! - Camera shots: a sample cinematic shot of a team's fountain, where the
-//!   champions come out at the start of the game; and a look all round the
-//!   dragon pit ([`DRAGON_PIT`]), played by the game itself from keyframes
-//!   (`/replay/sequence`, [`orbit_sequence`]) so it moves smoothly.
+//! - Camera shots: a look half round the dragon pit or the Baron pit from
+//!   the river ([`DRAGON_PIT`], [`BARON_PIT`]), played by the game itself
+//!   from keyframes (`/replay/sequence`, [`orbit_sequence`]) so it moves
+//!   smoothly.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -204,7 +204,8 @@ pub struct SpectatorStatus {
     /// The overlay's stats panel is hidden (the clean screen, a moment after
     /// the game's interface; the Viewer reads it).
     pub stats_hidden: bool,
-    /// The camera shot set from the Control Panel: "default" or e.g. "blue_spawn".
+    /// The camera shot set from the Control Panel: "default", "dragon_pit" or
+    /// "baron_pit".
     pub camera: String,
     /// The usual camera's field of view: "tele", "normal" or "wide"
     /// ([`zoom_fov`]), kept by the broadcast setting; or "free", left alone.
@@ -315,31 +316,10 @@ pub fn default_camera(fov: f64) -> Value {
 /// starts (still loading), one froze the game.
 pub const SHOT_AFTER_SECS: f64 = 10.0;
 
-/// A camera move: from one position to another over `secs`, looking one way
-/// the whole time. Positions are game units (x and z across the map, y up);
-/// the rotation is degrees (x: the way it faces, y: how far it looks down).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CameraMove {
-    pub from: (f64, f64, f64),
-    pub to: (f64, f64, f64),
-    pub rotation: (f64, f64),
-    pub secs: f64,
-}
-
-/// A test shot: the blue side's champions coming out of their fountain at
-/// the start of the game, the camera gliding up and away over 4 s (values
-/// found with League Director).
-pub const BLUE_SPAWN: CameraMove = CameraMove {
-    from: (1398.0, 842.0, 1729.0),
-    to: (2845.0, 1532.0, 3700.0),
-    rotation: (215.0, 15.0),
-    secs: 4.0,
-};
-
-/// The camera going once round a point, looking at it from above at the
-/// same height and distance. Positions are game units (x and z across the
-/// map, y up). The way it faces is degrees: 0 faces +z (up the map), 90 +x
-/// (to the right), as with `BLUE_SPAWN` and a pick's camera.
+/// The camera going round a point, looking at it from above at the same
+/// height and distance. Positions are game units (x and z across the map,
+/// y up). The way it faces is degrees: 0 faces +z (up the map), 90 +x (to
+/// the right), as with a pick's camera.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Orbit {
     /// The point it looks at.
@@ -356,23 +336,33 @@ pub struct Orbit {
     pub secs: f64,
 }
 
-/// Round the dragon pit once in 22 s, from the bottom of the map (where the
-/// usual camera looks from). The pit's middle is where the dragons spawn in
-/// Riot's match data. Far enough for the river beside the pit to be in the
-/// picture (1700 and 1300, in 14 s, was too close and too fast on the real game).
+/// Half round the dragon pit in 6 s, on the river's side of it: halfway,
+/// the camera is between the pit and the middle of the map, facing about
+/// 140° (down and right). The pit's middle is where the dragons spawn in
+/// Riot's match data. Far enough for the river to be in the picture (1700
+/// and 1300 was too close on the real game).
 pub const DRAGON_PIT: Orbit = Orbit {
     center: (9866.0, -70.0, 4414.0),
     radius: 2100.0,
     height: 1600.0,
-    from_facing: 0.0,
-    sweep: 360.0,
-    secs: 22.0,
+    from_facing: 50.0,
+    sweep: 180.0,
+    secs: 6.0,
+};
+
+/// Half round the Baron pit in 6 s, on the river's side of it: halfway,
+/// the camera is between the pit and the middle of the map, facing about
+/// -38° (up and left). As far and as high as for the dragon pit.
+pub const BARON_PIT: Orbit = Orbit {
+    center: (5007.0, -70.0, 10471.0),
+    from_facing: 232.0 - 360.0,
+    ..DRAGON_PIT
 };
 
 /// A keyframe this often: the game goes straight from one to the next, so
-/// many make the round a circle (9° each at full speed, about 6 units off
+/// many make the round a circle (11° each at full speed, about 10 units off
 /// the circle in between) and the start and the end gentle.
-pub const ORBIT_KEY_SECS: f64 = 0.5;
+pub const ORBIT_KEY_SECS: f64 = 0.25;
 /// Speeding up at the start and slowing down at the end take this long.
 pub const ORBIT_EASE_SECS: f64 = 2.0;
 
@@ -380,6 +370,7 @@ pub const ORBIT_EASE_SECS: f64 = 2.0;
 pub fn camera_orbit(name: &str) -> Option<Orbit> {
     match name {
         "dragon_pit" => Some(DRAGON_PIT),
+        "baron_pit" => Some(BARON_PIT),
         _ => None,
     }
 }
@@ -439,32 +430,6 @@ pub fn orbit_start(o: &Orbit) -> Value {
         "cameraAttached": false,
         "cameraPosition": position,
         "cameraRotation": rotation,
-    })
-}
-
-/// The camera's moves by name: `None` for an unknown one.
-pub fn camera_move(name: &str) -> Option<CameraMove> {
-    match name {
-        "blue_spawn" => Some(BLUE_SPAWN),
-        _ => None,
-    }
-}
-
-/// Where the move is `t` (0 to 1) of the way, easing in and out, as
-/// `/replay/render` takes it: the free camera, its position and rotation.
-pub fn camera_move_at(m: &CameraMove, t: f64) -> Value {
-    let t = t.clamp(0.0, 1.0);
-    let eased = t * t * (3.0 - 2.0 * t);
-    let at = |a: f64, b: f64| a + (b - a) * eased;
-    json!({
-        "cameraMode": "fps",
-        "cameraAttached": false,
-        "cameraPosition": {
-            "x": at(m.from.0, m.to.0),
-            "y": at(m.from.1, m.to.1),
-            "z": at(m.from.2, m.to.2),
-        },
-        "cameraRotation": { "x": m.rotation.0, "y": m.rotation.1, "z": 0.0 },
     })
 }
 
@@ -583,68 +548,83 @@ mod tests {
     }
 
     #[test]
-    fn the_blue_spawn_move_glides_from_start_to_end() {
-        let m = camera_move("blue_spawn").unwrap();
-        let start = camera_move_at(&m, 0.0);
-        assert_eq!(start["cameraMode"], "fps");
-        assert_eq!(
-            start["cameraPosition"],
-            json!({ "x": 1398.0, "y": 842.0, "z": 1729.0 })
-        );
-        assert_eq!(
-            start["cameraRotation"],
-            json!({ "x": 215.0, "y": 15.0, "z": 0.0 })
-        );
-        let end = camera_move_at(&m, 1.0);
-        assert_eq!(
-            end["cameraPosition"],
-            json!({ "x": 2845.0, "y": 1532.0, "z": 3700.0 })
-        );
-        let half = camera_move_at(&m, 0.5);
-        assert_eq!(half["cameraPosition"]["y"], 1187.0);
-        assert!(camera_move("red_spawn").is_none());
-        assert_eq!(default_camera(NORMAL_FOV)["cameraMode"], "top");
-        assert_eq!(default_camera(WIDE_FOV)["depthOfFieldMid"], 2000.0);
-    }
-
-    #[test]
-    fn the_dragon_pit_orbit_goes_round_it_looking_at_it() {
-        let o = camera_orbit("dragon_pit").unwrap();
-        assert!(camera_orbit("blue_spawn").is_none());
-        // It starts and ends still, and goes evenly in the middle.
-        let secs = o.secs;
+    fn orbits_start_and_end_still_and_go_evenly_in_between() {
+        let secs = 6.0;
         assert_eq!(orbit_progress(0.0, secs), 0.0);
         assert!((orbit_progress(secs, secs) - 1.0).abs() < 1e-9);
         assert!((orbit_progress(secs / 2.0, secs) - 0.5).abs() < 1e-9);
         let step = |t: f64| orbit_progress(t + 0.01, secs) - orbit_progress(t, secs);
-        assert!(step(0.0) < step(1.0) && step(1.0) < step(3.0));
-        assert!((step(4.0) - step(9.0)).abs() < 1e-9);
-        // From below the pit facing up the map, then from its left facing right.
+        assert!(step(0.0) < step(1.0) && step(1.0) < step(2.0));
+        assert!((step(2.0) - step(3.5)).abs() < 1e-9);
+        assert!(step(5.0) < step(3.0));
+    }
+
+    #[test]
+    fn the_camera_faces_the_pit_from_where_it_is() {
+        let o = Orbit {
+            center: (1000.0, 0.0, 2000.0),
+            radius: 2100.0,
+            height: 1600.0,
+            from_facing: 0.0,
+            sweep: 360.0,
+            secs: 22.0,
+        };
+        // Facing 0 (up the map): below the point.
         let (p, r) = orbit_at(&o, 0.0);
-        assert_eq!(p, json!({ "x": 9866.0, "y": 1530.0, "z": 4414.0 - 2100.0 }));
+        assert_eq!(p, json!({ "x": 1000.0, "y": 1600.0, "z": 2000.0 - 2100.0 }));
         assert_eq!(r["x"], 0.0);
         let down = r["y"].as_f64().unwrap();
         assert!((down - 37.3).abs() < 0.1, "{down}");
-        let quarter = (0..=2200)
-            .map(|i| i as f64 / 100.0)
-            .find(|&t| orbit_progress(t, secs) >= 0.25)
-            .unwrap();
-        let (p, r) = orbit_at(&o, quarter);
+        // Facing 90 (right): left of it.
+        let o90 = Orbit {
+            from_facing: 90.0,
+            sweep: 0.0,
+            ..o
+        };
+        let (p, r) = orbit_at(&o90, 0.0);
         assert!(
-            (p["x"].as_f64().unwrap() - (9866.0 - 2100.0)).abs() < 5.0,
+            (p["x"].as_f64().unwrap() - (1000.0 - 2100.0)).abs() < 1e-6,
             "{p}"
         );
-        assert!((r["x"].as_f64().unwrap() - 90.0).abs() < 1.0, "{r}");
+        assert!((p["z"].as_f64().unwrap() - 2000.0).abs() < 1e-6, "{p}");
+        assert_eq!(r["x"], 90.0);
         // The facing goes on past 360 rather than back to 0.
-        let (_, r) = orbit_at(&o, secs);
+        let (_, r) = orbit_at(&o, o.secs);
         assert!((r["x"].as_f64().unwrap() - 360.0).abs() < 1e-6);
+    }
 
+    #[test]
+    fn each_pit_is_seen_from_the_river_side_in_half_a_round() {
+        assert!(camera_orbit("blue_spawn").is_none());
+        // The middle of the map, on the river (x, z).
+        const MAP_MIDDLE: (f64, f64) = (7400.0, 7400.0);
+        for name in ["dragon_pit", "baron_pit"] {
+            let o = camera_orbit(name).unwrap();
+            assert_eq!((o.sweep, o.secs), (180.0, 6.0), "{name}");
+            // Halfway round, the camera is between the pit and the middle
+            // of the map (the river), facing the pit straight from there.
+            let (p, r) = orbit_at(&o, o.secs / 2.0);
+            let (x, z) = (p["x"].as_f64().unwrap(), p["z"].as_f64().unwrap());
+            let to_middle = (MAP_MIDDLE.0 - o.center.0, MAP_MIDDLE.1 - o.center.2);
+            let camera = (x - o.center.0, z - o.center.2);
+            let angle = |v: (f64, f64)| v.0.atan2(v.1).to_degrees();
+            let off = (angle(camera) - angle(to_middle)).rem_euclid(360.0);
+            assert!(off < 3.0 || off > 357.0, "{name}: {off}");
+            let facing = r["x"].as_f64().unwrap();
+            let back = (facing - angle((-camera.0, -camera.1))).rem_euclid(360.0);
+            assert!(back < 1e-6 || back > 360.0 - 1e-6, "{name}: {facing}");
+        }
+    }
+
+    #[test]
+    fn orbits_go_to_the_game_as_keyframes() {
+        let o = camera_orbit("dragon_pit").unwrap();
         let seq = orbit_sequence(&o, 1200.0);
         let keys = seq["cameraPosition"].as_array().unwrap();
-        assert_eq!(keys.len(), 45);
-        assert_eq!(seq["cameraRotation"].as_array().unwrap().len(), 45);
+        assert_eq!(keys.len(), 25);
+        assert_eq!(seq["cameraRotation"].as_array().unwrap().len(), 25);
         assert_eq!(keys[0]["time"], 1200.0);
-        assert_eq!(keys[44]["time"], 1222.0);
+        assert_eq!(keys[24]["time"], 1206.0);
         assert_eq!(keys[1]["blend"], "linear");
         assert_eq!(keys[0]["value"], orbit_at(&o, 0.0).0);
         let start = orbit_start(&o);
