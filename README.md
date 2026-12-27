@@ -290,7 +290,7 @@ yarn tauri build   # Windows で実行して、インストーラーを作る
 - `app/package.json`・`app/src-tauri/tauri.conf.json`・`app/src-tauri/Cargo.toml`（と `Cargo.lock`）のバージョンをそろえて上げる。そろっていないと止まる。
 - Windows 版だけをビルドし（配信 PC は Windows のため）、マージした PR の一覧を説明文にして公開する（タグ `app-v<バージョン>`）。
 - ビルドが失敗したときは下書きのまま残る。Actions から再実行すると、同じ下書きを使ってやり直す。
-- マージ前に配信 PC で試したいときは、PR に `build` ラベルを付けると Windows のインストーラーを作ります（Actions の成果物、リリースはしない。`.github/workflows/pr-build.yml`）。
+- マージ前に配信 PC で試したいときは、PR に `build` ラベルを付けると Windows のインストーラー（`setup.exe` のみ）を作ります（Actions の成果物、リリースはしない。`.github/workflows/pr-build.yml`）。
 - コード署名をしていないので、初回起動時に Windows の警告が出ます（「詳細情報」→「実行」で起動できます）。
 
 ## ライセンス
