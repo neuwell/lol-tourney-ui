@@ -156,10 +156,13 @@ fn set_replay_recording(replays: State<'_, Arc<Replays>>, enabled: bool) {
 #[tauri::command]
 async fn save_replay(
     replays: State<'_, Arc<Replays>>,
+    tracker: State<'_, Arc<Tracker>>,
     seconds: u32,
 ) -> Result<replay::Clip, String> {
     let replays = replays.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || replays.save(seconds))
+    // In the folder of the game being watched.
+    let started = tracker.game_started();
+    tauri::async_runtime::spawn_blocking(move || replays.save(seconds, started))
         .await
         .map_err(|e| e.to_string())?
 }

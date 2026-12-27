@@ -210,6 +210,10 @@ pub struct Tracker {
     /// Fetching the match history after the game: when last tried, and how
     /// many times.
     match_tries: std::sync::Mutex<(Option<std::time::Instant>, u32)>,
+    /// When the game being watched started (by this PC's clock, from its
+    /// game time when it began or when the app connected to it), for the
+    /// replays' folder; kept until another game.
+    game_started: std::sync::Mutex<Option<std::time::SystemTime>>,
 }
 
 /// After the game, the match history is asked for this often…
@@ -250,6 +254,7 @@ impl Tracker {
             result_file: Default::default(),
             zoom_until: Default::default(),
             match_tries: Default::default(),
+            game_started: Default::default(),
             tx: watch::Sender::new(ViewState {
                 show_player_stats: true,
                 overlay_background: DEFAULT_OVERLAY_BACKGROUND.to_string(),
@@ -460,6 +465,11 @@ impl Tracker {
         });
         self.send_render(spectator::select_pick(&name, &pick, fov))
             .await
+    }
+
+    /// When the game being watched started; `None` before the app has seen one.
+    pub fn game_started(&self) -> Option<std::time::SystemTime> {
+        *self.game_started.lock().unwrap()
     }
 
     /// The field of view a pick's camera gets: the zoom chosen in the Control
@@ -1415,6 +1425,21 @@ impl Tracker {
                 .game_events
                 .iter()
                 .any(|e| e.event_name == "GameStart");
+        // Worked out once for the game, not on every poll: the game time
+        // stops while the game is paused, and the folder must stay the same.
+        let started_unknown = self.game_started.lock().unwrap().is_none();
+        if starting || !was_connected || started_unknown {
+            let started = std::time::SystemTime::now()
+                .checked_sub(Duration::from_secs_f64(stats.game_time.max(0.0)));
+            if let Some(started) = started {
+                log::info!(
+                    "replays: this game started at {} ({:.0}s ago)",
+                    crate::replay::game_folder(started),
+                    stats.game_time
+                );
+            }
+            *self.game_started.lock().unwrap() = started;
+        }
         if starting {
             if self.update_timeline(Timeline::clear) {
                 log::info!(

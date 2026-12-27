@@ -4,7 +4,9 @@
 //! - The [`recorder`] keeps the game window (and the PC's sound) recording
 //!   into a rolling buffer of one-second segments while it is on.
 //! - "Save" cuts the last 15, 20 or 30 seconds of that buffer into an MP4 in
-//!   the app's data folder (`replays`).
+//!   the app's data folder (`replays`), in a folder for the game named after
+//!   when it started, to the minute (`replays/2026-12-27_1432/`). Clips saved
+//!   before there were game folders stay where they are.
 //! - The replay page asks for its playlist when it loads: the queue, in
 //!   order, if the Control Panel has queued clips, otherwise the newest saved
 //!   clip. It reports what it is playing, so the Control Panel can show the
@@ -104,6 +106,8 @@ pub struct RecorderStatus {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Clip {
+    /// Its path in the clips folder, with `/`: `<game folder>/<file name>`,
+    /// or the file name alone for a clip saved before game folders.
     pub file: String,
     /// When it was saved (ms since the Unix epoch).
     pub saved_at: f64,
@@ -258,9 +262,9 @@ impl Replays {
         });
     }
 
-    /// Saves the last `seconds` of the recording as a new clip (blocking: it
-    /// runs ffmpeg).
-    pub fn save(&self, seconds: u32) -> Result<Clip, String> {
+    /// Saves the last `seconds` of the recording as a new clip, in the folder
+    /// of the game that started at `game_started` (blocking: it runs ffmpeg).
+    pub fn save(&self, seconds: u32, game_started: Option<SystemTime>) -> Result<Clip, String> {
         if !LENGTHS.contains(&seconds) {
             return Err(format!("{seconds} 秒の保存には対応していません"));
         }
@@ -273,13 +277,23 @@ impl Replays {
             return Err("保存中です".to_string());
         }
         let saved_at = now_ms();
-        let file = clip_name(saved_at, seconds);
-        let result = recorder::save_clip(
-            &self.buffer,
-            &self.buffer_dir,
-            &self.dir.join(&file),
-            seconds,
-        );
+        let name = clip_name(saved_at, seconds);
+        let (file, result) = match game_started.map(game_folder) {
+            Some(folder) => {
+                let made = std::fs::create_dir_all(self.dir.join(&folder))
+                    .map_err(|e| format!("{folder} を作れません: {e}"));
+                (format!("{folder}/{name}"), made)
+            }
+            None => (name, Ok(())),
+        };
+        let result = result.and_then(|()| {
+            recorder::save_clip(
+                &self.buffer,
+                &self.buffer_dir,
+                &self.dir.join(&file),
+                seconds,
+            )
+        });
         self.update(|s| {
             s.saving = false;
             s.save_error = result.as_ref().err().cloned();
@@ -387,6 +401,14 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// The folder of the game that started at `started`: its local date and
+/// time to the minute, `2026-12-27_1432`.
+pub fn game_folder(started: SystemTime) -> String {
+    chrono::DateTime::<chrono::Local>::from(started)
+        .format("%Y-%m-%d_%H%M")
+        .to_string()
+}
+
 /// `replay-<saved at, ms>-<seconds>s.mp4`
 fn clip_name(saved_at: u64, seconds: u32) -> String {
     format!("replay-{saved_at}-{seconds}s.mp4")
@@ -402,15 +424,29 @@ fn parse_clip_name(file: &str) -> Option<Clip> {
     })
 }
 
-/// The clips in `dir`, oldest first.
+/// The clips in `dir` and in its game folders, oldest first.
 fn list_clips(dir: &Path) -> Vec<Clip> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
-    let mut clips: Vec<Clip> = entries
-        .flatten()
-        .filter_map(|e| parse_clip_name(e.file_name().to_str()?))
-        .collect();
+    let mut clips = Vec::new();
+    for e in entries.flatten() {
+        let Some(name) = e.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if !e.file_type().is_ok_and(|t| t.is_dir()) {
+            clips.extend(parse_clip_name(&name));
+            continue;
+        }
+        let Ok(inner) = std::fs::read_dir(e.path()) else {
+            continue;
+        };
+        clips.extend(inner.flatten().filter_map(|f| {
+            let mut clip = parse_clip_name(f.file_name().to_str()?)?;
+            clip.file = format!("{name}/{}", clip.file);
+            Some(clip)
+        }));
+    }
     clips.sort_by(|a, b| a.saved_at.total_cmp(&b.saved_at).then(a.file.cmp(&b.file)));
     clips
 }
@@ -454,6 +490,52 @@ mod tests {
         assert_eq!(playlist.items.len(), 1);
         assert_eq!(playlist.items[0].file, newest);
         assert_eq!(playlist.items[0].url, format!("/replays/{newest}"));
+    }
+
+    #[test]
+    fn clips_go_in_a_folder_named_after_the_games_start() {
+        use chrono::TimeZone;
+        let started = chrono::Local
+            .with_ymd_and_hms(2026, 12, 27, 14, 32, 59)
+            .unwrap();
+        assert_eq!(game_folder(started.into()), "2026-12-27_1432");
+    }
+
+    #[test]
+    fn lists_and_plays_clips_in_game_folders_too() {
+        let replays = Replays::new(&temp_dir("folders"));
+        let old = add_clip(&replays, 1_000, 15);
+        for (folder, saved_at) in [("2026-12-27_1432", 3_000), ("2026-12-26_2010", 2_000)] {
+            std::fs::create_dir_all(replays.dir().join(folder)).unwrap();
+            let name = clip_name(saved_at, 20);
+            std::fs::write(replays.dir().join(folder).join(&name), b"").unwrap();
+        }
+        // Not clips.
+        std::fs::write(replays.dir().join("2026-12-27_1432").join("notes.txt"), b"").unwrap();
+        replays.refresh_clips();
+        let files: Vec<_> = replays
+            .snapshot()
+            .clips
+            .into_iter()
+            .map(|c| c.file)
+            .collect();
+        let newest = format!("2026-12-27_1432/{}", clip_name(3_000, 20));
+        assert_eq!(
+            files,
+            [
+                old,
+                format!("2026-12-26_2010/{}", clip_name(2_000, 20)),
+                newest.clone()
+            ]
+        );
+        // The newest of all, wherever it is.
+        let playlist = replays.playlist();
+        assert_eq!(playlist.items[0].file, newest);
+        assert_eq!(playlist.items[0].url, format!("/replays/{newest}"));
+        replays.enqueue(&newest).unwrap();
+        replays.delete(&newest).unwrap();
+        assert!(!replays.dir().join(&newest).exists());
+        assert!(replays.snapshot().queue.is_empty());
     }
 
     #[test]
