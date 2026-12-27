@@ -21,7 +21,7 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
  * (getting the game data, reading the screen, recording for replays), and
  * what to do when some data isn't coming in (SetupHints.tsx).
  * Then three tabs:
- * - 設定: set up before a game: team names, the overlay, the screen reading,
+ * - 設定: set up before a game: team names and the series' wins, the overlay, the screen reading,
  *   the URLs for OBS, the recording's quality.
  * - 操作 (shown first): what is done during a game: the spectator screen
  *   (picking a champion, ChampionPicker.tsx; clean screen and zoom, through
@@ -122,14 +122,14 @@ const GameStatus: React.FC = () => {
     getVersion().then(setVersion).catch(console.error);
   }, []);
 
-  // Fill the inputs from the stored team names once the first state arrives.
-  const teamsLoaded = state !== undefined;
+  // Fill the inputs from the stored team names once the first state arrives,
+  // and again when they change (the teams swap sides).
+  const storedBlue = state?.teams.blue;
+  const storedRed = state?.teams.red;
   useEffect(() => {
-    if (state) {
-      setBlue(state.teams.blue);
-      setRed(state.teams.red);
-    }
-  }, [teamsLoaded]);
+    if (storedBlue !== undefined) setBlue(storedBlue);
+    if (storedRed !== undefined) setRed(storedRed);
+  }, [storedBlue, storedRed]);
 
   const tracking = state?.tracking ?? false;
   const game = state?.game;
@@ -178,6 +178,10 @@ const GameStatus: React.FC = () => {
   const recorderState = RECORDER_STATE[recorder?.state ?? "off"] ?? { label: recorder?.state ?? "", className: muted };
   const recorderLine = { text: `${recorderState.label}${recorder?.error ? `: ${recorder.error}` : ""}`, className: recorderState.className };
   const reading = { text: `${ocrState.label}${ocr?.error ? `: ${ocr.error}` : ""}`, className: ocrState.className };
+
+  const series = state?.series ?? { best_of: 1, blue: 0, red: 0 };
+  const winsNeeded = Math.floor(series.best_of / 2) + 1;
+  const setSeries = (change: Partial<typeof series>) => call("set_series", { series: { ...series, ...change } });
 
   const applyTeams = (e: React.FormEvent) => {
     e.preventDefault();
@@ -371,9 +375,9 @@ const GameStatus: React.FC = () => {
         {tab === "settings" && (
           <div className={columns}>
             <div className={column}>
-              {/* チーム名 */}
+              {/* チーム名とシリーズ */}
               <section className={card}>
-                <h2 className={sectionTitle}>チーム名</h2>
+                <h2 className={`${sectionTitle} flex items-center gap-1.5`}>チーム・シリーズ<Hint>BO3 / BO5 では、勝ち数の印を試合中・バンピック・リザルトのチーム名のそばに出します（BO1 は何も出しません）。勝ち数は自動では増えないので、試合が終わったら足してください</Hint></h2>
                 <form onSubmit={applyTeams} className="flex items-center gap-2">
                   <label className="flex-1 flex items-center gap-1.5 min-w-0">
                     <span className={`w-8 shrink-0 font-semibold ${sideText.blue}`}>Blue</span>
@@ -387,6 +391,46 @@ const GameStatus: React.FC = () => {
                     反映
                   </button>
                 </form>
+                <div className="mt-3 grid grid-cols-[6rem_1fr] items-center gap-x-2 gap-y-2">
+                  <span className={muted}>試合形式</span>
+                  <div className="flex items-center gap-2">
+                    {[1, 3, 5].map((n) => (
+                      <button
+                        key={n}
+                        onClick={() => setSeries({ best_of: n })}
+                        className={`${grey} w-16 ${series.best_of === n ? "ring-2 ring-[#d9bd82]" : ""}`}
+                      >
+                        BO{n}
+                      </button>
+                    ))}
+                  </div>
+
+                  <span className={muted}>勝ち数</span>
+                  <div className="flex items-center gap-2 [&>div]:mt-0">
+                    {(["blue", "red"] as const).map((side) => (
+                      <Stepper
+                        key={side}
+                        side={side}
+                        label={teamLabel(side)}
+                        value={series[side]}
+                        disabled={series.best_of === 1}
+                        canIncrease={series[side] < winsNeeded}
+                        onChange={(count) => setSeries({ [side]: count })}
+                      />
+                    ))}
+                    <button onClick={() => setSeries({ blue: 0, red: 0 })} disabled={!series.blue && !series.red} className={`${grey} w-24`}>
+                      0 - 0 に戻す
+                    </button>
+                  </div>
+
+                  <span className={muted}>サイド</span>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => call("swap_sides")} className={`${grey} w-44`}>
+                      Blue ⇄ Red 入れ替え
+                    </button>
+                    <Hint>チーム名と勝ち数を一緒に入れ替えます。終わった試合のリザルト画面は、その試合のときのサイドのまま変わりません</Hint>
+                  </div>
+                </div>
               </section>
 
               {/* オーバーレイ */}

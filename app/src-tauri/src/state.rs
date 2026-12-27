@@ -67,6 +67,8 @@ pub struct ViewState {
     /// The last game data received; kept while disconnected.
     pub game: Option<GameView>,
     pub teams: Teams,
+    /// The best-of-3 or -5 the game is part of, and the games each side has won.
+    pub series: Series,
     /// Whether the overlay shows the player stats panel (toggled from the Control Panel).
     pub show_player_stats: bool,
     /// Base colour of the overlay's panels (`#rrggbb`), picked in the Control Panel.
@@ -124,6 +126,49 @@ pub struct GameView {
 pub struct Teams {
     pub blue: String,
     pub red: String,
+}
+
+/// The wins go with the side a team is on now: [`Tracker::swap_sides`] moves
+/// them along with the names.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Series {
+    /// 1 (nothing is shown), 3 or 5.
+    pub best_of: u32,
+    pub blue: u32,
+    pub red: u32,
+}
+
+impl Default for Series {
+    fn default() -> Self {
+        Self {
+            best_of: 1,
+            blue: 0,
+            red: 0,
+        }
+    }
+}
+
+impl Series {
+    /// With no more wins than it takes to win the series.
+    fn checked(self) -> Result<Self, String> {
+        if !matches!(self.best_of, 1 | 3 | 5) {
+            return Err(format!("BO{} には対応していません", self.best_of));
+        }
+        let needed = self.best_of / 2 + 1;
+        Ok(Self {
+            blue: self.blue.min(needed),
+            red: self.red.min(needed),
+            ..self
+        })
+    }
+}
+
+/// What is kept of a match between the app's runs.
+#[derive(Serialize, Deserialize)]
+struct SavedMatch {
+    teams: Teams,
+    series: Series,
 }
 
 impl Default for Teams {
@@ -204,6 +249,8 @@ pub struct Tracker {
     /// Where the result is saved, so it survives a restart; and the raw
     /// end-of-game stats next to it (`last-eog.json`), for checking.
     result_file: std::sync::Mutex<Option<PathBuf>>,
+    /// Where the team names and the series are saved.
+    match_file: std::sync::Mutex<Option<PathBuf>>,
     /// The zoom being changed (each change counts up; an older one stops),
     /// and until when: the broadcast setting leaves the field of view alone meanwhile.
     zoom_until: std::sync::Mutex<Option<std::time::Instant>>,
@@ -248,6 +295,7 @@ impl Tracker {
             gold: Default::default(),
             players: Default::default(),
             result_file: Default::default(),
+            match_file: Default::default(),
             zoom_until: Default::default(),
             match_tries: Default::default(),
             tx: watch::Sender::new(ViewState {
@@ -1229,6 +1277,70 @@ impl Tracker {
 
     pub fn set_teams(&self, teams: Teams) {
         self.tx.send_modify(|s| s.teams = teams);
+        self.save_match();
+    }
+
+    pub fn set_series(&self, series: Series) -> Result<(), String> {
+        let series = series.checked()?;
+        self.tx.send_modify(|s| s.series = series);
+        self.save_match();
+        Ok(())
+    }
+
+    /// The teams change sides: their names and wins trade places. The result
+    /// of a game already over keeps showing them as they were in it.
+    pub fn swap_sides(&self) {
+        let mut result = None;
+        self.tx.send_modify(|s| {
+            std::mem::swap(&mut s.teams.blue, &mut s.teams.red);
+            std::mem::swap(&mut s.series.blue, &mut s.series.red);
+            // During a game it puts right the sides of that game.
+            let playing = s.connected
+                && s.game
+                    .as_ref()
+                    .is_some_and(|g| !g.events.iter().any(|e| e.event_name == "GameEnd"));
+            if let Some(r) = s.result.as_mut().filter(|_| !playing) {
+                r.sides_swapped = !r.sides_swapped;
+                result = Some(r.clone());
+            }
+        });
+        if let Some(r) = result {
+            self.save_result(&r);
+        }
+        self.save_match();
+    }
+
+    /// The team names and the series from the last run, and where to save them.
+    pub fn load_match(&self, path: PathBuf) {
+        if let Ok(json) = std::fs::read_to_string(&path) {
+            match serde_json::from_str::<SavedMatch>(&json) {
+                Ok(saved) => self.tx.send_modify(|s| {
+                    s.teams = saved.teams;
+                    s.series = saved.series.checked().unwrap_or_default();
+                }),
+                Err(e) => log::warn!("ignoring {}: {e}", path.display()),
+            }
+        }
+        *self.match_file.lock().unwrap() = Some(path);
+    }
+
+    fn save_match(&self) {
+        let Some(path) = self.match_file.lock().unwrap().clone() else {
+            return;
+        };
+        let saved = {
+            let s = self.tx.borrow();
+            SavedMatch {
+                teams: s.teams.clone(),
+                series: s.series,
+            }
+        };
+        let written = serde_json::to_vec_pretty(&saved)
+            .map_err(|e| e.to_string())
+            .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()));
+        if let Err(e) = written {
+            log::warn!("can't save {}: {e}", path.display());
+        }
     }
 
     /// Poll the game client while tracking is on. Runs for the app's lifetime.
@@ -1510,6 +1622,42 @@ mod tests {
             LiveClient::new(base_url.to_string()).unwrap(),
             LcuClient::new().unwrap(),
         )
+    }
+
+    #[test]
+    fn the_series_is_kept_and_follows_the_teams_across_sides() {
+        let file = std::env::temp_dir().join(format!("match-test-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let t = tracker("http://localhost");
+        t.load_match(file.clone());
+        assert_eq!(t.snapshot().series, Series::default());
+        t.set_teams(Teams {
+            blue: "A".to_string(),
+            red: "B".to_string(),
+        });
+        let series = |best_of, blue, red| Series { best_of, blue, red };
+        assert!(t.set_series(series(4, 0, 0)).is_err());
+        t.set_series(series(5, 3, 1)).unwrap();
+        // A shorter series can't have been won three times.
+        t.set_series(series(3, 3, 1)).unwrap();
+        assert_eq!(t.snapshot().series, series(3, 2, 1));
+
+        // Between games: the game that is over keeps its sides.
+        t.tx.send_modify(|s| s.result = Some(GameResult::new(Default::default())));
+        t.swap_sides();
+        let s = t.snapshot();
+        assert_eq!((s.teams.blue.as_str(), s.teams.red.as_str()), ("B", "A"));
+        assert_eq!(s.series, series(3, 1, 2));
+        assert!(s.result.unwrap().sides_swapped);
+
+        let again = tracker("http://localhost");
+        again.load_match(file.clone());
+        assert_eq!(again.snapshot().teams.blue, "B");
+        assert_eq!(again.snapshot().series, series(3, 1, 2));
+
+        t.swap_sides();
+        assert!(!t.snapshot().result.unwrap().sides_swapped);
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

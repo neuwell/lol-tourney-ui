@@ -44,4 +44,9 @@ game_id: number | null,
  * The match history: "" (no game id), "waiting" (being fetched),
  * "ready" or "unavailable" (given up on).
  */
-match_status: string, };
+match_status: string, 
+/**
+ * The teams have changed sides since the game (for the next one), so the
+ * names of its blue and red are now the other way round.
+ */
+sides_swapped: boolean, };

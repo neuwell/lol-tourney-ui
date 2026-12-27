@@ -4,11 +4,13 @@ import type { GameResult } from "../../bindings/GameResult";
 import type { ResultPlayer } from "../../bindings/ResultPlayer";
 import type { ResultEvent } from "../../bindings/ResultEvent";
 import type { EogPlayer } from "../../bindings/EogPlayer";
+import type { Series } from "../../bindings/Series";
 import type { TeamSide } from "../../bindings/TeamSide";
 import { championImage, itemImage, loadingArt, useDataDragonVersion, useItemCosts } from "../../hooks/useDataDragonVersion";
 import { type Champion, positionIcon, useChampions } from "../../hooks/useChampions";
 import { formatTime } from "../../lib/time";
 import Marquee from "../overlay/Marquee";
+import SeriesWins from "../overlay/SeriesWins";
 import { BaronIcon, ElementIcon, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "../overlay/icons";
 
 /*
@@ -204,7 +206,7 @@ const ResultMovie: React.FC<{ result: GameResult; teams: { blue: string; red: st
 
 // ---- The result -----------------------------------------------------------
 
-const Header: React.FC<{ result: GameResult; teams: { blue: string; red: string } }> = ({ result, teams }) => {
+const Header: React.FC<{ result: GameResult; teams: { blue: string; red: string }; series?: Series }> = ({ result, teams, series }) => {
   const length = result.eog?.game_length || result.game_time;
   const team = (side: TeamSide) => {
     const won = result.winner === side;
@@ -212,7 +214,10 @@ const Header: React.FC<{ result: GameResult; teams: { blue: string; red: string 
     return (
       <div className={`flex-1 flex items-center gap-10 ${side === "red" ? "flex-row-reverse" : ""}`}>
         <div className={`flex flex-col ${side === "red" ? "items-end" : ""}`}>
-          <div className={`arcane-title text-[18px] tracking-[0.3em] ${SIDE_TEXT[side]}`}>{side === "blue" ? "BLUE SIDE" : "RED SIDE"}</div>
+          <div className={`flex items-center gap-4 ${side === "red" ? "flex-row-reverse" : ""}`}>
+            <div className={`arcane-title text-[18px] tracking-[0.3em] ${SIDE_TEXT[side]}`}>{side === "blue" ? "BLUE SIDE" : "RED SIDE"}</div>
+            <SeriesWins series={series} side={side} className="w-[34px] h-[10px]" />
+          </div>
           <div className="arcane-title font-black text-[64px] leading-none uppercase text-white">{teams[side]}</div>
         </div>
         <div className={`arcane-title text-[30px] font-bold tracking-[0.2em] ${won ? "arcane-gold" : "text-white/40"}`}>
@@ -484,7 +489,7 @@ const GoldGraph: React.FC<{ diff: { minute: number; diff: number }[]; events: Re
   );
 };
 
-const Result: React.FC<{ result: GameResult; teams: { blue: string; red: string } }> = ({ result, teams }) => {
+const Result: React.FC<{ result: GameResult; teams: { blue: string; red: string }; series?: Series }> = ({ result, teams, series }) => {
   const version = useDataDragonVersion();
   const champions = useChampions(version);
   const costs = useItemCosts(version);
@@ -492,7 +497,7 @@ const Result: React.FC<{ result: GameResult; teams: { blue: string; red: string 
   const diff = useGoldDiff(result, costs);
   return (
     <div className="absolute inset-0 result-show">
-      <Header result={result} teams={teams} />
+      <Header result={result} teams={teams} series={series} />
       <Players rows={rows} version={version} />
       <Objectives result={result} rows={rows} version={version} champions={champions} />
       <GoldGraph
@@ -512,7 +517,10 @@ const Result: React.FC<{ result: GameResult; teams: { blue: string; red: string 
  */
 const ResultBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
   const result = state?.result ?? null;
-  const teams = state?.teams ?? { blue: "Blue", red: "Red" };
+  // As they were in this game: the teams may have changed sides since.
+  const swap = <T extends { blue: unknown; red: unknown }>(v: T): T => (result?.sides_swapped ? { ...v, blue: v.red, red: v.blue } : v);
+  const teams = swap(state?.teams ?? { blue: "Blue", red: "Red" });
+  const series = state && swap(state.series);
   const [phase, setPhase] = useState<"movie" | "leaving" | "result">("movie");
   const hasResult = result !== null;
   const waiting = result !== null && result.match_status === "waiting" && result.winner_manual === null;
@@ -530,7 +538,7 @@ const ResultBoard: React.FC<{ state?: ViewState }> = ({ state }) => {
       {result === null ? (
         <div className="absolute inset-0 flex items-center justify-center arcane-title arcane-gold text-[28px] tracking-[0.4em]">NO GAME RECORDED</div>
       ) : phase === "result" ? (
-        <Result result={result} teams={teams} />
+        <Result result={result} teams={teams} series={series} />
       ) : (
         <ResultMovie result={result} teams={teams} leaving={phase === "leaving"} waiting={waiting} />
       )}
