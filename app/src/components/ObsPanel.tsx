@@ -9,11 +9,11 @@ import { BAD, button, card, faint, field, GOOD, grey, Hint, Line, muted, section
 /*
  * OBS from the Control Panel (obs-websocket, src-tauri/src/obs.rs):
  * - ObsSceneCard (操作): a button per screen, red for the one on air.
- * - ObsSettingsCard (設定): the connection, which OBS scene is which screen,
+ * - ObsSettingsCard (設定): the connection (turned on above the tabs), which OBS scene is which screen,
  *   and the automatic switches.
  */
 
-const ROLES: { role: ObsRole; label: string }[] = [
+export const ROLES: { role: ObsRole; label: string }[] = [
   { role: "draft", label: "バンピック" },
   { role: "game", label: "インゲーム" },
   { role: "replay", label: "リプレイ" },
@@ -23,9 +23,10 @@ const ROLES: { role: ObsRole; label: string }[] = [
 /** The replay page starts well within this once its scene is on. */
 const REPLAY_START_MS = 5000;
 
-const connectionLine = (obs: ObsState | undefined) =>
+/** One line on the connection, for the switch above the tabs and the cards here. */
+export const obsConnection = (obs: ObsState | undefined) =>
   !obs?.enabled
-    ? { text: "OFF（「設定」タブの「OBS の操作」でつなぎます）", className: muted }
+    ? { text: "OBS とつないでいません", className: muted }
     : obs.connected
       ? { text: `放送中: ${obs.current ?? "—"}`, className: GOOD }
       : { text: obs.error ?? "接続しています…", className: obs.error ? BAD : WARN };
@@ -74,7 +75,7 @@ export const ObsSceneCard: React.FC = () => {
             : "保存した動画がないので、リプレイは流れません",
           className: WARN,
         }
-      : connectionLine(obs);
+      : obsConnection(obs);
   return (
     <section className={card}>
       <h2 className={`${sectionTitle} flex items-center gap-1.5`}>
@@ -130,24 +131,21 @@ export const ObsSettingsCard: React.FC = () => {
     call("set_obs_connection", { port: portNumber, password: password || null });
     setPassword("");
   };
-  const line = error ? { text: error, className: BAD } : obs?.enabled ? connectionLine(obs) : { text: "OFF", className: muted };
+  const line = error ? { text: error, className: BAD } : obsConnection(obs);
 
   return (
     <section className={card}>
       <h2 className={`${sectionTitle} flex items-center gap-1.5`}>
-        OBS の操作
+        OBS 連携
         <Hint>
-          OBS（28 以降）の「ツール」→「WebSocket サーバー設定」で「WebSocket サーバーを有効にする」を ON にし、「接続情報を表示」のパスワードをここに入れてください。パスワードはこの PC のアプリのデータフォルダに保存します
+          OBS（28 以降）の「ツール」→「WebSocket サーバー設定」で「WebSocket サーバーを有効にする」を ON にし、「接続情報を表示」のパスワードをここに入れてから、上の「OBS 連携」を ON にしてください。パスワードはこの PC のアプリのデータフォルダに保存します
         </Hint>
       </h2>
       <div className="grid grid-cols-[6rem_1fr] items-center gap-x-2 gap-y-2">
         <span className={muted}>接続</span>
-        <div className="flex items-center gap-2 min-w-0">
-          <Toggle on={obs?.enabled ?? false} onClick={() => call("set_obs_enabled", { on: !(obs?.enabled ?? false) })} className="w-20 shrink-0" />
-          <Line className={`flex-1 min-w-0 ${line.className}`} title={line.text}>
-            {line.text}
-          </Line>
-        </div>
+        <Line className={`min-w-0 ${line.className}`} title={line.text}>
+          {line.text}
+        </Line>
 
         <span className={muted}>ポート</span>
         <form onSubmit={apply} className="flex items-center gap-2 min-w-0">

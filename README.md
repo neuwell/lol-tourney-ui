@@ -29,7 +29,7 @@ OBS 用の素材は [`assets/`](assets/) にあります（バンピック画面
 
 素材は `assets/make-assets.sh` で作り直せます（ImageMagick と ffmpeg を使用）。
 
-OBS とつなぐと、シーンの切り替えも Control Panel からできます（下の「OBS の操作」）。
+OBS とつなぐと、シーンの切り替えも Control Panel からできます（下の「OBS 連携」）。
 
 ```mermaid
 flowchart LR
@@ -119,12 +119,12 @@ League クライアント（LCU、チャンピオンセレクト）    ─ 0.5 �
 - 次の試合のために「Blue ⇄ Red 入れ替え」を押しても、終わった試合のリザルトは、その試合のときのサイドで表示します。
 - ロールはクライアントのデータに無いので、試合中に記録した並び（またはロビー順）を使います。
 
-## OBS の操作
+## OBS 連携
 
 OBS 28 以降に入っている WebSocket サーバー（obs-websocket）につないで、Control Panel からシーンを切り替えます（`src-tauri/src/obs.rs`）。
 
 1. OBS の「ツール」→「WebSocket サーバー設定」で「WebSocket サーバーを有効にする」を ON にし、「接続情報を表示」でパスワードを確かめる。
-2. Control Panel の「設定」タブ「OBS の操作」にポートとパスワードを入れ、ON にする。
+2. Control Panel の「設定」タブ「OBS 連携」にポートとパスワードを入れ、一番上の「OBS 連携」を ON にする（つながらないときやシーンが足りないときは、「設定のヒント」に直し方が出ます）。
 3. 各画面に当たる OBS のシーンを選ぶ（最初は「バンピック」「インゲーム」「リプレイ」「リザルト」）。OBS でシーンの名前を変えても付いていきます。
 
 できること:

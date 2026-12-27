@@ -134,7 +134,7 @@ const ReplayPanel: React.FC = () => {
                 key={`air${s}`}
                 onClick={() => call("air_replay", { seconds: s })}
                 disabled={!recording || state?.saving || !canAir}
-                title={obs?.connected ? undefined : "「設定」タブで OBS につなぐと使えます"}
+                title={obs?.connected ? undefined : "上の「OBS 連携」を ON にすると使えます"}
                 className={`${grey} h-10 font-bold`}
               >
                 {s} 秒を保存して流す

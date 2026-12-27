@@ -11,15 +11,17 @@ import type { DragonTake } from "../bindings/DragonTake";
 import { BAD, card, type Side, code, faint, field, GOOD, grey, Hint, Line, muted, sectionTitle, sideButton, sideText, Toggle, WARN } from "./panel";
 import SetupHints from "./SetupHints";
 import ChampionPicker from "./ChampionPicker";
-import { ObsSceneCard, ObsSettingsCard } from "./ObsPanel";
+import { obsConnection, ObsSceneCard, ObsSettingsCard } from "./ObsPanel";
 import ReplayPanel, { RECORDER_STATE, RecordSettingsCard } from "./ReplayPanel";
+import { useObsState } from "../hooks/useObsState";
 import { useReplayState } from "../hooks/useReplayState";
 import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
 
 /*
  * The Control Panel, dark and wide (two columns side by side). Above the
- * tabs (under the app's name), always on screen: the three switches turned on before a game
- * (getting the game data, reading the screen, recording for replays), and
+ * tabs (under the app's name), always on screen: the switches turned on before a game
+ * (getting the game data, reading the screen, recording for replays, the
+ * spectator UI, OBS), and
  * what to do when some data isn't coming in (SetupHints.tsx).
  * Then three tabs:
  * - 設定: set up before a game: team names, the overlay, the screen reading,
@@ -89,16 +91,17 @@ const StartSwitch: React.FC<{
   <button
     onClick={onClick}
     aria-pressed={on}
-    className={`text-left rounded-lg border px-4 py-3 transition-colors ${
+    className={`min-w-0 text-left rounded-lg border px-2.5 min-[1250px]:px-3 py-3 transition-colors ${
       on ? "border-emerald-500/70 bg-emerald-500/10 hover:bg-emerald-500/15" : "border-[#343845] bg-[#121318] hover:bg-[#191b21]"
     }`}
   >
-    <div className="flex items-center gap-2.5">
-      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${on ? "bg-emerald-400 shadow-[0_0_8px_#34d399]" : "bg-[#4a4f5c]"}`} />
-      <span className="text-base font-bold text-[#e6e8ee]">{title}</span>
+    <div className="flex items-center gap-2">
+      {/* No room for the dot in the narrowest windows; the ON/OFF says the same. */}
+      <span className={`hidden min-[1250px]:block w-2.5 h-2.5 rounded-full shrink-0 ${on ? "bg-emerald-400 shadow-[0_0_8px_#34d399]" : "bg-[#4a4f5c]"}`} />
+      <span className="min-w-0 truncate text-[13px] min-[1250px]:text-[15px] font-bold text-[#e6e8ee]">{title}</span>
       <Hint align="right">{hint}</Hint>
       <span
-        className={`ml-auto w-12 text-center rounded text-xs font-bold py-0.5 ${on ? "bg-emerald-600 text-white" : "bg-[#2a2d36] text-[#8b90a0]"}`}
+        className={`ml-auto w-10 shrink-0 text-center rounded text-xs font-bold py-0.5 ${on ? "bg-emerald-600 text-white" : "bg-[#2a2d36] text-[#8b90a0]"}`}
       >
         {on ? "ON" : "OFF"}
       </span>
@@ -112,6 +115,7 @@ const StartSwitch: React.FC<{
 const GameStatus: React.FC = () => {
   const state = useViewState();
   const replay = useReplayState();
+  const obs = useObsState();
   const [tab, setTab] = useState<Tab>("control");
   const [viewer, setViewer] = useState<ViewerInfo>();
   const [blue, setBlue] = useState("");
@@ -228,7 +232,7 @@ const GameStatus: React.FC = () => {
           * stays at the top while scrolling.
           */}
         <section className={`${card} sticky top-0 z-10 shadow-[0_8px_16px_#121318]`}>
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-5 gap-2">
             <StartSwitch
               on={tracking}
               onClick={() => call("set_tracking", { tracking: !tracking })}
@@ -257,6 +261,14 @@ const GameStatus: React.FC = () => {
               hint="観戦画面を配信用に：上のスコアバー・チャット・タイマーを消し、視界の広さを保ちます"
               status={spectatorLine}
             />
+            <StartSwitch
+              on={obs?.enabled ?? false}
+              onClick={() => call("set_obs_enabled", { on: !(obs?.enabled ?? false) })}
+              title="OBS 連携"
+              hint="このアプリから OBS のシーンを切り替えます。ポートとパスワードは「設定」タブの「OBS 連携」で入れます"
+              // Why it isn't connected is too long for here: the hints below say.
+              status={obs?.enabled && obs.error ? { text: "未接続（下のヒントを確認）", className: BAD } : obsConnection(obs)}
+            />
           </div>
           <div className="mt-2 flex items-center gap-2 text-xs">
             <span className={`shrink-0 ${muted}`}>バンピック:</span>
@@ -264,7 +276,7 @@ const GameStatus: React.FC = () => {
               {draftStatus.text}
             </Line>
           </div>
-          <SetupHints state={state} recorder={recorder} />
+          <SetupHints state={state} recorder={recorder} obs={obs} />
         </section>
 
         {/* The tabs, under the switches. */}
