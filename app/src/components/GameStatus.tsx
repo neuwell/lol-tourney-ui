@@ -11,6 +11,7 @@ import type { DragonTake } from "../bindings/DragonTake";
 import { BAD, card, type Side, code, faint, field, GOOD, grey, Hint, Line, muted, sectionTitle, sideButton, sideText, Toggle, WARN } from "./panel";
 import SetupHints from "./SetupHints";
 import ChampionPicker from "./ChampionPicker";
+import { ObsSceneCard, ObsSettingsCard } from "./ObsPanel";
 import ReplayPanel, { RECORDER_STATE, RecordSettingsCard } from "./ReplayPanel";
 import { useReplayState } from "../hooks/useReplayState";
 import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, InhibitorIcon, KillsIcon, TowerIcon } from "./overlay/icons";
@@ -22,8 +23,10 @@ import { BaronIcon, ElementIcon, elementHex, GoldIcon, GrubIcon, HeraldIcon, Inh
  * what to do when some data isn't coming in (SetupHints.tsx).
  * Then three tabs:
  * - 設定: set up before a game: team names, the overlay, the screen reading,
- *   the URLs for OBS, the recording's quality.
- * - 操作 (shown first): what is done during a game: the spectator screen
+ *   the URLs for OBS, the connection to OBS (ObsPanel.tsx), the recording's
+ *   quality.
+ * - 操作 (shown first): what is done during a game: switching OBS's scenes
+ *   (ObsPanel.tsx), the spectator screen
  *   (picking a champion, ChampionPicker.tsx; clean screen and zoom, through
  *   the game's Replay API) and
  *   replays (saving the last seconds and what the replay scene plays,
@@ -280,6 +283,7 @@ const GameStatus: React.FC = () => {
         {tab === "control" && (
           <div className={columns}>
             <div className={column}>
+              <ObsSceneCard />
               {/* Picking by hand and the automatic status: the automatic one only runs while nobody is picked. */}
               <ChampionPicker state={state} viewerUrl={viewer?.url}>
                 <div className="grid grid-cols-[6rem_1fr] items-center gap-x-2">
@@ -468,6 +472,8 @@ const GameStatus: React.FC = () => {
                   <Line className={BAD}>Viewer サーバーを起動できませんでした: {viewer?.error ?? "不明なエラー"}</Line>
                 )}
               </section>
+
+              <ObsSettingsCard />
 
               <RecordSettingsCard />
             </div>

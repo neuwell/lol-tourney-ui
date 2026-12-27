@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "mock": "node mock/server.mjs",
+    "mock:obs": "node mock/obs.mjs",
     "mock:record": "node mock/record.mjs",
     "mock:time": "node mock/ctl.mjs time",
     "mock:reset": "node mock/ctl.mjs reset",

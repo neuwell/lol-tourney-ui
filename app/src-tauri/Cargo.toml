@@ -29,6 +29,11 @@ axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["fs", "net", "sync", "time"] }
 # Serving the saved replay clips (with range requests, for video seeking).
 tower-http = { version = "0.6", features = ["fs"] }
+# OBS's scenes (src/obs.rs): obs-websocket, and the hash its password takes.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+sha2 = "0.10"
+base64 = "0.22"
 
 [dev-dependencies]
 ts-rs = { version = "11", features = ["no-serde-warnings"] }

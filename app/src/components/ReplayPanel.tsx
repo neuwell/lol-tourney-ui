@@ -2,13 +2,14 @@ import React, { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Clip } from "../bindings/Clip";
 import type { RecordSettings } from "../bindings/RecordSettings";
+import { useObsState } from "../hooks/useObsState";
 import { useReplayState } from "../hooks/useReplayState";
 import { BAD, button, card, faint, GOOD, grey, Hint, Line, muted, sectionTitle, WARN } from "./panel";
 
 /*
  * Replays on the Control Panel's 操作 tab, in one column: the recorder (what
  * it is doing; turned on above the tabs) and the buttons that save the last
- * 15/20/30 seconds, what the replay scene is playing with the seconds left,
+ * 15/20/30 seconds (and, with OBS connected, put them on air at once), what the replay scene is playing with the seconds left,
  * the queue (played in order the next time the replay scene loads, instead
  * of the newest clip) and the saved clips, newest first (each can be
  * deleted, with a second click to confirm). The recording's quality is set
@@ -62,6 +63,7 @@ const savedAt = (clip: Clip) => {
 
 const ReplayPanel: React.FC = () => {
   const state = useReplayState();
+  const obs = useObsState();
   const [error, setError] = useState<string>();
   // The clip whose 削除 was clicked once: a second click deletes it.
   const [confirmDelete, setConfirmDelete] = useState<string>();
@@ -94,6 +96,9 @@ const ReplayPanel: React.FC = () => {
     return c ? `${savedAt(c)}（${c.seconds} 秒）` : file;
   };
 
+  // The replay page only loads what to play when its scene comes on.
+  const canAir = obs?.connected && obs.current !== obs.roles.replay;
+
   const lastError = error ?? state?.save_error ?? null;
 
   return (
@@ -122,6 +127,17 @@ const ReplayPanel: React.FC = () => {
                 className={`${button} h-14 text-base font-bold bg-[#c23a52] text-white hover:bg-[#d4475f] disabled:hover:bg-[#c23a52]`}
               >
                 直前 {s} 秒を保存
+              </button>
+            ))}
+            {LENGTHS.map((s) => (
+              <button
+                key={`air${s}`}
+                onClick={() => call("air_replay", { seconds: s })}
+                disabled={!recording || state?.saving || !canAir}
+                title={obs?.connected ? undefined : "「設定」タブで OBS につなぐと使えます"}
+                className={`${grey} h-10 font-bold`}
+              >
+                {s} 秒を保存して流す
               </button>
             ))}
           </div>
