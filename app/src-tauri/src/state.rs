@@ -244,6 +244,9 @@ pub struct Tracker {
     camera_generation: std::sync::atomic::AtomicU64,
     /// Keyframes sent to the game (`/replay/sequence`), to take off.
     sequence_on: std::sync::atomic::AtomicBool,
+    /// The field of view when the camera shot began: the usual camera gets
+    /// it back (the zoom chosen, or the game's for "free").
+    shot_fov: std::sync::Mutex<Option<f64>>,
     /// The game was put on its manual camera (S) for the picks: no need to
     /// press it again until they are let go.
     manual_camera: std::sync::atomic::AtomicBool,
@@ -298,6 +301,7 @@ impl Tracker {
             zoom_until: Default::default(),
             camera_generation: Default::default(),
             sequence_on: Default::default(),
+            shot_fov: Default::default(),
             manual_camera: Default::default(),
             press_key: crate::keys::press,
             match_tries: Default::default(),
@@ -409,9 +413,18 @@ impl Tracker {
     /// The usual camera back, at the zoom chosen.
     async fn usual_camera_back(&self) -> Result<(), String> {
         self.stop_shot().await;
+        let before = self.shot_fov.lock().unwrap().take();
         let zoom = self.tx.borrow().spectator.zoom.clone();
-        let fov = spectator::zoom_fov(&zoom).unwrap_or(spectator::NORMAL_FOV);
-        self.send_render(spectator::default_camera(fov)).await
+        let fov = spectator::zoom_fov(&zoom)
+            .or(before)
+            .unwrap_or(spectator::NORMAL_FOV);
+        *self.zoom_until.lock().unwrap() = Some(std::time::Instant::now() + ZOOM_SETTLE);
+        self.send_render(spectator::default_camera(fov)).await?;
+        // The field of view once more on its own, in case the game resets it
+        // while it changes the camera.
+        log::info!("spectator: usual camera back at field of view {fov}");
+        self.send_render(serde_json::json!({ "fieldOfView": fov }))
+            .await
     }
 
     /// A camera shot: "default" (the usual camera back), "dragon_pit" or
@@ -432,7 +445,13 @@ impl Tracker {
             ));
         }
         // A newer shot (or back to the usual camera) stops one on its way.
+        let shot_on = !usual_camera(&self.tx.borrow());
         self.stop_shot().await;
+        // The field of view to come back to: as it is before the first shot.
+        let fov = self.pick_fov_now().await;
+        if !shot_on || self.shot_fov.lock().unwrap().is_none() {
+            *self.shot_fov.lock().unwrap() = Some(fov);
+        }
         let generation = self.camera_generation.load(Ordering::SeqCst);
         self.tx
             .send_modify(|s| s.spectator.camera = shot.to_string());
@@ -449,7 +468,8 @@ impl Tracker {
             .unwrap_or(0.0);
         let ours = || self.camera_generation.load(Ordering::SeqCst) == generation;
         let sent = async {
-            self.send_render(spectator::orbit_start(orbit)).await?;
+            let fov = self.shot_fov.lock().unwrap().unwrap_or(spectator::NORMAL_FOV);
+            self.send_render(spectator::orbit_start(orbit, fov)).await?;
             if !ours() {
                 return Ok(());
             }

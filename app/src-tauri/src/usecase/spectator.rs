@@ -10,8 +10,8 @@
 //! - The field of view: telephoto, normal or wide ([`zoom_fov`]), changed at
 //!   once; or free, left to whoever spectates ([`changed_by_hand`] switches
 //!   to it).
-//! - Camera shots: a look half round the dragon pit or the Baron pit from
-//!   the river ([`DRAGON_PIT`], [`BARON_PIT`]), played by the game itself
+//! - Camera shots: a look at where the river comes into the dragon pit or
+//!   the Baron pit, 60° round ([`DRAGON_PIT`], [`BARON_PIT`]), played by the game itself
 //!   from keyframes (`/replay/sequence`, [`orbit_sequence`]) so it moves
 //!   smoothly.
 
@@ -246,32 +246,33 @@ pub struct Orbit {
     pub height: f64,
     /// The way it faces at the start (0: from below the point, facing up the map).
     pub from_facing: f64,
-    /// How far round it goes, degrees (more than 0: clockwise seen from above).
+    /// How far round it goes, degrees (more than 0: clockwise seen from
+    /// above; less than 0: anticlockwise).
     pub sweep: f64,
     /// How long it takes.
     pub secs: f64,
 }
 
-/// Half round the dragon pit in 6 s, on the river's side of it: halfway,
-/// the camera is between the pit and the middle of the map, facing about
-/// 140° (down and right). The pit's middle is where the dragons spawn in
-/// Riot's match data. Far enough for the river to be in the picture (1700
-/// and 1300 was too close on the real game).
+/// The dragon pit, seen where the river comes into it: 60° round from the
+/// lower left, anticlockwise, in 6 s, ending facing up the map as the usual
+/// camera does. The point it looks at is 750 from the pit's middle (where
+/// the dragons spawn in Riot's match data) towards the middle of the map.
+/// A little further out than 2100 and 1600 (tried on the real game), at the
+/// same angle.
 pub const DRAGON_PIT: Orbit = Orbit {
-    center: (9866.0, -70.0, 4414.0),
-    radius: 2100.0,
-    height: 1600.0,
-    from_facing: 50.0,
-    sweep: 180.0,
+    center: (9388.0, -70.0, 4992.0),
+    radius: 2400.0,
+    height: 1830.0,
+    from_facing: 60.0,
+    sweep: -60.0,
     secs: 6.0,
 };
 
-/// Half round the Baron pit in 6 s, on the river's side of it: halfway,
-/// the camera is between the pit and the middle of the map, facing about
-/// -38° (up and left). As far and as high as for the dragon pit.
+/// The Baron pit, the same: where the river comes into it (750 from the
+/// pit's middle towards the middle of the map), 60° anticlockwise from the
+/// lower left in 6 s.
 pub const BARON_PIT: Orbit = Orbit {
-    center: (5007.0, -70.0, 10471.0),
-    from_facing: 232.0 - 360.0,
+    center: (5468.0, -70.0, 9879.0),
     ..DRAGON_PIT
 };
 
@@ -338,14 +339,16 @@ pub fn orbit_sequence(o: &Orbit, start: f64) -> Value {
     json!({ "cameraPosition": positions, "cameraRotation": rotations })
 }
 
-/// The free camera where the orbit starts, sent just before its keyframes.
-pub fn orbit_start(o: &Orbit) -> Value {
+/// The free camera where the orbit starts, at the field of view `fov`,
+/// sent just before its keyframes.
+pub fn orbit_start(o: &Orbit, fov: f64) -> Value {
     let (position, rotation) = orbit_at(o, 0.0);
     json!({
         "cameraMode": "fps",
         "cameraAttached": false,
         "cameraPosition": position,
         "cameraRotation": rotation,
+        "fieldOfView": fov,
     })
 }
 
@@ -462,25 +465,39 @@ mod tests {
     }
 
     #[test]
-    fn each_pit_is_seen_from_the_river_side_in_half_a_round() {
+    fn each_pit_is_seen_where_the_river_comes_in_from_the_lower_left() {
         assert!(camera_orbit("blue_spawn").is_none());
-        // The middle of the map, on the river (x, z).
+        // The middle of the map, on the river (x, z), and where the dragons
+        // and Baron spawn.
         const MAP_MIDDLE: (f64, f64) = (7400.0, 7400.0);
-        for name in ["dragon_pit", "baron_pit"] {
+        for (name, pit) in [
+            ("dragon_pit", (9866.0, 4414.0)),
+            ("baron_pit", (5007.0, 10471.0)),
+        ] {
             let o = camera_orbit(name).unwrap();
-            assert_eq!((o.sweep, o.secs), (180.0, 6.0), "{name}");
-            // Halfway round, the camera is between the pit and the middle
-            // of the map (the river), facing the pit straight from there.
-            let (p, r) = orbit_at(&o, o.secs / 2.0);
-            let (x, z) = (p["x"].as_f64().unwrap(), p["z"].as_f64().unwrap());
-            let to_middle = (MAP_MIDDLE.0 - o.center.0, MAP_MIDDLE.1 - o.center.2);
-            let camera = (x - o.center.0, z - o.center.2);
-            let angle = |v: (f64, f64)| v.0.atan2(v.1).to_degrees();
-            let off = (angle(camera) - angle(to_middle)).rem_euclid(360.0);
-            assert!(off < 3.0 || off > 357.0, "{name}: {off}");
-            let facing = r["x"].as_f64().unwrap();
-            let back = (facing - angle((-camera.0, -camera.1))).rem_euclid(360.0);
-            assert!(back < 1e-6 || back > 360.0 - 1e-6, "{name}: {facing}");
+            assert_eq!((o.sweep, o.secs), (-60.0, 6.0), "{name}");
+            // It looks 750 from the pit's middle towards the river.
+            let (dx, dz) = (o.center.0 - pit.0, o.center.2 - pit.1);
+            assert!(((dx * dx + dz * dz).sqrt() - 750.0).abs() < 2.0, "{name}");
+            let (mx, mz) = (MAP_MIDDLE.0 - pit.0, MAP_MIDDLE.1 - pit.1);
+            let cos =
+                (dx * mx + dz * mz) / ((dx * dx + dz * dz).sqrt() * (mx * mx + mz * mz).sqrt());
+            assert!(cos > 0.9999, "{name}: {cos}");
+            // From the lower left (left of and below the point, facing up
+            // and right), round anticlockwise to below it, facing up.
+            let (p, r) = orbit_at(&o, 0.0);
+            assert!(p["x"].as_f64().unwrap() < o.center.0 && p["z"].as_f64().unwrap() < o.center.2);
+            assert_eq!(r["x"], 60.0);
+            let (p, r) = orbit_at(&o, o.secs);
+            assert!(
+                (p["x"].as_f64().unwrap() - o.center.0).abs() < 1e-6,
+                "{name}: {p}"
+            );
+            assert!(p["z"].as_f64().unwrap() < o.center.2);
+            assert!(r["x"].as_f64().unwrap().abs() < 1e-9, "{name}: {r}");
+            // About as steep as before, a little further out.
+            let down = r["y"].as_f64().unwrap();
+            assert!((down - 37.3).abs() < 0.1, "{name}: {down}");
         }
     }
 
@@ -495,7 +512,8 @@ mod tests {
         assert_eq!(keys[24]["time"], 1206.0);
         assert_eq!(keys[1]["blend"], "linear");
         assert_eq!(keys[0]["value"], orbit_at(&o, 0.0).0);
-        let start = orbit_start(&o);
+        let start = orbit_start(&o, 50.0);
+        assert_eq!(start["fieldOfView"], 50.0);
         assert_eq!(start["cameraMode"], "fps");
         assert_eq!(start["cameraAttached"], false);
         assert_eq!(start["cameraPosition"], keys[0]["value"]);

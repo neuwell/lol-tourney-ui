@@ -320,7 +320,7 @@ const GameStatus: React.FC = () => {
               {/* 観戦画面の操作 (the game's Replay API) */}
               <section className={card}>
                 <div className="flex items-baseline justify-between">
-                  <h2 className={`${sectionTitle} flex items-center gap-1.5`}>観戦画面の操作<Hint>観戦中のゲームの Replay API で操作します。ゲームの Config\game.cfg の [General] に EnableReplayApi=1 が必要です。「ドラゴンピット」「バロンピット」は、カメラがリバー側からピットのまわりを 6 秒かけて半周して見渡し、終わると普段のカメラに戻ります（動きはゲーム自身がなめらかに描きます）。カメラの演出中は、チャンピオンの選択とステータスの表示は休みます（チャンピオンを押すと演出は終わります）。ゲーム開始から 10 秒間は押せません（読み込み中に押すとゲームが固まることがあったため）</Hint></h2>
+                  <h2 className={`${sectionTitle} flex items-center gap-1.5`}>観戦画面の操作<Hint>観戦中のゲームの Replay API で操作します。ゲームの Config\game.cfg の [General] に EnableReplayApi=1 が必要です。「ドラゴンピット」「バロンピット」は、ピットにリバーが入るところを中心に、カメラが左下から反時計回りに 60° を 6 秒かけて回って映し、終わると普段のカメラに戻ります（動きはゲーム自身がなめらかに描きます）。カメラの演出中は、チャンピオンの選択とステータスの表示は休みます（チャンピオンを押すと演出は終わります）。ゲーム開始から 10 秒間は押せません（読み込み中に押すとゲームが固まることがあったため）</Hint></h2>
                   <Line className={`text-xs text-right ${spectatorLine.className}`} title={spectatorLine.text}>
                     {spectator?.available ? "接続中" : "未接続"}
                   </Line>
