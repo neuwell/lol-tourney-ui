@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use crate::repository::lcu::{Action, ChampSelectSession, Member};
+use crate::repository::lcu::{Action, ChampSelectSession, Lobby, LobbyMember, Member};
 use crate::usecase::side::TeamSide;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -146,8 +146,82 @@ fn side_of(member: &Member) -> TeamSide {
 /// Role order, top first.
 const ROLES: [&str; 5] = ["top", "jungle", "middle", "bottom", "utility"];
 
+/// Gives the players champion select sent no role for the one they picked in
+/// the lobby. A role champion select did send stays: it follows swaps.
+///
+/// Players are matched by puuid. AI players have none in the lobby: they are
+/// matched by their order in the team, if there are as many on both sides.
+pub fn fill_roles(session: &mut ChampSelectSession, lobby: &Lobby) {
+    let config = &lobby.game_config;
+    let slots = || config.custom_team100.iter().chain(&config.custom_team200);
+    let player =
+        |m: &Member| slots().find(|s| !s.is_bot && !s.puuid.is_empty() && s.puuid == m.puuid);
+    let mut members: Vec<&mut Member> = session
+        .my_team
+        .iter_mut()
+        .chain(&mut session.their_team)
+        .collect();
+    members.sort_by_key(|m| m.cell_id);
+    for (side, team) in [
+        (TeamSide::Blue, &config.custom_team100),
+        (TeamSide::Red, &config.custom_team200),
+    ] {
+        let bots: Vec<&LobbyMember> = team.iter().filter(|s| s.is_bot).collect();
+        let unmatched = members
+            .iter()
+            .filter(|m| side_of(m) == side && player(m).is_none())
+            .count();
+        let mut bots = bots.iter().filter(|_| bots.len() == unmatched);
+        for m in members.iter_mut().filter(|m| side_of(m) == side) {
+            let role = match player(m) {
+                Some(slot) => Some(&slot.first_position_preference),
+                None => bots.next().map(|slot| &slot.bot_position),
+            };
+            let role = role.map(|r| r.to_ascii_lowercase());
+            if let Some(role) = role.filter(|r| ROLES.contains(&r.as_str())) {
+                if m.assigned_position.is_empty() {
+                    m.assigned_position = role;
+                }
+            }
+        }
+    }
+}
+
+/// The roles the client sent, for the log: whether they come for a spectator
+/// can only be seen in a real game. Without names or ids.
+pub fn roles_line(session: &ChampSelectSession, lobby: Option<&Lobby>) -> String {
+    let or_none = |r: &str| if r.is_empty() { "-" } else { r }.to_string();
+    let select = |team: &[Member]| -> Vec<String> {
+        team.iter().map(|m| or_none(&m.assigned_position)).collect()
+    };
+    let picked = |team: &[LobbyMember]| -> Vec<String> {
+        team.iter()
+            .map(|s| {
+                if s.is_bot {
+                    format!("AI {}", or_none(&s.bot_position))
+                } else {
+                    or_none(&s.first_position_preference)
+                }
+            })
+            .collect()
+    };
+    let lobby = match lobby.map(|l| &l.game_config) {
+        Some(c) => format!(
+            "{:?} / {:?}",
+            picked(&c.custom_team100),
+            picked(&c.custom_team200)
+        ),
+        None => "none".to_string(),
+    };
+    format!(
+        "roles: champion select {:?} / {:?}, lobby {lobby}",
+        select(&session.my_team),
+        select(&session.their_team),
+    )
+}
+
 /// Puts a team's players in role order. A player whose role the client
-/// didn't send (an AI player, or a custom game that assigns none) or whose
+/// didn't send, in champion select or the lobby (`fill_roles`), or whose
 /// role another player already has gets the first role left, in lobby order;
 /// the others keep theirs.
 fn order_by_role(picks: &mut [DraftPick]) {
@@ -540,6 +614,113 @@ mod tests {
         let cells: Vec<_> = d.blue.picks.iter().map(|p| p.cell_id).collect();
         assert_eq!(cells, vec![1, 2, 3, 4, 0]);
         assert_eq!(d.blue.picks[4].position, "utility");
+    }
+
+    /// A lobby as the client sends it: (puuid, role); no puuid: an AI player.
+    fn lobby(blue: &[(&str, &str)], red: &[(&str, &str)]) -> Lobby {
+        let team = |slots: &[(&str, &str)]| -> Vec<serde_json::Value> {
+            slots
+                .iter()
+                .map(|(puuid, role)| {
+                    let bot = puuid.is_empty();
+                    serde_json::json!({
+                        "puuid": puuid,
+                        "isBot": bot,
+                        "firstPositionPreference": if bot { "" } else { role },
+                        "botPosition": if bot { role } else { "NONE" },
+                    })
+                })
+                .collect()
+        };
+        serde_json::from_value(serde_json::json!({
+            "gameConfig": { "customTeam100": team(blue), "customTeam200": team(red) }
+        }))
+        .unwrap()
+    }
+
+    /// Everyone without a role, as a spectator sees a custom game; puuids are
+    /// "p" and the cell.
+    fn no_roles() -> ChampSelectSession {
+        let mut s = mock_session();
+        for m in s.my_team.iter_mut().chain(&mut s.their_team) {
+            m.assigned_position.clear();
+            m.puuid = format!("p{}", m.cell_id);
+        }
+        s
+    }
+
+    fn cells(team: &DraftTeam) -> Vec<i64> {
+        team.picks.iter().map(|p| p.cell_id).collect()
+    }
+
+    #[test]
+    fn roles_picked_in_the_lobby_order_both_teams() {
+        let mut s = no_roles();
+        let l = lobby(
+            // Not in the cells' order: matched by puuid.
+            &[
+                ("p4", "TOP"),
+                ("p0", "MIDDLE"),
+                ("p1", "UTILITY"),
+                ("p2", "BOTTOM"),
+                ("p3", "JUNGLE"),
+            ],
+            &[
+                ("p5", "UTILITY"),
+                ("p6", "BOTTOM"),
+                ("p7", "MIDDLE"),
+                ("p8", "JUNGLE"),
+                ("p9", "TOP"),
+            ],
+        );
+        fill_roles(&mut s, &l);
+        let d = compute(&s, &HashMap::new());
+        assert_eq!(cells(&d.blue), vec![4, 3, 0, 2, 1]);
+        assert_eq!(cells(&d.red), vec![9, 8, 7, 6, 5]);
+    }
+
+    #[test]
+    fn a_role_from_champion_select_stays() {
+        let mut s = no_roles();
+        // Swapped in champion select; the lobby still has the old ones.
+        s.my_team[0].assigned_position = "jungle".to_string();
+        s.my_team[1].assigned_position = "top".to_string();
+        let l = lobby(&[("p0", "TOP"), ("p1", "JUNGLE"), ("p2", "UTILITY")], &[]);
+        fill_roles(&mut s, &l);
+        let roles: Vec<_> = s
+            .my_team
+            .iter()
+            .map(|m| m.assigned_position.as_str())
+            .collect();
+        assert_eq!(roles, vec!["jungle", "top", "utility", "", ""]);
+    }
+
+    #[test]
+    fn ai_players_take_their_roles_in_order() {
+        let mut s = no_roles();
+        let blue = [
+            ("", "MIDDLE"),
+            ("p1", "UTILITY"),
+            ("", "JUNGLE"),
+            ("", "BOTTOM"),
+            ("", "TOP"),
+        ];
+        // One AI player for five unmatched ones: no telling which it is.
+        fill_roles(&mut s, &lobby(&blue, &[("", "UTILITY")]));
+        let d = compute(&s, &HashMap::new());
+        assert_eq!(cells(&d.blue), vec![4, 2, 0, 3, 1]);
+        assert_eq!(cells(&d.red), vec![5, 6, 7, 8, 9]);
+    }
+
+    #[test]
+    fn no_usable_lobby_role_leaves_the_lobby_order() {
+        let mut s = no_roles();
+        let l = lobby(&[("p0", "FILL"), ("p1", "UNSELECTED"), ("p2", "")], &[]);
+        fill_roles(&mut s, &l);
+        // Not a custom game's lobby.
+        fill_roles(&mut s, &serde_json::from_str("{}").unwrap());
+        let d = compute(&s, &HashMap::new());
+        assert_eq!(cells(&d.blue), vec![0, 1, 2, 3, 4]);
     }
 
     #[test]

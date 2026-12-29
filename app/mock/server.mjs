@@ -29,6 +29,7 @@
 // turn (default 6). Point the app at it with DEV_LCU_URL:
 //   DEV_LCU_URL=http://localhost:3999/lcu yarn tauri dev
 //   GET /lcu/lol-champ-select/v1/session   the session (404 once the draft is over)
+//   GET /lcu/lol-lobby/v2/lobby            the lobby with the roles picked, until the game starts
 //   GET /lcu/lol-gameflow/v1/gameflow-phase ChampSelect, then InProgress, EndOfGame once the
 //                                          game has ended; Lobby after draft/lobby
 //   GET /lcu/lol-end-of-game/v1/eog-stats-block  end-of-game stats once the game has ended
@@ -69,7 +70,7 @@
 
 import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
-import { PLANNING_SEC, sessionAt } from "./lcu/draft.mjs";
+import { lobby, PLANNING_SEC, sessionAt } from "./lcu/draft.mjs";
 
 const port = Number(process.env.MOCK_PORT ?? 3999);
 const start = Number(process.env.MOCK_START ?? 0);
@@ -473,6 +474,13 @@ createServer((req, res) => {
           : "InProgress";
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify(phase));
+    return;
+  }
+  if (path === "/lcu/lol-lobby/v2/lobby") {
+    // Gone once the game starts, like the draft.
+    const there = inLobby || sessionAt(draftTime(), { stepSec: draftStepSec });
+    res.writeHead(there ? 200 : 404, { "content-type": "application/json" });
+    res.end(JSON.stringify(there ? lobby() : { errorCode: "RPC_ERROR", httpStatus: 404, message: "LOBBY_NOT_FOUND" }));
     return;
   }
   if (path === "/lcu/lol-champ-select/v1/session") {

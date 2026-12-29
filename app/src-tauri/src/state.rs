@@ -1350,6 +1350,10 @@ impl Tracker {
     pub async fn run_draft(&self) {
         let mut tick = tokio::time::interval(DRAFT_POLL_INTERVAL);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        // The lobby of the champion select in progress, for the roles; the
+        // last one read, should a request fail.
+        let mut lobby = None;
+        let mut roles_logged = String::new();
         loop {
             tick.tick().await;
             if !self.tx.borrow().tracking {
@@ -1357,7 +1361,19 @@ impl Tracker {
             }
             let mut clear = false;
             let (status, draft) = match self.lcu.champ_select().await {
-                Ok(Some(session)) => {
+                Ok(Some(mut session)) => {
+                    // Read each time: a role may change until the game starts.
+                    if let Ok(Some(l)) = self.lcu.lobby().await {
+                        lobby = Some(l);
+                    }
+                    let roles = draft::roles_line(&session, lobby.as_ref());
+                    if roles != roles_logged {
+                        log::info!("{roles}");
+                        roles_logged = roles;
+                    }
+                    if let Some(lobby) = &lobby {
+                        draft::fill_roles(&mut session, lobby);
+                    }
                     self.look_up_names(&session).await;
                     let names = self.draft_names.lock().unwrap().clone();
                     let status = LcuStatus {
@@ -1368,6 +1384,8 @@ impl Tracker {
                     (status, Some(draft::compute(&session, &names)))
                 }
                 Ok(None) => {
+                    lobby = None;
+                    roles_logged.clear();
                     // Back in the lobby (or nowhere): the waiting screen again.
                     // Loading into the game or in it, the last draft stays.
                     if let Ok(Some(phase)) = self.lcu.gameflow_phase().await {
