@@ -27,6 +27,11 @@ clean: boolean,
  */
 stats_hidden: boolean, 
 /**
+ * The camera shot set from the Control Panel: "default", "dragon_pit" or
+ * "baron_pit".
+ */
+camera: string, 
+/**
  * The usual camera's field of view: "tele", "normal" or "wide"
  * ([`zoom_fov`]), kept by the broadcast setting; or "free", left alone.
  */

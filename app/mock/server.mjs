@@ -34,6 +34,8 @@
 //   GET /lcu/lol-end-of-game/v1/eog-stats-block  end-of-game stats once the game has ended
 //   GET /lcu/lol-gameflow/v1/session              the game's id (4242)
 //   GET/POST /replay/render                       the game's Replay API: what the spectator screen shows
+//   GET/POST /replay/sequence                     camera keyframes it plays ({} takes them off)
+//   GET /replay/playback                          the game time shown
 //   GET /lcu/lol-match-history/v1/games/4242      its match history, 15 s after it ended
 //   GET /lcu/lol-match-history/v1/game-timelines/4242  and its timeline
 //   GET /mock/draft/lobby                  back to the lobby (no draft) until draft/reset or step
@@ -428,9 +430,37 @@ const render = {
   cameraPosition: { x: 0, y: 1911, z: 0 }, cameraRotation: { x: 0, y: 56, z: 0 },
 };
 
+// Camera keyframes (/replay/sequence), kept but not played.
+let sequence = {};
+
 createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
   const path = url.pathname.replace(/\/$/, "") || "/";
+  if (path === "/replay/playback") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ paused: false, seeking: false, speed: clock.speed, time: gameTime(), length: endTime() }));
+  }
+  if (path === "/replay/sequence") {
+    if (req.method !== "POST") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(sequence));
+    }
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      try {
+        sequence = JSON.parse(body || "{}");
+        const tracks = Object.entries(sequence).map(([k, v]) => `${k} ×${v.length} (${v[0]?.time}–${v.at(-1)?.time}s)`);
+        console.log(`sequence: ${tracks.join(", ") || "off"}`);
+      } catch (e) {
+        res.writeHead(400);
+        return res.end(String(e));
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(sequence));
+    });
+    return;
+  }
   if (path === "/replay/render") {
     const reply = () => {
       res.writeHead(200, { "content-type": "application/json" });

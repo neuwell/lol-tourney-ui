@@ -95,6 +95,11 @@ fn set_camera_keys(tracker: State<'_, Arc<Tracker>>, on: bool) {
 }
 
 #[tauri::command]
+async fn set_camera(tracker: State<'_, Arc<Tracker>>, shot: String) -> Result<(), String> {
+    tracker.set_camera(&shot).await
+}
+
+#[tauri::command]
 fn set_show_player_stats(tracker: State<'_, Arc<Tracker>>, show: bool) {
     tracker.set_show_player_stats(show);
 }
@@ -636,6 +641,7 @@ pub fn run() {
             set_show_player_stats,
             set_auto_ui,
             set_clean_screen,
+            set_camera,
             set_zoom,
             set_cycle_status,
             set_pick,
@@ -682,6 +688,11 @@ pub fn run() {
             // Don't leave ffmpeg recording after the app quits: the recorder
             // stops it within its next tick once recording is off.
             if let tauri::RunEvent::Exit = event {
+                // Don't leave the game playing a camera shot's keyframes.
+                if let Some(tracker) = app.try_state::<Arc<Tracker>>() {
+                    let tracker = tracker.inner().clone();
+                    tauri::async_runtime::block_on(tracker.stop_shot());
+                }
                 if let Some(replays) = app.try_state::<Arc<Replays>>() {
                     if replays.snapshot().recorder.enabled {
                         replays.set_recording(false);

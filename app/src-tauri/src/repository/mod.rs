@@ -103,6 +103,35 @@ impl LiveClient {
         }
         Ok(res.json().await?)
     }
+
+    /// Plays camera keyframes (`/replay/sequence`): the game moves the camera
+    /// between them by itself, every frame. `{}` removes them.
+    pub async fn set_sequence(
+        &self,
+        sequence: &serde_json::Value,
+    ) -> Result<serde_json::Value, LiveClientError> {
+        let res = self
+            .http
+            .post(self.replay_url("sequence"))
+            .json(sequence)
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            return Err(LiveClientError::Status(res.status()));
+        }
+        Ok(res.json().await?)
+    }
+
+    /// The game time shown, in seconds (`/replay/playback`): what keyframes
+    /// are timed by. It stops while the game is paused.
+    pub async fn playback_time(&self) -> Result<Option<f64>, LiveClientError> {
+        let res = self.http.get(self.replay_url("playback")).send().await?;
+        if !res.status().is_success() {
+            return Err(LiveClientError::Status(res.status()));
+        }
+        let playback: serde_json::Value = res.json().await?;
+        Ok(playback["time"].as_f64())
+    }
 }
 
 #[cfg(test)]
