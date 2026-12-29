@@ -251,6 +251,10 @@ pub struct Orbit {
     pub sweep: f64,
     /// How long it takes.
     pub secs: f64,
+    /// Whom the camera goes back to after it, with nobody picked: the
+    /// laners near the pit, by their place in lane order (0 top to 4
+    /// support), after the junglers ([`return_to`]).
+    pub near: [usize; 4],
 }
 
 /// The dragon pit, seen where the river comes into it: 60° round from the
@@ -266,6 +270,8 @@ pub const DRAGON_PIT: Orbit = Orbit {
     from_facing: 60.0,
     sweep: -60.0,
     secs: 6.0,
+    // Mid, then the bot lane, then top.
+    near: [2, 3, 4, 0],
 };
 
 /// The Baron pit, the same: where the river comes into it (750 from the
@@ -273,6 +279,8 @@ pub const DRAGON_PIT: Orbit = Orbit {
 /// lower left in 6 s.
 pub const BARON_PIT: Orbit = Orbit {
     center: (5468.0, -70.0, 9879.0),
+    // Mid, then top, then the bot lane.
+    near: [2, 0, 4, 3],
     ..DRAGON_PIT
 };
 
@@ -337,6 +345,31 @@ pub fn orbit_sequence(o: &Orbit, start: f64) -> Value {
         rotations.push(key(rotation));
     }
     json!({ "cameraPosition": positions, "cameraRotation": rotations })
+}
+
+/// Whom the camera goes back to after an orbit, with nobody picked, so it
+/// is on someone at once rather than wherever it was left until the game's
+/// auto camera takes over: the jungler of the team ahead (`ahead`, its lane
+/// order), else the other's; else a laner near the pit ([`Orbit::near`]),
+/// the team ahead's first. Never one who is dead. `None` when all are.
+pub fn return_to<'a>(o: &Orbit, ahead: &[&'a Player], behind: &[&'a Player]) -> Option<&'a Player> {
+    let alive = |team: &[&'a Player], lane: usize| team.get(lane).copied().filter(|p| !p.is_dead);
+    const JUNGLE: usize = 1;
+    std::iter::once(JUNGLE)
+        .chain(o.near)
+        .flat_map(|lane| [alive(ahead, lane), alive(behind, lane)])
+        .flatten()
+        .find(|p| selection_name(p).is_some())
+}
+
+/// The usual camera on `name`, following them from above, at the field of
+/// view `fov`.
+pub fn follow_from_above(name: &str, fov: f64) -> Value {
+    let mut camera = default_camera(fov);
+    camera["selectionName"] = json!(name);
+    camera["cameraAttached"] = json!(true);
+    camera["selectionOffset"] = json!({ "x": 0.0, "y": 0.0, "z": 0.0 });
+    camera
 }
 
 /// The free camera where the orbit starts, at the field of view `fov`,
@@ -439,6 +472,7 @@ mod tests {
             from_facing: 0.0,
             sweep: 360.0,
             secs: 22.0,
+            near: [2, 3, 4, 0],
         };
         // Facing 0 (up the map): below the point.
         let (p, r) = orbit_at(&o, 0.0);
@@ -499,6 +533,69 @@ mod tests {
             let down = r["y"].as_f64().unwrap();
             assert!((down - 37.3).abs() < 0.1, "{name}: {down}");
         }
+    }
+
+    #[test]
+    fn after_an_orbit_the_camera_goes_to_the_jungler_ahead_or_someone_near() {
+        let player = |name: &str, dead: bool| Player {
+            riot_id_game_name: name.to_string(),
+            is_dead: dead,
+            ..Default::default()
+        };
+        let lanes = |team: &str, dead: &[usize]| -> Vec<Player> {
+            ["top", "jg", "mid", "bot", "sup"]
+                .iter()
+                .enumerate()
+                .map(|(i, l)| player(&format!("{team}-{l}"), dead.contains(&i)))
+                .collect()
+        };
+        let pick = |o: &Orbit, a: &[Player], b: &[Player]| {
+            let (a, b): (Vec<_>, Vec<_>) = (a.iter().collect(), b.iter().collect());
+            return_to(o, &a, &b).map(|p| p.riot_id_game_name.clone())
+        };
+        let (dragon, baron) = (DRAGON_PIT, BARON_PIT);
+        let name = |s: &str| Some(s.to_string());
+        assert_eq!(
+            pick(&dragon, &lanes("a", &[]), &lanes("b", &[])),
+            name("a-jg")
+        );
+        assert_eq!(
+            pick(&dragon, &lanes("a", &[1]), &lanes("b", &[])),
+            name("b-jg")
+        );
+        // Both junglers dead: mid, then the bot lane at the dragon, top at Baron.
+        assert_eq!(
+            pick(&dragon, &lanes("a", &[1]), &lanes("b", &[1])),
+            name("a-mid")
+        );
+        assert_eq!(
+            pick(&dragon, &lanes("a", &[1, 2]), &lanes("b", &[1, 2])),
+            name("a-bot")
+        );
+        assert_eq!(
+            pick(&baron, &lanes("a", &[1, 2]), &lanes("b", &[1, 2])),
+            name("a-top")
+        );
+        assert_eq!(
+            pick(&dragon, &lanes("a", &[1, 2, 3]), &lanes("b", &[1])),
+            name("b-mid")
+        );
+        assert_eq!(
+            pick(
+                &dragon,
+                &lanes("a", &[0, 1, 2, 3, 4]),
+                &lanes("b", &[0, 1, 2, 3, 4])
+            ),
+            None
+        );
+        // Short teams (players still coming in) don't matter.
+        assert_eq!(pick(&dragon, &[], &lanes("b", &[1])), name("b-mid"));
+
+        let camera = follow_from_above("a-jg", 50.0);
+        assert_eq!(camera["cameraMode"], "top");
+        assert_eq!(camera["cameraAttached"], true);
+        assert_eq!(camera["selectionName"], "a-jg");
+        assert_eq!(camera["fieldOfView"], 50.0);
     }
 
     #[test]

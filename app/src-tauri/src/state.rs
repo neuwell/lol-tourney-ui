@@ -247,6 +247,9 @@ pub struct Tracker {
     /// The field of view when the camera shot began: the usual camera gets
     /// it back (the zoom chosen, or the game's for "free").
     shot_fov: std::sync::Mutex<Option<f64>>,
+    /// After a shot, the camera follows someone until then: the champions
+    /// in turn (which let the camera go) wait for it.
+    bridge_until: std::sync::Mutex<Option<std::time::Instant>>,
     /// The game was put on its manual camera (S) for the picks: no need to
     /// press it again until they are let go.
     manual_camera: std::sync::atomic::AtomicBool,
@@ -302,6 +305,7 @@ impl Tracker {
             camera_generation: Default::default(),
             sequence_on: Default::default(),
             shot_fov: Default::default(),
+            bridge_until: Default::default(),
             manual_camera: Default::default(),
             press_key: crate::keys::press,
             match_tries: Default::default(),
@@ -411,7 +415,17 @@ impl Tracker {
     }
 
     /// The usual camera back, at the zoom chosen.
+    ///
+    /// After an orbit the camera goes straight onto a champion, never left
+    /// floating where the orbit ended: the one picked, else whom
+    /// [`Self::return_to`] finds.
     async fn usual_camera_back(&self) -> Result<(), String> {
+        let orbit = spectator::camera_orbit(&self.tx.borrow().spectator.camera);
+        // Before the shot ends, which wakes the champions in turn: they must
+        // wait for the camera to be on someone (one turn, until the auto
+        // camera takes over), not let it go at once.
+        *self.bridge_until.lock().unwrap() =
+            orbit.map(|_| std::time::Instant::now() + STATUS_INTERVAL);
         self.stop_shot().await;
         let before = self.shot_fov.lock().unwrap().take();
         let zoom = self.tx.borrow().spectator.zoom.clone();
@@ -419,7 +433,27 @@ impl Tracker {
             .or(before)
             .unwrap_or(spectator::NORMAL_FOV);
         *self.zoom_until.lock().unwrap() = Some(std::time::Instant::now() + ZOOM_SETTLE);
-        self.send_render(spectator::default_camera(fov)).await?;
+        let picked = self.tx.borrow().spectator.pick.clone();
+        let camera = match (orbit, picked.and_then(|p| self.pick_name(&p))) {
+            (Some(_), Some(name)) => {
+                log::info!("spectator: back from the shot onto the pick, {name}");
+                spectator::select_pick(&name, fov)
+            }
+            (Some(orbit), None) => match self.return_to(&orbit) {
+                Some(name) => {
+                    log::info!("spectator: back from the shot onto {name}");
+                    self.tx
+                        .send_modify(|s| s.spectator.selection_sent = Some(name.clone()));
+                    spectator::follow_from_above(&name, fov)
+                }
+                None => {
+                    *self.bridge_until.lock().unwrap() = None;
+                    spectator::default_camera(fov)
+                }
+            },
+            (None, _) => spectator::default_camera(fov),
+        };
+        self.send_render(camera).await?;
         // The field of view once more on its own, in case the game resets it
         // while it changes the camera.
         log::info!("spectator: usual camera back at field of view {fov}");
@@ -446,6 +480,7 @@ impl Tracker {
         }
         // A newer shot (or back to the usual camera) stops one on its way.
         let shot_on = !usual_camera(&self.tx.borrow());
+        *self.bridge_until.lock().unwrap() = None;
         self.stop_shot().await;
         // The field of view to come back to: as it is before the first shot.
         let fov = self.pick_fov_now().await;
@@ -511,6 +546,34 @@ impl Tracker {
         }
         log::info!("spectator: orbit done, back to the usual camera");
         self.usual_camera_back().await
+    }
+
+    /// Whom the camera follows after `orbit` with nobody picked
+    /// ([`spectator::return_to`]): the team ahead is the one with more gold
+    /// (once it is read), else more kills, else more towers; blue when even.
+    fn return_to(&self, orbit: &spectator::Orbit) -> Option<String> {
+        let score = self
+            .tx
+            .borrow()
+            .game
+            .as_ref()
+            .map(|g| g.scoreboard.clone())
+            .unwrap_or_default();
+        let (blue, red) = (&score.blue, &score.red);
+        let lead = match (blue.gold, red.gold) {
+            (Some(b), Some(r)) if b != r => b > r,
+            _ if blue.kills != red.kills => blue.kills > red.kills,
+            _ => blue.towers >= red.towers,
+        };
+        let players = self.players.lock().unwrap();
+        let (order, chaos) = (
+            roster::lane_order(&players, "ORDER"),
+            roster::lane_order(&players, "CHAOS"),
+        );
+        let (ahead, behind) = if lead { (order, chaos) } else { (chaos, order) };
+        spectator::return_to(orbit, &ahead, &behind)
+            .and_then(spectator::selection_name)
+            .map(str::to_string)
     }
 
     /// The usual camera's zoom ("tele", "normal" or "wide"), changed at once:
@@ -634,6 +697,7 @@ impl Tracker {
             .pick_name(&pick)
             .ok_or_else(|| format!("{} が見つかりません", pick.champion))?;
         // A camera shot ends: the pick moves the camera (or shows the status).
+        *self.bridge_until.lock().unwrap() = None;
         self.stop_shot().await;
         let fov = self.pick_fov_now().await;
         // The manual camera first, so the auto camera doesn't take it back.
@@ -856,6 +920,15 @@ impl Tracker {
                 continue;
             }
             hold = None;
+            // Just after a shot, someone is followed for a while.
+            let bridge = *self.bridge_until.lock().unwrap();
+            if let Some(left) =
+                bridge.and_then(|u| u.checked_duration_since(std::time::Instant::now()))
+            {
+                changes.mark_unchanged();
+                let _ = tokio::time::timeout(left, changes.changed()).await;
+                continue;
+            }
             let Some(name) = self.status_name(turn) else {
                 // Nothing to do until something changes: a pick is held from
                 // the start, as the auto camera may take it at once.
