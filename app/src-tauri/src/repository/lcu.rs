@@ -203,6 +203,12 @@ impl LcuClient {
         self.get("/lol-champ-select/v1/session").await
     }
 
+    /// The lobby the client is in, or `None`. It stays there during champion
+    /// select, until the game starts.
+    pub async fn lobby(&self) -> Result<Option<Lobby>, LcuError> {
+        self.get("/lol-lobby/v2/lobby").await
+    }
+
     /// Where the client is in the game flow: `None`, `Lobby`, `ChampSelect`,
     /// `GameStart`, `InProgress`, `EndOfGame`, ...
     pub async fn gameflow_phase(&self) -> Result<Option<String>, LcuError> {
@@ -284,7 +290,11 @@ pub struct Member {
     pub game_name: String,
     #[serde(default)]
     pub summoner_id: u64,
-    /// `top`, `jungle`, `middle`, `bottom`, `utility` or empty (custom games).
+    #[serde(default)]
+    pub puuid: String,
+    /// `top`, `jungle`, `middle`, `bottom`, `utility`, or empty: the other
+    /// team's in a custom game, so for a spectator possibly everyone's. The
+    /// lobby has them then (`Lobby`).
     #[serde(default)]
     pub assigned_position: String,
     #[serde(default)]
@@ -294,6 +304,43 @@ pub struct Member {
     /// `<championId><3-digit skin number>`, e.g. 103015.
     #[serde(default)]
     pub selected_skin_id: i64,
+}
+
+/// `/lol-lobby/v2/lobby`: the roles picked in a custom game's lobby (since
+/// patch 26.1). It also holds chat credentials: never log it whole.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Lobby {
+    #[serde(default)]
+    pub game_config: LobbyGameConfig,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LobbyGameConfig {
+    /// Blue side, in lobby order. Empty outside of custom games.
+    #[serde(default)]
+    pub custom_team100: Vec<LobbyMember>,
+    /// Red side.
+    #[serde(default)]
+    pub custom_team200: Vec<LobbyMember>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LobbyMember {
+    /// Empty for an AI player.
+    #[serde(default)]
+    pub puuid: String,
+    #[serde(default)]
+    pub is_bot: bool,
+    /// The role a player picked: `TOP`, `JUNGLE`, `MIDDLE`, `BOTTOM`,
+    /// `UTILITY`; also `FILL`, `UNSELECTED` or empty.
+    #[serde(default)]
+    pub first_position_preference: String,
+    /// An AI player's role, `NONE` for a player.
+    #[serde(default)]
+    pub bot_position: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

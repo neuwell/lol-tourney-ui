@@ -21,7 +21,7 @@ const HOVER_AT = 0.35;
 
 const SPELL = { flash: 4, teleport: 12, smite: 11, ignite: 14, heal: 7, exhaust: 3 };
 
-// Cells 0-4 are blue (team 1), 5-9 red (team 2), in lobby order. Same players
+// 0-4 are blue (team 1), 5-9 red (team 2), in role order. Same players
 // and champions as mock/db.json's playerlist. `skins`: the skin chosen in
 // finalization, as [seconds into finalization, skin number] from then on.
 // Some change their minds while the skin art is rising on the broadcast
@@ -44,11 +44,43 @@ const MEMBERS = [
   { name: "Player 9", position: "utility", spells: ["flash", "exhaust"], skins: [[0, 0], [3.5, 13]] },
 ];
 
+/**
+ * The cell each of MEMBERS sits in: the lobby isn't in role order. As a
+ * spectator may see it, champion select has no roles; the lobby does.
+ */
+const CELL = [2, 0, 4, 1, 3, 7, 9, 5, 8, 6];
+const byCell = (list) => list.map((_, cell) => list[CELL.indexOf(cell)]);
+
+/** The lobby (`/lol-lobby/v2/lobby`), with the roles the players picked. */
+export const lobby = () => {
+  const slots = byCell(
+    MEMBERS.map((m, i) => ({
+      botPosition: "NONE",
+      firstPositionPreference: m.position.toUpperCase(),
+      isBot: false,
+      isSpectator: false,
+      puuid: `mock-puuid-${i}`,
+      secondPositionPreference: "UNSELECTED",
+      summonerId: 1000 + i,
+      teamId: 0,
+    }))
+  );
+  return {
+    gameConfig: {
+      customSpectators: [],
+      customTeam100: slots.slice(0, 5),
+      customTeam200: slots.slice(5),
+      isCustom: true,
+      queueId: 3130,
+    },
+  };
+};
+
 /** The skin `m` has chosen `sec` seconds into finalization. */
 const skinAt = (m, sec) => m.skins.filter(([at]) => at <= sec).at(-1)?.[1] ?? 0;
 
 // Tournament draft: ban 3 each, pick 3 each (B R R B B R), ban 2 each, pick 2 each (R B B R).
-// [type, actor cell, champion id, champion hovered first (changed mind)]
+// [type, actor (in MEMBERS), champion id, champion hovered first (changed mind)]
 export const STEPS = [
   ["ban", 0, 268], // Azir
   ["ban", 5, 429], // Kalista
@@ -90,7 +122,7 @@ export const sessionAt = (t, { stepSec = 6, now = Date.now() } = {}) => {
     return [
       {
         id: i + 1,
-        actorCellId: cell,
+        actorCellId: CELL[cell],
         championId,
         completed,
         isAllyAction: false,
@@ -106,11 +138,11 @@ export const sessionAt = (t, { stepSec = 6, now = Date.now() } = {}) => {
     const i = STEPS.findIndex(([type, c]) => type === "pick" && c === cell);
     return i >= 0 && i < turn ? STEPS[i][2] : 0;
   };
-  const members = MEMBERS.map((m, cell) => {
+  const members = byCell(MEMBERS.map((m, cell) => {
     const championId = lockedChampion(cell);
     return {
-      assignedPosition: m.position,
-      cellId: cell,
+      assignedPosition: "",
+      cellId: CELL[cell],
       championId,
       championPickIntent: 0,
       gameName: m.name,
@@ -124,7 +156,7 @@ export const sessionAt = (t, { stepSec = 6, now = Date.now() } = {}) => {
       team: cell < 5 ? 1 : 2,
       wardSkinId: -1,
     };
-  });
+  }));
 
   let phase, left, total;
   if (t < PLANNING_SEC) [phase, left, total] = ["PLANNING", (PLANNING_SEC - t) * 1000, PLANNING_SEC * 1000];
